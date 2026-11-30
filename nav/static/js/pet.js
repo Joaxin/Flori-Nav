@@ -2797,6 +2797,10 @@ jQuery(function ($) {
     }
     function petAiMarkStatus(configured, model, base) {
         petAiReady = !!configured;
+        if (configured) {
+            const b = String(base || petAiBaseNow() || '').trim().replace(/\/+$/, '');
+            if (b) petAiSavedBase = b;
+        }
         const badge = document.getElementById('petAiStatus');
         if (badge) {
             badge.textContent = configured ? ('已配置：' + (model || '')) : '接口未配置 · 不影响桌宠其他玩法';
@@ -2893,9 +2897,24 @@ jQuery(function ($) {
     // 接口地址一改就自动探测模型(服务端代取,浏览器直连本机网关会被 CORS/混合内容拦)
     const petAiModelsSeen = {};      // 已成功探测过的 base_url,避免每次失焦都再打一次
     let petAiModelList = [];         // 最近一次检测到的模型
+    let petAiModelListBase = '';     // 这批模型属于哪个接口地址,防止换地址后拿旧列表去测
+    let petAiSavedBase = '';         // 已落库的接口地址;只有地址变了才自动替换旧模型名
     const petAiModelStatus = {};     // model id → {pending|ok|message|ms}
     let petAiOnlyUsable = false;     // 测试完成后只看 ✅ 的模型(用户要求"下拉已替换为可用模型")
     const PET_AI_TEST_LS = 'navPetAiModelTestV1';   // 最近一次「测试全部」的结果,按接口地址缓存
+    const PET_AI_PASS_TTL = 5 * 60 * 1000;          // 刚测通过的模型,5 分钟内保存不再复测
+    const petAiPassed = Object.create(null);        // base + model + key → 最近一次通过时间(只存内存)
+    function petAiPassSig(base, model, key) {
+        return String(base || '').trim().replace(/\/+$/, '') + '\n'
+            + String(model || '').trim() + '\n' + String(key || '');
+    }
+    function petAiMarkPassed(base, model, key) {
+        petAiPassed[petAiPassSig(base, model, key)] = Date.now();
+    }
+    function petAiPassedRecently(base, model, key) {
+        const at = petAiPassed[petAiPassSig(base, model, key)];
+        return !!at && (Date.now() - at) < PET_AI_PASS_TTL;
+    }
     function petAiBaseNow() {
         const el = document.getElementById('petAiBase');
         return ((el && el.value) || '').trim().replace(/\/+$/, '');
@@ -2924,7 +2943,7 @@ jQuery(function ($) {
     }
     function petAiWriteTestCache(complete) {
         try {
-            const base = petAiBaseNow();
+            const base = petAiModelListBase || petAiBaseNow();
             if (!base) return;
             const results = {};
             let ok = 0, done = 0;
@@ -3049,7 +3068,7 @@ jQuery(function ($) {
                 petAiRenderTaskModelMenus();
                 return;
             }
-            petAiFillModels(d.models || []);
+            petAiFillModels(d.models || [], b);
         }).catch(function() {
             petAiModelsSeen[b] = false;
             petAiRenderTaskModelMenus();
@@ -3100,12 +3119,14 @@ jQuery(function ($) {
             menu.appendChild(all);
         }
     }
-    function petAiFillModels(models) {
+    function petAiFillModels(models, base) {
+        const cacheBase = String(base || petAiBaseNow() || '').trim().replace(/\/+$/, '');
         petAiModelList = petAiCleanModelList(models);
+        petAiModelListBase = cacheBase;
         Object.keys(petAiModelStatus).forEach(function(k) { delete petAiModelStatus[k]; });
         const tb = document.getElementById('petAiTestModelsBtn');
         let ok = 0, done = 0;
-        const cache = petAiReadTestCache(petAiBaseNow());
+        const cache = petAiReadTestCache(cacheBase);
         if (cache) {
             petAiModelList.forEach(function(m) {
                 const st = cache.results[m.id];
@@ -3146,14 +3167,61 @@ jQuery(function ($) {
         return full ? cache : null;
     }
     // 保存前必须先探活(2026-11-18 用户要求):不可用就禁止落库,别让「已保存」变成假绿。
-    // 所有写配置的入口(保存按钮、选模型即保存)都走这里,不允许绕过。
+    // 2026-11-30:刚测通过的接口/模型/Key 组合在 5 分钟内保存直接复用结果,不再复测。
     let petAiSaveSeq = 0;
+    function petAiSaveConfig(payload, opts, seq, tested) {
+        return petAiPost(opts.url || PET_AI_URLS.config, payload).then(function(d) {
+            if (seq !== petAiSaveSeq) return null;
+            const hint = document.getElementById('petAiSaveHint');
+            const skipped = !!(tested && tested.skipped);
+            if (hint) {
+                hint.textContent = skipped
+                    ? '✓ 已保存（5 分钟内已通过测试，本次未复测）'
+                    : '✓ 已保存并通过测试（' + ((tested && tested.latency_ms) || 0) + 'ms）';
+                hint.className = 'small mt-1 text-success';
+            }
+            petAiMarkStatus(d.configured, payload.model, payload.base_url);
+            petAiModelsHint(skipped
+                ? ('当前模型 5 分钟内已通过测试，保存时未复测：' + payload.model)
+                : ('当前模型已通过测试：' + payload.model), 'text-success');
+            petAiRenderDiag(d);
+            petAiLoadLogs();
+            if (petAiModelStatus[payload.model] !== undefined) {
+                petAiModelStatus[payload.model] = {
+                    ok: true,
+                    ms: (tested && tested.latency_ms) || 0,
+                    message: skipped ? '保存时跳过复测（5 分钟内已通过）' : '保存时测试通过'
+                };
+                petAiRenderModels();
+            }
+            if (opts.onSaved) opts.onSaved(d, tested || {});
+            return d;
+        }).catch(function(err) {
+            if (seq !== petAiSaveSeq) return null;
+            const why = (err && err.message) ? err.message : '网络或服务器错误';
+            const hint = document.getElementById('petAiSaveHint');
+            if (hint) {
+                hint.textContent = '✗ 请求失败，未保存：' + why;
+                hint.className = 'small mt-1 text-danger';
+            }
+            petAiModelsHint('保存请求失败，未保存：' + payload.model, 'text-warning');
+            if (opts.onFail) opts.onFail();
+            return null;
+        });
+    }
     function petAiTestThenSave(payload, opts) {
         opts = opts || {};
         const seq = ++petAiSaveSeq;
         const hint = document.getElementById('petAiSaveHint');
         function show(text, cls) {
             if (hint) { hint.textContent = text; hint.className = 'small mt-1 ' + (cls || 'text-muted'); }
+        }
+        // 刚测过且没改地址/模型/Key:直接落库,5 分钟内不重复打同一个接口。
+        if (petAiPassedRecently(payload.base_url, payload.model, payload.api_key)) {
+            show('✓ 5 分钟内已通过测试，跳过复测，直接保存…', 'text-success');
+            petAiModelsHint('5 分钟内已测过当前模型，跳过复测：' + payload.model, 'text-success');
+            if (opts.onPass) opts.onPass();
+            return petAiSaveConfig(payload, opts, seq, {ok: true, latency_ms: 0, skipped: true});
         }
         // 批量测模型还在跑时不许保存(2026-11-19):31 个模型是串行探活,同一个接口会排队,
         // 这时候当场复测几乎必然超时 —— 用户看到的就是「明明可用,点保存却失败」。
@@ -3175,22 +3243,9 @@ jQuery(function ($) {
                 if (opts.onFail) opts.onFail();
                 return null;
             }
+            petAiMarkPassed(payload.base_url, payload.model, payload.api_key);
             if (opts.onPass) opts.onPass();
-            return petAiPost(opts.url || PET_AI_URLS.config, payload).then(function(d) {
-                if (seq !== petAiSaveSeq) return null;
-                petAiMarkStatus(d.configured, payload.model, payload.base_url);
-                show('✓ 已保存并通过测试（' + (t.latency_ms || 0) + 'ms）', 'text-success');
-                petAiModelsHint('当前模型已通过测试：' + payload.model, 'text-success');
-                petAiRenderDiag(d);
-                petAiLoadLogs();
-                if (petAiModelStatus[payload.model] !== undefined) {
-                    petAiModelStatus[payload.model] = {ok: true, ms: t.latency_ms,
-                                                       message: '保存时测试通过'};
-                    petAiRenderModels();
-                }
-                if (opts.onSaved) opts.onSaved(d, t);
-                return d;
-            });
+            return petAiSaveConfig(payload, opts, seq, {ok: true, latency_ms: t.latency_ms});
         }).catch(function(err) {
             if (seq !== petAiSaveSeq) return;
             const why = (err && err.message) ? err.message : '网络或服务器错误';
@@ -3229,6 +3284,12 @@ jQuery(function ($) {
         }
         if (!petAiModelList.length) {
             petAiModelsHint('先点「检测模型」拿到模型列表', 'text-danger');
+            return;
+        }
+        // 地址已经换过但列表还是旧接口的:先重测前先拉新列表,别拿旧模型去发请求。
+        if (petAiModelListBase && base !== petAiModelListBase) {
+            petAiModelsHint('接口地址已改变，正在重新检测模型…', 'text-muted');
+            petAiDetectModels(true);
             return;
         }
         if (petAiTesting) return;
@@ -3274,6 +3335,7 @@ jQuery(function ($) {
                 .then(function(d) {
                     if (d && d.status === 'ok' && d.ok) {
                         petAiModelStatus[m.id] = {ok: true, ms: d.latency_ms, message: d.message || '可用'};
+                        petAiMarkPassed(base, m.id, key);
                         okCount += 1;
                     } else {
                         petAiModelStatus[m.id] = {ok: false, ms: d && d.latency_ms,
@@ -3313,15 +3375,29 @@ jQuery(function ($) {
                 return;
             }
             const models = d.models || [];
-            const restored = petAiFillModels(models);
-            if (!modelEl.value.trim() && models.length) {
+            const prevListBase = petAiModelListBase;
+            const restored = petAiFillModels(models, base);
+            const curModel = (modelEl.value || '').trim();
+            const modelIds = models.map(function(m) { return String(m.id || '').trim(); });
+            const switchedList = !!prevListBase && prevListBase !== base;
+            let autoMsg = '';
+            if (models.length && (!curModel || ((switchedList || base !== petAiSavedBase)
+                    && modelIds.indexOf(curModel) < 0))) {
                 const auto = models.filter(function(m) { return /^auto\//.test(m.id); })[0];
-                modelEl.value = (auto || models[0]).id;   // 空着才填:有路由组优先路由组
+                const nextModel = (auto || models[0]).id;
+                if (nextModel && nextModel !== curModel) {
+                    modelEl.value = nextModel;   // 换接口后旧模型名不再是有效项,自动落到新接口的可用模型
+                    autoMsg = curModel
+                        ? ('接口已切换，旧模型 ' + curModel + ' 不在新列表，已改为 ' + nextModel + '（点「保存」生效）')
+                        : ('已自动选择模型 ' + nextModel + '（点「保存」生效）');
+                }
             }
             if (!restored) {
                 petAiModelsHint(models.length
-                    ? ('检测到 ' + models.length + ' 个模型，点 ▾ 可看全部')
+                    ? ('检测到 ' + models.length + ' 个模型，点 ▾ 可看全部' + (autoMsg ? '；' + autoMsg : ''))
                     : '接口没返回模型，手动填模型名即可', models.length ? 'text-success' : 'text-muted');
+            } else if (autoMsg) {
+                petAiModelsHint(autoMsg, 'text-success');
             }
         }).catch(function() {
             if (btn) btn.disabled = false;
@@ -3433,6 +3509,7 @@ jQuery(function ($) {
                 testCurBtn.disabled = false;
                 testCurBtn.textContent = old || '测当前模型';
                 if (d && d.status === 'ok' && d.ok) {
+                    petAiMarkPassed(base, model, key);
                     petAiModelsHint('✓ 当前模型可用（' + (d.latency_ms || 0) + 'ms）：' + model, 'text-success');
                 } else {
                     petAiModelsHint('✗ 当前模型不可用：' + ((d && d.message) || '测试失败'), 'text-warning');
@@ -3452,7 +3529,7 @@ jQuery(function ($) {
         const logBtn = document.getElementById('petAiLogBtn');
         if (logBtn) logBtn.addEventListener('click', petAiLoadLogs);
         const baseEl = document.getElementById('petAiBase');
-        if (baseEl) baseEl.addEventListener('change', function() { petAiDetectModels(false); });
+        if (baseEl) baseEl.addEventListener('change', function() { petAiDetectModels(true); });
         const modelsBtn = document.getElementById('petAiModelsBtn');
         if (modelsBtn) modelsBtn.addEventListener('click', function() { petAiDetectModels(true); });
         const testModelsBtn = document.getElementById('petAiTestModelsBtn');

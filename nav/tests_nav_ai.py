@@ -638,6 +638,24 @@ class NavAiModelsTests(TestCase):
                       'if (modelMenu) modelMenu.addEventListener'):
             self.assertIn(token, js)
 
+    def test_model_switch_autofill_and_pass_ttl(self):
+        """2026-11-30:换接口后旧模型不在新列表要自动替换；刚测通过 5 分钟内保存不复测。"""
+        from pathlib import Path
+        js = (Path(__file__).resolve().parent / 'static' / 'js' / 'pet.js').read_text(encoding='utf-8')
+        for token in (
+                'PET_AI_PASS_TTL', 'petAiPassedRecently', 'petAiMarkPassed',
+                '5 分钟内已通过测试，跳过复测',
+                '保存时跳过复测（5 分钟内已通过）',
+                'petAiMarkPassed(base, m.id, key)',
+                'petAiMarkPassed(base, model, key)',
+                'petAiModelListBase', '接口地址已改变，正在重新检测模型…',
+                '接口已切换，旧模型', '不在新列表，已改为',
+                'petAiDetectModels(true)'):
+            self.assertIn(token, js)
+        # 过期的通过记录不能再跳过；Key 必须在签名里参与区分
+        self.assertIn('PET_AI_PASS_TTL = 5 * 60 * 1000', js)
+        self.assertIn("String(key || '')", js)
+
     def test_config_modal_exposes_detector(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         for token in ('id="petAiModelsBtn"', 'id="petAiModelMenu"',
