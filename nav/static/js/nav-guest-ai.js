@@ -780,7 +780,6 @@
             '<button class="btn btn-outline-secondary" type="button" id="gaiClassifyModelBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>' +
             '<div class="dropdown-menu" id="gaiClassifyModelMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div></div></div></div>' +
             '<div class="small text-muted mt-1">找网站固定用上面的默认模型；这里只覆盖分类，建议选低温、稳定的模型。桌宠模型在「宠物设置 → 💬 聊天」里改。</div></details>' +
-            '<div class="small text-muted mt-3">「AI 找网站」弹窗里的接口设置是同一份，两边改都生效；桌宠人设、记忆轮数、桌宠模型、碎碎念开关在「宠物设置 → 💬 聊天」里改。</div>' +
             '<div class="d-flex align-items-center justify-content-between gap-2 mt-2">' +
             '<button class="btn btn-sm btn-link text-danger p-0 text-decoration-none" id="gaiClearChatBtn" type="button" title="清空桌宠的对话记忆">清除记忆（不可恢复）</button>' +
             '<div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" id="gaiTestCurrentBtn" type="button">测当前模型</button>' +
