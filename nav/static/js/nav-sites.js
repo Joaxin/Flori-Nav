@@ -2154,12 +2154,81 @@ $(function() {
         navPendingCat = String($(this).data('cat') || '');
         bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).show();
     });
-    $('.nav-hub').on('click', '[data-cat-act]', function(e) {
+    // 分类改名的唯一入口:分类「···」菜单和设置里的分类排序列表都走这里。
+    function renameCategory(cat) {
+        navPrompt({ title: '把分类「' + cat + '」改名为:', value: cat, placeholder: '新分类名(最多 50 字)' })
+            .then(function(input) {
+                if (input === null) return;
+                const next = String(input).trim();
+                if (!next || next === cat) return;
+                $.ajax({
+                    url: navCfgUrls().categoryRename, type: 'POST', contentType: 'application/json',
+                    data: JSON.stringify({ old: cat, new: next }),
+                    beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
+                    success: res => {
+                        if (res && res.status === 'success') location.reload();
+                        else showToast((res && res.message) || '改名失败');
+                    },
+                    error: xhr => {
+                        let msg = '改名失败';
+                        try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
+                        showToast(msg);
+                    }
+                });
+            });
+    }
+    // 二级 / 三级分类改名:父级不动,只替换目标那一段;后端按分隔符重组 subcat。
+    function renameSubcat(cat, level, parent, leaf) {
+        const isLeaf = level === 3;
+        const title = isLeaf
+            ? '把三级分类「' + parent + ' / ' + leaf + '」改名为:'
+            : '把二级分类「' + parent + '」改名为:';
+        navPrompt({ title: title, value: isLeaf ? leaf : parent, placeholder: isLeaf ? '新三级分类名(最多 50 字)' : '新二级分类名(最多 50 字)' })
+            .then(function(input) {
+                if (input === null) return;
+                const next = String(input).trim();
+                const current = isLeaf ? leaf : parent;
+                if (!next || next === current) return;
+                $.ajax({
+                    url: navCfgUrls().subcatRename, type: 'POST', contentType: 'application/json',
+                    data: JSON.stringify({ category: cat, level: level, parent: parent, leaf: leaf, new: next }),
+                    beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
+                    success: res => {
+                        if (res && res.status === 'success') location.reload();
+                        else showToast((res && res.message) || '改名失败');
+                    },
+                    error: xhr => {
+                        let msg = '改名失败';
+                        try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
+                        showToast(msg);
+                    }
+                });
+            });
+    }
+    $(document).on('click', '[data-sub-act="rename"]', function(e) {
+        e.preventDefault();
+        const level = Number($(this).data('sub-level')) || 0;
+        const cat = String($(this).data('cat') || '');
+        const parent = String($(this).data('sub-parent') || '');
+        const leaf = String($(this).data('sub-leaf') || '');
+        if (!cat || !parent || (level !== 2 && level !== 3)) return;
+        renameSubcat(cat, level, parent, leaf);
+    });
+    // 设置 → 分类排序列表里的改名:隐藏/空分类也在这里改,不必先让它在页面上露出来。
+    $(document).on('click', '#catOrderList .cat-rename', function(e) {
+        e.preventDefault();
+        const cat = String($(this).closest('li').data('cat') || '');
+        if (cat) renameCategory(cat);
+    });
+    // 分栏里分类菜单会临时挂到 body 上(见 bootstrap-shim.js 的 portalMenu),
+    // 委托不能只挂 .nav-hub,否则菜单一浮出点击就没人接;分类名同时从 data-cat 兜底。
+    $(document).on('click', '[data-cat-act]', function(e) {
         e.preventDefault();
         // 菜单收起由垫片按 data-bs-auto-close 处理(2026-11-14 起垫片真的实现了这个属性)
         const act = String($(this).data('cat-act'));
         // ⚠️ 分类名在 data-collapse-id 上;.nav-cat 的 data-category 只是"这是个分类"的裸标记,取不到值
-        const cat = String($(this).closest('.nav-cat').data('collapse-id') || '');
+        const cat = String($(this).closest('.nav-cat').data('collapse-id')
+            || $(this).closest('.dropdown-menu').data('cat') || '');
         if (!cat) return;
         if (act === 'add') {
             navPendingCat = cat;
@@ -2168,26 +2237,7 @@ $(function() {
         }
         const $li = $('#catOrderList li').filter(function() { return String($(this).data('cat')) === cat; });
         if (act === 'rename') {
-            navPrompt({ title: '把分类「' + cat + '」改名为:', value: cat, placeholder: '新分类名(最多 50 字)' })
-                .then(function(input) {
-                    if (input === null) return;
-                    const next = String(input).trim();
-                    if (!next || next === cat) return;
-                    $.ajax({
-                        url: navCfgUrls().categoryRename, type: 'POST', contentType: 'application/json',
-                        data: JSON.stringify({ old: cat, new: next }),
-                        beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-                        success: res => {
-                            if (res && res.status === 'success') location.reload();
-                            else showToast((res && res.message) || '改名失败');
-                        },
-                        error: xhr => {
-                            let msg = '改名失败';
-                            try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
-                            showToast(msg);
-                        }
-                    });
-                });
+            renameCategory(cat);
             return;
         }
         if (!$li.length) { showToast('分类列表未就绪,刷新后再试'); return; }
@@ -2998,7 +3048,8 @@ $(function() {
         // stopPropagation 阻止冒泡到折叠标题,入口按钮不触发折叠切换。
         document.addEventListener('click', function(e) {
             const btn = e.target && e.target.closest ? e.target.closest('.nav-sub-enter') : null;
-            if (!btn) return;
+            // 改名笔也带 .nav-sub-enter 的样式类,但不是「只看该二级」入口:放给它自己的委托。
+            if (!btn || btn.hasAttribute('data-sub-act')) return;
             e.preventDefault();
             e.stopPropagation();
             const id = String(btn.dataset.subEnter || '');

@@ -1436,6 +1436,50 @@ class NavCategoryRenameTests(TestCase):
         self.assertEqual(before, NavSite.objects.filter(category='我的收藏').count())
 
 
+class NavSubcatRenameTests(TestCase):
+    """二级 / 三级分类改名:只改 subcat,不动 category / 排序 / 显隐。"""
+
+    def setUp(self):
+        NavSite.objects.create(name='直属', url='https://a.example', category='C', subcat='P')
+        NavSite.objects.create(name='子一', url='https://b.example', category='C', subcat='P / L1')
+        NavSite.objects.create(name='子二', url='https://c.example', category='C', subcat='P > L2')
+        NavSite.objects.create(name='旁支', url='https://d.example', category='C', subcat='Other / L1')
+        NavSite.objects.create(name='别类', url='https://e.example', category='D', subcat='P / L1')
+
+    def _post(self, payload):
+        return self.client.post(reverse('nav_subcat_rename'), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def test_rename_parent_moves_direct_and_children(self):
+        resp = self._post({'category': 'C', 'level': 2, 'parent': 'P', 'new': 'Q'})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual(
+            ['Q', 'Q / L1', 'Q / L2', 'Other / L1'],
+            list(NavSite.objects.filter(category='C').order_by('pk').values_list('subcat', flat=True)))
+        self.assertEqual('P / L1', NavSite.objects.get(category='D', name='别类').subcat)
+
+    def test_rename_leaf_only_touches_exact_child(self):
+        resp = self._post({'category': 'C', 'level': 3, 'parent': 'P', 'leaf': 'L1', 'new': 'M'})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('P', NavSite.objects.get(name='直属').subcat)
+        self.assertEqual('P / M', NavSite.objects.get(name='子一').subcat)
+        self.assertEqual('P > L2', NavSite.objects.get(name='子二').subcat)
+        self.assertEqual('Other / L1', NavSite.objects.get(name='旁支').subcat)
+
+    def test_rename_rejects_duplicate_and_empty(self):
+        NavSite.objects.create(name='占位', url='https://f.example', category='C', subcat='Q / X')
+        self.assertEqual(409, self._post({'category': 'C', 'level': 2, 'parent': 'P', 'new': 'Q'}).status_code)
+        self.assertEqual(409, self._post({'category': 'C', 'level': 3, 'parent': 'P', 'leaf': 'L1',
+                                          'new': 'L2'}).status_code)
+        self.assertEqual(400, self._post({'category': 'C', 'level': 2, 'parent': 'P', 'new': ' '}).status_code)
+        self.assertEqual(404, self._post({'category': 'C', 'level': 2, 'parent': 'Nope', 'new': 'X'}).status_code)
+
+    def test_rename_to_same_is_noop_and_keeps_other_separator(self):
+        self.assertEqual(200, self._post({'category': 'C', 'level': 3, 'parent': 'P',
+                                          'leaf': 'L2', 'new': 'L2'}).status_code)
+        self.assertEqual('P > L2', NavSite.objects.get(name='子二').subcat)
+
+
 class NavContextMenuContractTests(TestCase):
     """卡片右键菜单(2026-11-10 起;2026-11-13 收口成唯一一套 card-menu.js)。
 

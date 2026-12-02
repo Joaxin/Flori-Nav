@@ -2863,7 +2863,7 @@ jQuery(function ($) {
             mark.className = it.ok ? 'ok' : 'bad';
             mark.textContent = it.ok ? '✓' : '✗';
             const task = document.createElement('span');
-            task.className = 'text-muted';
+            task.className = 'task';
             task.textContent = petAiTaskLabel(it.task);
             const msg = document.createElement('span');
             msg.className = 'msg';
@@ -2918,6 +2918,197 @@ jQuery(function ($) {
     function petAiBaseNow() {
         const el = document.getElementById('petAiBase');
         return ((el && el.value) || '').trim().replace(/\/+$/, '');
+    }
+    // ===== 已保存的接口档案(2026-12-02) =====
+    // 填成功过的接口地址/Key/模型留一份,下次从「接口地址 ▾」直接选。Key 只在
+    // 服务端存档里,这里只拿末四位提示,不回明文。
+    let petAiEndpoints = [];
+    let petAiEndpointId = 0;
+    let petAiCfgKeyHint = '';
+    let petAiDelArm = null;
+    function petAiEndpointHost(ep) {
+        const raw = String((ep && ep.base_url) || '');
+        try { return new URL(raw).host || raw; } catch (e) { return raw; }
+    }
+    function petAiEndpointWhen(iso) {
+        if (!iso) return '';
+        const t = new Date(iso).getTime();
+        return isFinite(t) ? petAiFmtTime(t) : '';
+    }
+    function petAiFindEndpoint(base) {
+        const b = String(base || '').trim().replace(/\/+$/, '');
+        return petAiEndpoints.filter(function(x) { return x.base_url === b; })[0] || null;
+    }
+    function petAiKeyHintFor(base) {
+        const ep = petAiFindEndpoint(base);
+        if (ep && ep.api_key_hint) return ep.api_key_hint;
+        if (String(base || '').trim().replace(/\/+$/, '') === petAiSavedBase) return petAiCfgKeyHint;
+        return '';
+    }
+    function petAiSetKeyHint(hint) {
+        const keyEl = document.getElementById('petAiKey');
+        if (!keyEl) return;
+        keyEl.placeholder = hint ? ('已保存（' + hint + '），留空沿用') : '留空 = 保持不变';
+    }
+    function petAiSetBaseHint(text, cls) {
+        const el = document.getElementById('petAiBaseHint');
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'small mt-1 ' + (cls || 'text-muted');
+    }
+    function petAiRenderEndpointMenu() {
+        const menu = document.getElementById('petAiBaseMenu');
+        if (!menu) return;
+        menu.textContent = '';
+        if (!petAiEndpoints.length) {
+            const empty = document.createElement('span');
+            empty.className = 'dropdown-item small text-muted disabled';
+            empty.textContent = '还没有保存过的接口：填好点「保存」就会记下来';
+            menu.appendChild(empty);
+            return;
+        }
+        petAiEndpoints.forEach(function(ep) {
+            const item = document.createElement('div');
+            item.className = 'dropdown-item small d-flex align-items-start gap-2';
+            item.setAttribute('role', 'button');
+            item.setAttribute('tabindex', '0');
+            item.dataset.ep = String(ep.id);
+            const body = document.createElement('span');
+            body.style.cssText = 'min-width:0;flex:1 1 auto';
+            const name = document.createElement('b');
+            name.style.cssText = 'display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+            name.textContent = petAiEndpointHost(ep);
+            const sub = document.createElement('span');
+            sub.className = 'text-muted';
+            sub.style.cssText = 'display:block;font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+            sub.textContent = (ep.model || '未存模型')
+                + (ep.api_key_hint ? (' · ' + ep.api_key_hint) : ' · 无 Key');
+            body.appendChild(name);
+            body.appendChild(sub);
+            item.appendChild(body);
+            const when = document.createElement('span');
+            when.className = 'text-muted';
+            when.style.cssText = 'font-size:.68rem;white-space:nowrap;padding-top:.15rem';
+            when.textContent = petAiEndpointWhen(ep.last_ok_at);
+            item.appendChild(when);
+            const del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'btn btn-sm btn-link text-danger p-0';
+            del.dataset.epDel = String(ep.id);
+            del.title = '删除这条接口档案';
+            del.textContent = '✕';
+            item.appendChild(del);
+            menu.appendChild(item);
+        });
+    }
+    function petAiBindEndpointMenu() {
+        const menu = document.getElementById('petAiBaseMenu');
+        if (!menu || menu.dataset.bound) return;
+        menu.dataset.bound = '1';
+        menu.addEventListener('click', function(ev) {
+            const del = ev.target.closest ? ev.target.closest('[data-ep-del]') : null;
+            if (del) {
+                ev.preventDefault();
+                ev.stopPropagation();
+                petAiDeleteEndpoint(parseInt(del.dataset.epDel, 10) || 0, del);
+                return;
+            }
+            const item = ev.target.closest ? ev.target.closest('[data-ep]') : null;
+            if (item) petAiApplyEndpoint(parseInt(item.dataset.ep, 10) || 0);
+        });
+        menu.addEventListener('keydown', function(ev) {
+            if (ev.key !== 'Enter' && ev.key !== ' ') return;
+            const item = ev.target.closest ? ev.target.closest('[data-ep]') : null;
+            if (!item) return;
+            ev.preventDefault();
+            petAiApplyEndpoint(parseInt(item.dataset.ep, 10) || 0);
+        });
+    }
+    function petAiDeleteEndpoint(id, btn) {
+        if (!id || !PET_AI_URLS.endpointDelete) return;
+        if (petAiDelArm && petAiDelArm.id === id) {
+            clearTimeout(petAiDelArm.timer);
+            petAiDelArm = null;
+            petAiPost(PET_AI_URLS.endpointDelete, {id: id}).then(function(d) {
+                if (!d || d.status !== 'ok') throw new Error((d && d.message) || '删除失败');
+                petAiEndpoints = d.endpoints || [];
+                petAiRenderEndpointMenu();
+                if (petAiEndpointId === id) {
+                    petAiEndpointId = 0;
+                    petAiSyncEndpointSelection();
+                }
+                if (window.showToast) showToast('已删除这条接口档案');
+            }).catch(function(err) {
+                if (btn) btn.textContent = '✕';
+                if (window.showToast) showToast('删除失败：' + ((err && err.message) || '网络错误'));
+            });
+            return;
+        }
+        if (petAiDelArm) clearTimeout(petAiDelArm.timer);
+        petAiDelArm = {id: id, timer: setTimeout(function() {
+            petAiDelArm = null;
+            if (btn) btn.textContent = '✕';
+        }, 4000)};
+        if (btn) btn.textContent = '确认?';
+        if (window.showToast) showToast('再点一次「确认?」才删除');
+    }
+    function petAiApplyEndpoint(id) {
+        const ep = petAiEndpoints.filter(function(x) { return x.id === id; })[0];
+        if (!ep) return;
+        const baseEl = document.getElementById('petAiBase');
+        const modelEl = document.getElementById('petAiModel');
+        const keyEl = document.getElementById('petAiKey');
+        if (baseEl) baseEl.value = ep.base_url || '';
+        if (modelEl) modelEl.value = ep.model || '';
+        if (keyEl) keyEl.value = '';
+        petAiEndpointId = ep.id;
+        petAiSetKeyHint(ep.api_key_hint);
+        petAiSetBaseHint('已选存档：' + (ep.base_url || '') + (ep.model ? (' · ' + ep.model) : '')
+            + '；Key 留空沿用存档，点「保存」生效。', 'text-success');
+        if (window.bootstrap && bootstrap.Dropdown) {
+            const btn = document.getElementById('petAiBaseBtn');
+            if (btn) bootstrap.Dropdown.getOrCreateInstance(btn).hide();
+        }
+        petAiDetectModels(true);
+    }
+    function petAiSyncEndpointSelection() {
+        const base = petAiBaseNow();
+        const ep = petAiFindEndpoint(base);
+        const modelEl = document.getElementById('petAiModel');
+        if (ep) {
+            petAiEndpointId = ep.id;
+            if (modelEl && !modelEl.value.trim() && ep.model) modelEl.value = ep.model;
+            petAiSetKeyHint(ep.api_key_hint);
+            petAiSetBaseHint('这个接口有存档：' + (ep.api_key_hint ? ('Key ' + ep.api_key_hint) : '无 Key')
+                + '，留空沿用；点「保存」生效。', 'text-success');
+            return;
+        }
+        petAiEndpointId = 0;
+        const hint = petAiKeyHintFor(base);
+        petAiSetKeyHint(hint);
+        petAiSetBaseHint(base
+            ? (hint ? '这个地址存过 Key（' + hint + '），留空沿用；换地址请填新 Key。'
+                    : '新接口：填好地址、Key 和模型，保存成功后才会记入下拉。')
+            : '成功保存过的接口会记在这里，下次点 ▾ 直接选。', 'text-muted');
+    }
+    function petAiSetEndpoints(list, activeHint, activeBase) {
+        petAiEndpoints = Array.isArray(list) ? list : [];
+        petAiCfgKeyHint = activeHint || '';
+        const base = String(activeBase || petAiBaseNow() || '').trim().replace(/\/+$/, '');
+        const ep = petAiFindEndpoint(base);
+        petAiEndpointId = ep ? ep.id : 0;
+        petAiRenderEndpointMenu();
+        petAiBindEndpointMenu();
+        petAiSetKeyHint(petAiKeyHintFor(base));
+    }
+    function petAiRefreshEndpoints() {
+        // 档案列表只挂在全站配置接口(api/nav/ai/config)上;pet-ai/config 只有当前值。
+        return fetch(PET_AI_URLS.aiConfig, {headers: {'Accept': 'application/json'}})
+            .then(function(r) { return r.json(); })
+            .then(function(d) {
+                if (d && d.status === 'ok') petAiSetEndpoints(d.endpoints || [], d.api_key_hint || '', d.base_url || '');
+                return d;
+            }).catch(function() { return null; });
     }
     function petAiFmtTime(ts) {
         const d = new Date(ts || Date.now());
@@ -3014,6 +3205,8 @@ jQuery(function ($) {
                     const item = ev.target && ev.target.closest ? ev.target.closest('[data-model]') : null;
                     if (!item || item.disabled) return;
                     input.value = item.getAttribute('data-model') || '';
+                    // 让「使用处」的保存逻辑接住:AI 找网站的分类模型选择即保存
+                    input.dispatchEvent(new Event('change', {bubbles: true}));
                     if (window.bootstrap && bootstrap.Dropdown && btn) {
                         bootstrap.Dropdown.getOrCreateInstance(btn).hide();
                     }
@@ -3057,6 +3250,11 @@ jQuery(function ($) {
             });
         });
     }
+    // 使用处(AI 找网站 / 宠物设置)刷新模型下拉:先重绘菜单,再按已存地址补模型列表
+    window.petAiTaskModelRefresh = function(base) {
+        petAiRenderTaskModelMenus();
+        petAiPrefetchModels(base);
+    };
     function petAiPrefetchModels(base) {
         const b = String(base || '').trim().replace(/\/+$/, '');
         if (!b) { petAiRenderTaskModelMenus(); return; }
@@ -3157,8 +3355,8 @@ jQuery(function ($) {
         petAiRenderModels();
         petAiRenderTaskModelMenus();
         if (full) {
-            let msg = '已读取上次测试：可用 ' + ok + '/' + total + '（' + petAiFmtTime(cache.at) + '，已存本机，无需重测）';
-            if (petAiOnlyUsable) msg += '，下拉只显示可用模型';
+            let msg = '上次测试于 ' + petAiFmtTime(cache.at) + '，结果已存本机，无需重测';
+            if (petAiOnlyUsable) msg += '；下拉只显示可用模型';
             petAiModelsHint(msg, ok ? 'text-success' : 'text-danger');
         } else if (cache && done) {
             petAiModelsHint('上次测试可用 ' + ok + '/' + total + '（另有 ' + (total - done) + ' 个模型未测）',
@@ -3181,9 +3379,6 @@ jQuery(function ($) {
                 hint.className = 'small mt-1 text-success';
             }
             petAiMarkStatus(d.configured, payload.model, payload.base_url);
-            petAiModelsHint(skipped
-                ? ('当前模型 5 分钟内已通过测试，保存时未复测：' + payload.model)
-                : ('当前模型已通过测试：' + payload.model), 'text-success');
             petAiRenderDiag(d);
             petAiLoadLogs();
             if (petAiModelStatus[payload.model] !== undefined) {
@@ -3267,7 +3462,8 @@ jQuery(function ($) {
         petAiTestThenSave({
             base_url: base,
             api_key: (keyEl && keyEl.value) || '',
-            model: model
+            model: model,
+            endpoint_id: petAiEndpointId || 0
         }, {
             url: PET_AI_URLS.aiConfig,
             testingText: '正在测试所选模型，通过后自动保存…'
@@ -3412,6 +3608,8 @@ jQuery(function ($) {
             petAiMarkStatus(d.configured, d.model, d.base_url);
             document.getElementById('petAiBase').value = d.base_url || '';
             document.getElementById('petAiModel').value = d.model || '';
+            const keyEl = document.getElementById('petAiKey');
+            if (keyEl) keyEl.value = '';
             const mc = document.getElementById('petAiModelClassify');
             if (mc) mc.value = d.model_classify || '';
             const mp = document.getElementById('petAiModelPet');
@@ -3422,6 +3620,7 @@ jQuery(function ($) {
             document.getElementById('petAiWhisperOn').checked = localStorage.getItem('navPetAiWhisper') === '1';
             petAiRenderDiag(d);
             petAiLoadLogs();
+            petAiRefreshEndpoints();   // 档案列表从 aiConfig 取(pet 配置接口不带 endpoints)
             if (d.base_url) petAiDetectModels(false);   // 打开就把列表备好,点 ▾ 立刻能选
         });
     };
@@ -3454,10 +3653,7 @@ jQuery(function ($) {
                 base_url: base,
                 api_key: (keyEl && keyEl.value) || '',
                 model: model,
-                model_classify: ((document.getElementById('petAiModelClassify') || {}).value || '').trim(),
-                model_pet: ((document.getElementById('petAiModelPet') || {}).value || '').trim(),
-                persona: document.getElementById('petAiPersona').value,
-                memory_rounds: parseInt(document.getElementById('petAiRounds').value, 10) || 0
+                endpoint_id: petAiEndpointId || 0
             }, {
                 url: PET_AI_URLS.config,
                 testingText: '正在测试接口，通过后才保存…',
@@ -3465,33 +3661,14 @@ jQuery(function ($) {
                 onFail: resetBtn,
                 onSaved: function(d, t) {
                     resetBtn();
+                    if (keyEl) keyEl.value = '';
+                    if (d && d.status === 'ok') {
+                        petAiSetEndpoints(d.endpoints || [], d.api_key_hint || '', d.base_url || '');
+                    }
                     if (window.showToast) showToast('AI 接口已接上（测试通过），找网站和桌宠都能用了');
                 }
             });
         });
-        const clearBtn = document.getElementById('petAiClearMemBtn');
-        if (clearBtn) {
-            let clearArmed = false, clearTimer = 0;
-            const clearReset = function() {
-                clearArmed = false;
-                clearBtn.textContent = '清除记忆（不可恢复）';
-                clearBtn.classList.remove('fw-bold');
-            };
-            clearBtn.addEventListener('click', function() {
-                if (!clearArmed) {
-                    clearArmed = true;
-                    clearBtn.textContent = '确认清除？再点一次';
-                    clearBtn.classList.add('text-danger', 'fw-bold');
-                    clearTimer = setTimeout(clearReset, 4000);
-                    return;
-                }
-                clearTimeout(clearTimer);
-                clearReset();
-                petAiPost(PET_AI_URLS.config, {clear_memory: true}).then(function() {
-                    if (window.showToast) showToast('小鲸鱼忘掉之前的对话啦');
-                });
-            });
-        }
         const testCurBtn = document.getElementById('petAiTestCurrentBtn');
         if (testCurBtn) testCurBtn.addEventListener('click', function() {
             const base = ((document.getElementById('petAiBase') || {}).value || '').trim();
@@ -3529,7 +3706,10 @@ jQuery(function ($) {
         const logBtn = document.getElementById('petAiLogBtn');
         if (logBtn) logBtn.addEventListener('click', petAiLoadLogs);
         const baseEl = document.getElementById('petAiBase');
-        if (baseEl) baseEl.addEventListener('change', function() { petAiDetectModels(true); });
+        if (baseEl) baseEl.addEventListener('change', function() {
+            petAiSyncEndpointSelection();
+            petAiDetectModels(true);
+        });
         const modelsBtn = document.getElementById('petAiModelsBtn');
         if (modelsBtn) modelsBtn.addEventListener('click', function() { petAiDetectModels(true); });
         const testModelsBtn = document.getElementById('petAiTestModelsBtn');

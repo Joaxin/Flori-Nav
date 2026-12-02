@@ -231,6 +231,67 @@
     Modal.prototype.dispose = function () {};
 
     /* ---------- Dropdown ---------- */
+    /* 分栏模式(.lyr-cols 的 CSS columns)下,分类头的 ... 菜单是列内绝对定位:
+       菜单一旦向下超出一个分类,就会被后续分类的卡片(半透明毛玻璃)盖住甚至裁掉。
+       另外弹窗 .modal-body 自带 overflow:auto,里面的地址/模型下拉也会被滚动区裁掉。
+       打开时把菜单临时挂到 body 上做 fixed 定位,关闭时原位插回 —— 不再受列碎片、
+       后续兄弟或滚动容器影响。只在分栏容器或弹窗正文内生效,顶栏/筛选等其他下拉不走这条路。 */
+    function portalMenu(menu, toggle) {
+        if (!menu.closest('.nav-hub.lyr-cols') && !menu.closest('.modal-body')) return;
+        // 分类菜单原来靠 closest('.nav-cat') 找分类;挂到 body 后链断了,先把分类名带上。
+        const cat = menu.closest('.nav-cat');
+        if (cat && cat.getAttribute('data-collapse-id')) {
+            menu.setAttribute('data-cat', cat.getAttribute('data-collapse-id'));
+        }
+        menu._uiHome = { parent: menu.parentNode, next: menu.nextSibling };
+        document.body.appendChild(menu);
+        menu._uiPortal = true;
+        menu.classList.add('nav-menu-portal');
+        placePortalMenu(menu, toggle);
+    }
+    function placePortalMenu(menu, toggle) {
+        if (!menu._uiPortal) return;
+        const tr = toggle.getBoundingClientRect();
+        menu.style.maxHeight = '';
+        menu.style.overflowY = '';
+        const mw = menu.offsetWidth;
+        const mh = menu.offsetHeight;
+        let left = tr.right - mw;
+        let top = tr.bottom + 4;
+        if (top + mh > window.innerHeight - 8) {
+            if (tr.top - mh - 4 >= 8) top = tr.top - mh - 4;
+            else {
+                top = 8;
+                menu.style.maxHeight = Math.max(120, window.innerHeight - 16) + 'px';
+                menu.style.overflowY = 'auto';
+            }
+        }
+        left = Math.max(8, Math.min(left, window.innerWidth - mw - 8));
+        menu.style.position = 'fixed';
+        menu.style.left = left + 'px';
+        menu.style.top = top + 'px';
+        menu.style.right = 'auto';
+        menu.style.bottom = 'auto';
+        menu.style.margin = '0';
+    }
+    function unportalMenu(menu) {
+        if (!menu || !menu._uiPortal) return;
+        menu.classList.remove('nav-menu-portal');
+        ['position', 'left', 'top', 'right', 'bottom', 'margin', 'maxHeight', 'overflowY']
+            .forEach(function (p) { menu.style[p] = ''; });
+        const home = menu._uiHome;
+        if (home && home.parent) home.parent.insertBefore(menu, home.next);
+        menu._uiPortal = false;
+        menu._uiHome = null;
+    }
+    // 页面滚动/改窗口大小时,列坐标已经变了,直接收起而不是让菜单悬在原地。
+    window.addEventListener('scroll', function () {
+        document.querySelectorAll('.nav-menu-portal.show').forEach(closeMenu);
+    }, { capture: true, passive: true });
+    window.addEventListener('resize', function () {
+        document.querySelectorAll('.nav-menu-portal.show').forEach(closeMenu);
+    });
+
     /* 关闭单个菜单:统一走事件 + aria(2026-11-14)。
        旧实现直接 remove('show'),于是"点空白关闭"这条路径上:
          - hide.bs.dropdown 从不派发 → 靠它收尾的逻辑(标签云、tooltip)收不到通知;
@@ -239,6 +300,7 @@
         if (!menu || !menu.classList.contains('show')) return;
         uiFire(menu, 'hide.bs.dropdown');
         menu.classList.remove('show');
+        unportalMenu(menu);
         const toggle = menu._uiToggle ||
             (menu.parentElement && menu.parentElement.querySelector('[data-bs-toggle="dropdown"]'));
         if (toggle) toggle.setAttribute('aria-expanded', 'false');
@@ -259,6 +321,8 @@
         if (next && next.classList.contains('dropdown-menu')) menu = next;
         else menu = toggle.parentElement.querySelector('.dropdown-menu') ||
                    getTarget(toggle, 'data-bs-target');
+        // 分栏菜单已挂到 body,不在 toggle 兄弟/父容器里了,回查上一次的引用
+        if (!menu && toggle._uiMenu && toggle._uiMenu._uiPortal) menu = toggle._uiMenu;
         if (!menu) return;
         const opening = !menu.classList.contains('show');
         // auto-close 语义:true(默认)/ outside / false —— 旧实现完全忽略这个属性,
@@ -273,7 +337,14 @@
         menu.classList.toggle('show', opening);
         toggle.setAttribute('aria-expanded', opening ? 'true' : 'false');
         menu._uiToggle = toggle;
-        if (opening) uiFire(menu, 'shown.bs.dropdown'); else uiFire(menu, 'hidden.bs.dropdown');
+        toggle._uiMenu = menu;
+        if (opening) {
+            portalMenu(menu, toggle);
+            uiFire(menu, 'shown.bs.dropdown');
+        } else {
+            unportalMenu(menu);
+            uiFire(menu, 'hidden.bs.dropdown');
+        }
     }
 
     /* ---------- Offcanvas ---------- */
@@ -396,5 +467,20 @@
         if (e.key === 'Escape') closeOpenMenus(null);
     });
 
-    window.bootstrap = { Modal: Modal, Dropdown: function () {}, Offcanvas: Offcanvas, Tooltip: Tooltip, Tab: Tab };
+    // Dropdown 不是空壳:页面里有 `bootstrap.Dropdown.getOrCreateInstance(btn).hide()`
+    // 和 `clearMenus()` 两处调用,空函数会让「选完档案收下拉」直接抛 TypeError。
+    function Dropdown() {}
+    Dropdown.getOrCreateInstance = function (toggle) {
+        return {
+            hide: function () {
+                const menu = (toggle && toggle._uiMenu && toggle._uiMenu.classList.contains('show'))
+                    ? toggle._uiMenu
+                    : (toggle && toggle.parentElement ? toggle.parentElement.querySelector('.dropdown-menu') : null);
+                if (menu) closeMenu(menu);
+            },
+            show: function () { if (toggle) toggleDropdown(toggle); }
+        };
+    };
+    Dropdown.clearMenus = function () { closeOpenMenus(null); };
+    window.bootstrap = { Modal: Modal, Dropdown: Dropdown, Offcanvas: Offcanvas, Tooltip: Tooltip, Tab: Tab };
 })();

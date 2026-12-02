@@ -428,6 +428,8 @@ document.documentElement.classList.add('nav-guest-mode');
     {% for group in groups %}
     <div class="nav-cat" data-category data-collapse-id="{{ group.category }}"{% if group.builtin %} data-builtin="1"{% endif %} id="navCat{{ forloop.counter }}">
         <div class="nav-cat-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-cat-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ group.category }}</span> <span class="text-muted fw-normal small">{{ group.count }}</span>
+            {# 分类改名在各档布局都露一个笔:门户/分栏已有「···」菜单,不重复 #}
+            <button type="button" class="nav-cat-rename" data-cat-act="rename" data-cat="{{ group.category }}" data-tip="重命名分类" aria-label="重命名分类"><i class="fas fa-pen"></i></button>
             {# 分类就地操作：排序/显隐复用「全部设置 → 分类排序」的表单与接口，改名走 api/nav/category-rename/ #}
             <div class="dropdown nav-cat-menu">
                 <button type="button" class="nav-cat-more" data-bs-toggle="dropdown" data-bs-auto-close="true" data-tip="分类操作&#10;新建站点 / 重命名 / 隐藏 / 排序" aria-label="分类操作"><i class="fas fa-ellipsis"></i></button>
@@ -447,12 +449,12 @@ document.documentElement.classList.add('nav-guest-mode');
             {% for p in group.tree %}{% if p.count %}
             {% if p.parent %}
             <div class="nav-sub mb-2" id="{{ p.anchor }}" data-collapse-id="{{ group.category }}/{{ p.parent }}">
-                <div class="nav-sub-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ p.parent }}</span> <span class="text-muted fw-normal small">{{ p.count }}</span><button type="button" class="nav-sub-enter" data-sub-enter="#{{ p.anchor }}" aria-label="只看 {{ p.parent }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
+                <div class="nav-sub-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ p.parent }}</span> <span class="text-muted fw-normal small">{{ p.count }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ p.parent }}" data-cat="{{ group.category }}" data-sub-level="2" data-sub-parent="{{ p.parent }}" aria-label="重命名二级分类" title="重命名二级分类"><i class="fas fa-pen"></i></button><button type="button" class="nav-sub-enter" data-sub-enter="#{{ p.anchor }}" aria-label="只看 {{ p.parent }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
                 <div class="cat-body">
                     {% for lv in p.leaves %}{% if lv.sites %}
                     {% if lv.leaf %}
                     <div class="nav-sub2 mb-2" id="{{ lv.anchor }}" data-collapse-id="{{ group.category }}/{{ lv.full }}">
-                        <div class="nav-sub2-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ lv.leaf }}</span> <span class="text-muted fw-normal small">{{ lv.sites|length }}</span></div>
+                        <div class="nav-sub2-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ lv.leaf }}</span> <span class="text-muted fw-normal small">{{ lv.sites|length }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ lv.full }}" data-cat="{{ group.category }}" data-sub-level="3" data-sub-parent="{{ p.parent }}" data-sub-leaf="{{ lv.leaf }}" aria-label="重命名三级分类" title="重命名三级分类"><i class="fas fa-pen"></i></button></div>
                         <div class="cat-body row g-2">
                             {% for site in lv.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
                         </div>
@@ -475,8 +477,8 @@ document.documentElement.classList.add('nav-guest-mode');
             {% for subcat, sites in group.items %}{% if sites %}
             {% if subcat %}
             <div class="nav-sub mb-2" id="navSub{{ forloop.parentloop.counter }}_{{ forloop.counter }}" data-collapse-id="{{ group.category }}/{{ subcat }}">
-                {# 2026-11-23:只有一个二级分类时不再显示二级标题(它只是把分类名复述一遍);节点保留(d-none)供面包屑读取 #}
-                <div class="nav-sub-title collapsible{% if group.sub_links|length < 2 %} d-none{% endif %}" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ subcat }}</span> <span class="text-muted fw-normal small">{{ sites|length }}</span><button type="button" class="nav-sub-enter" data-sub-enter="#navSub{{ forloop.parentloop.counter }}_{{ forloop.counter }}" aria-label="只看 {{ subcat }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
+                {# 只有一个二级分类且和分类同名时才隐藏(纯复述);名字不同仍保留标题,改名笔才有落点 #}
+                <div class="nav-sub-title collapsible{% if group.sub_links|length < 2 and subcat == group.category %} d-none{% endif %}" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ subcat }}</span> <span class="text-muted fw-normal small">{{ sites|length }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ subcat }}" data-cat="{{ group.category }}" data-sub-level="2" data-sub-parent="{{ subcat }}" aria-label="重命名二级分类" title="重命名二级分类"><i class="fas fa-pen"></i></button><button type="button" class="nav-sub-enter" data-sub-enter="#navSub{{ forloop.parentloop.counter }}_{{ forloop.counter }}" aria-label="只看 {{ subcat }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
                 <div class="cat-body row g-2">
                     {% for site in sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
                 </div>
@@ -746,7 +748,7 @@ document.documentElement.classList.add('nav-guest-mode');
 <script src="{% static 'js/card-menu.js' %}?v={{ static_version }}"></script>
     {# 桌宠 JS 拆到 static/js/pet.js;URL 走配置岛(静态文件里禁模板标签)。主脚本在前=>ready 先注册先执行，pet.js 拿得到 window 上的共享工具 #}
     {# 星标/过滤/拖拽 JS 拆到 static/js/stars-filter.js(第五刀);必须先于 pet.js 加载(pet.js ready 取 window.navLsGet) #}
-    {% load static %}<script id="navStarsUrls" type="application/json">{"move": "{% url 'api_nav_move' %}", "siteOrder": "{% url 'nav_site_order' %}", "categoryOrder": "{% url 'nav_category_order' %}", "categoryRename": "{% url 'nav_category_rename' %}"}</script>
+    {% load static %}<script id="navStarsUrls" type="application/json">{"move": "{% url 'api_nav_move' %}", "siteOrder": "{% url 'nav_site_order' %}", "categoryOrder": "{% url 'nav_category_order' %}", "categoryRename": "{% url 'nav_category_rename' %}", "subcatRename": "{% url 'nav_subcat_rename' %}"}</script>
     <script src="{% static 'js/nav-store.js' %}?v={{ static_version }}"></script>
     {# 足迹热力图 / 整包备份(2026-11-20):都只读写本机(navStore),不碰服务端 #}
     <script src="{% static 'js/footprint.js' %}?v={{ static_version }}"></script>
@@ -760,7 +762,7 @@ document.documentElement.classList.add('nav-guest-mode');
     <script src="{% static 'js/nav-search.js' %}?v={{ static_version }}"></script>
     {# 命令面板(2026-11-20):Ctrl/Cmd+K,输入同样镜像进 #navSearch 的过滤管道,不另起一套匹配 #}
     <script src="{% static 'js/nav-cmd.js' %}?v={{ static_version }}"></script>
-    {% load static %}<script id="navPetAiUrls" type="application/json">{"petGeo": "{% url 'api_nav_pet_geo' %}", "ipGeo": "{% url 'api_nav_pet_ip_geo' %}", "weather": "{% url 'api_nav_pet_weather' %}", "config": "{% url 'api_nav_pet_ai_config' %}", "aiConfig": "{% url 'api_nav_ai_config' %}", "models": "{% url 'api_nav_ai_models' %}", "modelTest": "{% url 'api_nav_ai_model_test' %}", "logs": "{% url 'api_nav_ai_logs' %}", "chat": "{% url 'api_nav_pet_chat' %}", "quick": "{% url 'api_nav_pet_quick' %}", "whisper": "{% url 'api_nav_pet_whisper' %}", "balance": "{% url 'api_nav_pet_balance' %}", "brief": "{% url 'api_nav_pet_brief' %}", "dailyEn": "{% url 'api_nav_pet_daily_en' %}"}</script>
+    {% load static %}<script id="navPetAiUrls" type="application/json">{"petGeo": "{% url 'api_nav_pet_geo' %}", "ipGeo": "{% url 'api_nav_pet_ip_geo' %}", "weather": "{% url 'api_nav_pet_weather' %}", "config": "{% url 'api_nav_pet_ai_config' %}", "aiConfig": "{% url 'api_nav_ai_config' %}", "endpointDelete": "{% url 'api_nav_ai_endpoint_delete' %}", "models": "{% url 'api_nav_ai_models' %}", "modelTest": "{% url 'api_nav_ai_model_test' %}", "logs": "{% url 'api_nav_ai_logs' %}", "chat": "{% url 'api_nav_pet_chat' %}", "quick": "{% url 'api_nav_pet_quick' %}", "whisper": "{% url 'api_nav_pet_whisper' %}", "balance": "{% url 'api_nav_pet_balance' %}", "brief": "{% url 'api_nav_pet_brief' %}", "dailyEn": "{% url 'api_nav_pet_daily_en' %}"}</script>
     <script src="{% static 'js/calendar-converter.js' %}?v={{ static_version }}"></script>
     <script src="{% static 'js/china-cities.js' %}?v={{ static_version }}"></script>
     <script src="{% static 'js/pet.js' %}?v={{ static_version }}"></script>
@@ -1217,6 +1219,7 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <span class="small text-truncate">{{ c }}</span>
                             </span>
                             <span class="d-flex gap-1 flex-shrink-0">
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="重命名分类"><i class="fas fa-pen"></i></button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle" title="显示/隐藏"><i class="fas {% if is_hidden %}fa-eye-slash{% else %}fa-eye{% endif %}"></i></button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-move-top" title="移动至最上方"><i class="fas fa-angle-double-up"></i></button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-move-up" title="上移"><i class="fas fa-arrow-up"></i></button>
@@ -1355,13 +1358,18 @@ document.documentElement.classList.add('nav-guest-mode');
                 <div class="d-flex gap-2 flex-wrap nav-ai-config-row">
                     <div class="nav-ai-field nav-ai-field-base">
                         <label class="small text-muted mb-1" for="petAiBase">接口地址（Base URL）</label>
-                        <input id="petAiBase" class="form-control form-control-sm" placeholder="https://api.deepseek.com" aria-label="AI 接口地址">
+                        <div class="input-group input-group-sm" style="position:relative">
+                            <input id="petAiBase" class="form-control form-control-sm" placeholder="https://api.deepseek.com" autocomplete="off" aria-label="AI 接口地址">
+                            <button class="btn btn-outline-secondary" type="button" id="petAiBaseBtn" data-bs-toggle="dropdown" aria-expanded="false" title="选择已保存的接口">▾</button>
+                            <div class="dropdown-menu" id="petAiBaseMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(560px,92vw);max-height:300px;overflow:auto"></div>
+                        </div>
                     </div>
                     <div class="nav-ai-field nav-ai-field-key">
                         <label class="small text-muted mb-1" for="petAiKey">API Key</label>
                         <input id="petAiKey" type="password" class="form-control form-control-sm" placeholder="留空 = 保持不变" autocomplete="off" aria-label="AI API Key">
                     </div>
                 </div>
+                <div class="small text-muted mt-1" id="petAiBaseHint">成功保存过的接口会记在这里，下次点 ▾ 直接选。</div>
                 <div class="mt-2">
                     <label class="small text-muted mb-1" for="petAiModel">模型</label>
                     <div class="input-group input-group-sm" style="position:relative">
@@ -1377,28 +1385,6 @@ document.documentElement.classList.add('nav-guest-mode');
                     <span id="petAiModelsHint" class="small text-muted">填好接口地址后自动检测（如 Magpie：http://127.0.0.1:3425/v1）</span>
                 </div>
                 <details class="nav-ai-adv mt-2">
-                    <summary class="small text-muted">高级：按任务分配模型（可选，空 = 跟随默认模型）</summary>
-                    <div class="d-flex gap-2 flex-wrap mt-2">
-                        <div class="nav-ai-field">
-                            <label class="small text-muted mb-1" for="petAiModelClassify">分类模型</label>
-                            <div class="input-group input-group-sm" style="position:relative">
-                                <input id="petAiModelClassify" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">
-                                <button class="btn btn-outline-secondary" type="button" id="petAiClassifyModelBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>
-                                <div class="dropdown-menu" id="petAiClassifyModelMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div>
-                            </div>
-                        </div>
-                    </div>
-                    <div class="small text-muted mt-1">找网站固定用上面的默认模型；这里只覆盖分类，建议选低温、稳定的模型。桌宠模型在「宠物设置 → 💬 聊天」里改。</div>
-                </details>
-                <div class="d-flex align-items-center justify-content-between gap-2 mt-2">
-                    <button class="btn btn-sm btn-link text-danger p-0 text-decoration-none" id="petAiClearMemBtn" title="清空桌宠的对话记忆">清除记忆（不可恢复）</button>
-                    <div class="d-flex gap-2">
-                        <button class="btn btn-sm btn-outline-secondary" id="petAiTestCurrentBtn" type="button">测当前模型</button>
-                        <button class="btn btn-sm btn-success px-4" id="petAiSaveBtn">保存</button>
-                    </div>
-                </div>
-                <div class="small mt-1" id="petAiSaveHint" aria-live="polite"></div>
-                <details class="nav-ai-adv mt-2">
                     <summary class="small text-muted">最近 AI 调用（排查用，只留摘要）</summary>
                     <div class="d-flex align-items-center gap-2 mt-2">
                         <button class="btn btn-sm btn-outline-secondary" id="petAiLogBtn" type="button">刷新记录</button>
@@ -1406,6 +1392,13 @@ document.documentElement.classList.add('nav-guest-mode');
                     </div>
                     <div id="petAiLogList" class="nav-ai-log-list mt-2"></div>
                 </details>
+                <div id="petAiSaveBar" class="nav-ai-savebar">
+                    <div class="d-flex align-items-center gap-2">
+                        <button class="btn btn-sm btn-outline-secondary ms-auto" id="petAiTestCurrentBtn" type="button">测当前模型</button>
+                        <button class="btn btn-sm btn-primary px-4" id="petAiSaveBtn">保存</button>
+                    </div>
+                    <div class="small mt-1" id="petAiSaveHint" aria-live="polite"></div>
+                </div>
             </div>
         </div>
     </div>
@@ -1440,6 +1433,19 @@ document.documentElement.classList.add('nav-guest-mode');
                     <div class="col-md-2">
                         <label class="small text-muted mb-0" for="navAiProxy">代理(可选)</label>
                         <input id="navAiProxy" class="form-control form-control-sm" placeholder="http://127.0.0.1:7890">
+                    </div>
+                </div>
+                <div class="row g-2 mb-2 align-items-end">
+                    <div class="col-md-4">
+                        <label class="small text-muted mb-0" for="petAiModelClassify">分类模型（可选）</label>
+                        <div class="input-group input-group-sm" style="position:relative">
+                            <input id="petAiModelClassify" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">
+                            <button class="btn btn-outline-secondary" type="button" id="petAiClassifyModelBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>
+                            <div class="dropdown-menu" id="petAiClassifyModelMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div>
+                        </div>
+                    </div>
+                    <div class="col-md-4">
+                        <div class="small text-muted" id="navAiClassifyHint">只影响分类，留空 = 跟随 AI 接口里的默认模型；建议选低温、稳定的模型。</div>
                     </div>
                 </div>
                 <label class="small text-muted mb-1" for="navAiScene">补充要求（类似网站 / 额外限制，可不填）</label>
@@ -1548,7 +1554,7 @@ document.documentElement.classList.add('nav-guest-mode');
 <script src="{% static 'js/ai-classify.js' %}?v={{ static_version }}"></script>
 
 <!-- AI 找网站 JS 已拆到 static/js/find-ai.js(2026-10-25 渐进拆分第二刀);URL 走 JSON 配置岛(静态文件里禁模板标签) -->
-<script id="navAiUrls" type="application/json">{"generate": "{% url 'api_nav_ai_generate' %}", "prompt": "{% url 'api_nav_ai_prompt' %}", "parse": "{% url 'api_nav_ai_parse' %}", "importUrl": "{% url 'api_nav_ai_import' %}", "click": "{% url 'api_nav_click' %}"}</script>
+<script id="navAiUrls" type="application/json">{"generate": "{% url 'api_nav_ai_generate' %}", "prompt": "{% url 'api_nav_ai_prompt' %}", "parse": "{% url 'api_nav_ai_parse' %}", "importUrl": "{% url 'api_nav_ai_import' %}", "click": "{% url 'api_nav_click' %}", "config": "{% url 'api_nav_ai_config' %}", "models": "{% url 'api_nav_ai_models' %}"}</script>
 <script src="{% static 'js/find-ai.js' %}?v={{ static_version }}"></script>
     {# 链接测活 JS 拆到 static/js/linktest.js(第三刀);导入导出/书签拆到 static/js/import-export.js(第四刀) #}
 {% comment %} 回到顶部按钮只在 base.html 里有一份(nav-ux.js 控制显隐)。这里原来重复渲染了一次,
@@ -3833,6 +3839,7 @@ document.documentElement.classList.add('nav-guest-mode');
             left.appendChild(name);
             var ops = document.createElement('span');
             ops.className = 'd-flex gap-1 flex-shrink-0';
+            ops.appendChild(mkBtn('cat-rename', '重命名分类', 'fa-pen'));
             ops.appendChild(mkBtn('cat-toggle', '显示/隐藏', isHidden ? 'fa-eye-slash' : 'fa-eye'));
             ops.appendChild(mkBtn('cat-move-top', '移动至最上方', 'fa-angle-double-up'));
             ops.appendChild(mkBtn('cat-move-up', '上移', 'fa-arrow-up'));

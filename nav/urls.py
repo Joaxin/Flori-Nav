@@ -45,6 +45,7 @@ urlpatterns = [
     path('api/nav/site-order/pin/', views.nav_site_pin, name='nav_site_pin'),
     path('api/nav/site-order/swap/', views.nav_site_swap, name='nav_site_swap'),
     path('api/nav/category-rename/', views.nav_category_rename, name='nav_category_rename'),
+    path('api/nav/subcat-rename/', views.nav_subcat_rename, name='nav_subcat_rename'),
     path('api/nav/guest-scope/', views.api_nav_guest_scope, name='api_nav_guest_scope'),
     # 访客准入答题的配置读写(主人):题目/可接受答案/提示/开关
     path('api/nav/quiz-config/', api_nav_quiz_config, name='api_nav_quiz_config'),
@@ -60,6 +61,7 @@ urlpatterns = [
 
     # --- AI 找网站(接口模式 + 无 API 手动模式)+ 点击统计 ---
     path('api/nav/ai/config/', views.api_nav_ai_config, name='api_nav_ai_config'),
+    path('api/nav/ai/endpoint-delete/', views.api_nav_ai_endpoint_delete, name='api_nav_ai_endpoint_delete'),
     path('api/nav/ai/models/', views.api_nav_ai_models, name='api_nav_ai_models'),
     path('api/nav/ai/model-test/', views.api_nav_ai_model_test, name='api_nav_ai_model_test'),
     path('api/nav/ai/logs/', views.api_nav_ai_logs, name='api_nav_ai_logs'),

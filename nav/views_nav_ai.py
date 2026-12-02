@@ -10,7 +10,7 @@ from .views_nav_check import NAV_LINK_TOTAL_TIMEOUT, _nav_check_links, _nav_is_s
 
 from . import ai as ai_pipeline
 from .ai import AiNotConfigured  # noqa: E402  置于模块底部导入区之后,保持依赖方向干净
-from .models import NavSite, NavCategory, NavTool, NavAiConfig, NavAiCallLog
+from .models import NavSite, NavCategory, NavTool, NavAiConfig, NavAiCallLog, NavAiEndpoint
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
@@ -29,35 +29,119 @@ def _nav_ai_last_check(cfg):
             'last_check_message': cfg.last_check_message}
 
 
+def _nav_ai_key_hint(key):
+    """Key 末四位:前端用它告诉用户「这条档案里存的是哪把 Key」。"""
+    key = str(key or '').strip()
+    if not key:
+        return ''
+    return ('••••' + key[-4:]) if len(key) >= 8 else '•' * len(key)
+
+
+def _nav_ai_endpoint_brief(ep):
+    return {'id': ep.id, 'base_url': ep.base_url, 'model': ep.model,
+            'api_key_set': bool(ep.api_key), 'api_key_hint': ep.key_hint(),
+            'last_ok_at': ep.last_ok_at.isoformat() if ep.last_ok_at else ''}
+
+
+def _nav_ai_endpoint_list():
+    """已保存的接口档案,最近成功过的排前面;最多回 30 条够下拉用。"""
+    return [_nav_ai_endpoint_brief(ep) for ep in NavAiEndpoint.objects.all()[:30]]
+
+
+def _nav_ai_key_for(base, api_key='', endpoint_id=None):
+    """前端没带 Key 时,按接口地址从档案里取。
+
+    2026-12-02:以前只要 Key 留空就无条件沿用单例里的旧 Key。换到另一个接口
+    时那把 Key 是别人的,必然 401。现在只认「同一地址」的存档;地址没变才
+    回落到当前配置,彻底避免跨接口借 Key。"""
+    key = str(api_key or '').strip()
+    if key:
+        return key
+    base = str(base or '').strip().rstrip('/')
+    if not base:
+        return ''
+    qs = NavAiEndpoint.objects.filter(base_url=base)
+    if endpoint_id:
+        ep = qs.filter(pk=endpoint_id).first()
+        if ep:
+            return ep.api_key or ''
+    ep = qs.first()
+    if ep:
+        return ep.api_key or ''
+    cfg = NavAiConfig.get_solo()
+    if str(cfg.base_url or '').strip().rstrip('/') == base:
+        return cfg.api_key or ''
+    return ''
+
+
+def _nav_ai_remember_endpoint(base_url, model='', api_key=''):
+    """保存成功的接口记一份档案。Key 留空时保留原档案里的 Key。"""
+    base = str(base_url or '').strip().rstrip('/')
+    if not base:
+        return None
+    ep = NavAiEndpoint.objects.filter(base_url=base).first() or NavAiEndpoint(base_url=base)
+    key = str(api_key or '').strip()
+    if key:
+        ep.api_key = key[:300]
+    if model:
+        ep.model = str(model)[:100]
+    ep.last_ok_at = timezone.now()
+    ep.save()
+    return ep
+
+
+def _nav_ai_config_payload(cfg):
+    return {'status': 'ok',
+            'configured': NavAiConfig.is_configured(),
+            'base_url': cfg.base_url, 'model': cfg.model,
+            'api_key_set': bool(cfg.api_key), 'api_key_hint': _nav_ai_key_hint(cfg.api_key),
+            'model_classify': cfg.model_classify, 'model_pet': cfg.model_pet,
+            'endpoints': _nav_ai_endpoint_list(),
+            **_nav_ai_last_check(cfg)}
+
+
 def api_nav_ai_config(request):
-    """导航 AI 配置:GET 返回脱敏状态,POST 保存(留空 api_key = 保持原值)。"""
+    """导航 AI 配置:GET 返回脱敏状态,POST 保存(只覆盖真的带了的字段)。"""
     if request.method == 'GET':
-        cfg = NavAiConfig.get_solo()
-        return JsonResponse({'status': 'ok',
-                             'configured': NavAiConfig.is_configured(),
-                             'base_url': cfg.base_url, 'model': cfg.model,
-                             'api_key_set': bool(cfg.api_key),
-                             'model_classify': cfg.model_classify,
-                             'model_pet': cfg.model_pet,
-                             **_nav_ai_last_check(cfg)})
+        return JsonResponse(_nav_ai_config_payload(NavAiConfig.get_solo()))
     data, err = _json_body(request)
     if err:
         return err
     cfg = NavAiConfig.get_solo()
-    cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')
-    if str(data.get('api_key') or '').strip():
-        cfg.api_key = str(data.get('api_key')).strip()
-    cfg.model = str(data.get('model') or '').strip()
-    # 只有前端真的带了这两个字段才覆盖:老调用的 POST 不该把已存的覆盖模型清空
+    if 'base_url' in data:
+        cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')
+    if 'api_key' in data:
+        # 留空 = 沿用同地址档案里的 Key;换地址时不再借用旧接口的 Key。
+        cfg.api_key = _nav_ai_key_for(cfg.base_url, data.get('api_key'),
+                                      data.get('endpoint_id'))[:300]
+    if 'model' in data:
+        cfg.model = str(data.get('model') or '').strip()
+    # 只有前端真的带了这些字段才覆盖:局部保存(例如只改分类模型)不该清空别的
     if 'model_classify' in data:
         cfg.model_classify = str(data.get('model_classify') or '').strip()[:100]
     if 'model_pet' in data:
         cfg.model_pet = str(data.get('model_pet') or '').strip()[:100]
     cfg.save()
-    return JsonResponse({'status': 'ok', 'configured': NavAiConfig.is_configured(),
-                         'base_url': cfg.base_url, 'model': cfg.model,
-                         'model_classify': cfg.model_classify, 'model_pet': cfg.model_pet,
-                         **_nav_ai_last_check(cfg)})
+    # 保存接口(而不是只改分类模型)就把这份接口记成档案,下拉里下次能直接选
+    if ('base_url' in data or 'model' in data or 'api_key' in data) and cfg.base_url and cfg.model:
+        _nav_ai_remember_endpoint(cfg.base_url, cfg.model, cfg.api_key)
+    return JsonResponse(_nav_ai_config_payload(cfg))
+
+
+@require_POST
+def api_nav_ai_endpoint_delete(request):
+    """删掉一条接口档案(不影响当前生效配置,只影响下拉里的存档)。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    try:
+        eid = int(data.get('id') or 0)
+    except (TypeError, ValueError):
+        eid = 0
+    if not eid:
+        return JsonResponse({'status': 'error', 'message': '缺少接口档案 id'}, status=400)
+    NavAiEndpoint.objects.filter(pk=eid).delete()
+    return JsonResponse({'status': 'ok', 'endpoints': _nav_ai_endpoint_list()})
 
 
 @require_http_methods(['GET'])
@@ -92,7 +176,7 @@ def api_nav_ai_models(request):
     if parsed.scheme not in ('http', 'https') or not parsed.netloc:
         return JsonResponse({'status': 'error',
                              'message': '接口地址要以 http:// 或 https:// 开头'}, status=400)
-    key = str(data.get('api_key') or '').strip() or NavAiConfig.get_solo().api_key
+    key = _nav_ai_key_for(base, data.get('api_key'), data.get('endpoint_id'))
     headers = {'User-Agent': _NAV_META_UA}
     if key:
         headers['Authorization'] = f'Bearer {key}'
@@ -172,7 +256,7 @@ def api_nav_ai_model_test(request):
     if urlparse(base).scheme not in ('http', 'https'):
         return JsonResponse({'status': 'error', 'message': '接口地址要以 http:// 或 https:// 开头'},
                             status=400)
-    key = str(data.get('api_key') or '').strip() or NavAiConfig.get_solo().api_key
+    key = _nav_ai_key_for(base, data.get('api_key'), data.get('endpoint_id'))
     headers = {'Content-Type': 'application/json'}
     if key:
         headers['Authorization'] = f'Bearer {key}'

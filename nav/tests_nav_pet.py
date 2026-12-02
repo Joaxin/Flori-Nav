@@ -555,7 +555,8 @@ class PetChatThinkTests(SimpleTestCase):
         self.assertNotIn('id="petAiRounds"', tpl)
         self.assertNotIn('id="petAiModelPet"', tpl)   # 桌宠模型也在宠物设置里改
         self.assertNotIn('id="petAiWhisperOn"', tpl)
-        self.assertIn('宠物设置 → 💬 聊天', tpl)
+        # 2026-12-02:分类模型也从 AI 接口弹窗搬走(去 AI 找网站),这里不再提示去哪改
+        self.assertNotIn('高级：按任务分配模型', tpl)
 
     def test_clear_chat_history_in_pet_settings(self):
         """2026-11-19 用户要求:宠物设置里也要能清空聊天记录。

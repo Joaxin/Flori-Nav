@@ -43,10 +43,42 @@ jQuery(function ($) {
 
     // ===== AI 找网站 =====
     // 接口配置只在顶栏「AI 接口」弹窗一处,这里不再重复展示/拉取配置状态(2026-10-29 用户要求)
+    // 2026-12-02:分类模型从全站「AI 接口」搬到这里 —— 在哪个界面用 AI,就在哪儿选模型。
+    function navAiClassifySay(text, cls) {
+        const el = document.getElementById('navAiClassifyHint');
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'small ' + (cls || 'text-muted');
+    }
+    function navAiLoadClassifyModel() {
+        const input = document.getElementById('petAiModelClassify');
+        if (!input || !AI_URLS.config) return;
+        fetch(AI_URLS.config, {headers: {'Accept': 'application/json'}}).then(r => r.json()).then(function(d) {
+            if (!d || d.status !== 'ok') return;
+            if (document.activeElement !== input) input.value = d.model_classify || '';
+            navAiClassifySay(d.model_classify
+                ? ('当前：分类用 ' + d.model_classify)
+                : '只影响分类，留空 = 跟随 AI 接口里的默认模型；建议选低温、稳定的模型。');
+            if (window.petAiTaskModelRefresh) window.petAiTaskModelRefresh(d.base_url || '');
+        }).catch(function() {});
+    }
+    $('#petAiModelClassify').on('change', function() {
+        const input = this;
+        const value = String(input.value || '').trim();
+        navAiClassifySay('正在保存分类模型…');
+        post(AI_URLS.config, {model_classify: value}).then(r => r.json()).then(function(d) {
+            if (!d || d.status !== 'ok') throw new Error((d && d.message) || '保存失败');
+            navAiClassifySay(value ? ('✓ 已保存：分类用 ' + value) : '✓ 已保存：分类跟随默认模型', 'text-success');
+            if (window.navToast) window.navToast(value ? ('分类模型已保存：' + value) : '分类模型已恢复为默认');
+        }).catch(function(err) {
+            navAiClassifySay('✗ 分类模型没保存：' + ((err && err.message) || '网络错误'), 'text-danger');
+        });
+    });
     window.navAiOpen = function() {
         $('#navAiProxy').val(localStorage.getItem('navAiProxy') || '');
         navAiSyncSubs();
         navAiFootState(navAiDrafts.length);
+        navAiLoadClassifyModel();
         bootstrap.Modal.getOrCreateInstance(document.getElementById('navAiModal')).show();
     };
     function navAiFootState(n) {

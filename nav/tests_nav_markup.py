@@ -347,7 +347,7 @@ class UsedClassCoverageTests(TestCase):
     # 纯行为钩子:JS 用来取数/找节点,或者本身是 d-none 的数据容器,样式来自同元素上的
     # btn / basket-row 等类,不需要自己再有一条规则。
     HOOKS = {
-        'cat-toggle', 'cat-move-top', 'cat-move-up', 'cat-move-down', 'cat-move-bottom',
+        'cat-toggle', 'cat-move-top', 'cat-move-up', 'cat-move-down', 'cat-move-bottom', 'cat-rename',
         'site-subs', 'site-sub', 'site-alts', 'site-alt',
         'arch-row', 'arch-wake', 'nav-container',
     }

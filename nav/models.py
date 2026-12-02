@@ -296,6 +296,34 @@ class NavAiConfig(models.Model):
         return bool(cfg.base_url and cfg.model)
 
 
+class NavAiEndpoint(models.Model):
+    """成功用过的接口档案(2026-12-02 用户要求)。
+
+    一台机器可能填过多个 OpenAI 兼容接口(云端/本机网关/不同账号)。填成功过的
+    地址连同 Key、模型留一份,下次从「接口地址 ▾」里直接选,不用重新粘贴。
+    Key 只存服务端,GET 接口只回是否已存和末四位,不回明文。"""
+    base_url = models.CharField("接口地址", max_length=300, unique=True, default='')
+    api_key = models.CharField("API Key", max_length=300, default='', blank=True)
+    model = models.CharField("最近成功模型", max_length=100, default='', blank=True)
+    last_ok_at = models.DateTimeField("最近成功时间", null=True, blank=True, default=None)
+    created_at = models.DateTimeField("创建时间", auto_now_add=True)
+    updated_at = models.DateTimeField("更新时间", auto_now=True)
+
+    class Meta:
+        verbose_name_plural = _("导航 AI 接口档案")
+        ordering = ('-last_ok_at', '-id')
+
+    def __str__(self):
+        return self.base_url or '未命名接口'
+
+    def key_hint(self):
+        """只给末四位,够用户认出是哪把 Key,又不至于把 Key 交给浏览器。"""
+        key = self.api_key or ''
+        if not key:
+            return ''
+        return ('••••' + key[-4:]) if len(key) >= 8 else '•' * len(key)
+
+
 class NavAiCallLog(models.Model):
     """最近 AI 调用记录(环形保留最近 NAV_AI_LOG_KEEP 条)。
 

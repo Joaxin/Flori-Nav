@@ -683,8 +683,11 @@ class NavModalUxTests(TestCase):
         island = re.search(r'<script id="navAiUrls" type="application/json">(.*?)</script>',
                            html, re.S)
         self.assertIsNotNone(island)
-        self.assertNotIn('/api/nav/ai/config/', island.group(1))   # 找网站不再读配置
-        self.assertNotIn('config', _json.loads(island.group(1)))
+        # 2026-12-02:分类模型搬到 AI 找网站后,这里要读配置和模型列表;
+        # 但接口地址/Key 的输入与保存仍只在顶栏「AI 接口」一处。
+        self.assertIn('/api/nav/ai/config/', island.group(1))
+        self.assertIn('config', _json.loads(island.group(1)))
+        self.assertIn('models', _json.loads(island.group(1)))
 
     def test_shim_movable_and_animation(self):
         import os as _os

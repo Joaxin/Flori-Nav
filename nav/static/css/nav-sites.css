@@ -1501,6 +1501,16 @@
    (原为退役「分栏 cols」布局的专属控件;分栏档已在 D3 下线,模板节点是否一并移除
    归模板流裁定;在节点移除前保留这两条基础隐藏规则,避免控件在卡片/图标/列表档露出。) */
 .nav-hub .nav-cat-menu { display: none; }
+/* 分类改名笔:各档布局都露;门户/分栏已有「···」菜单,隐藏避免重复。
+   这里只放改名,不把新建/隐藏/排序带进经典/紧凑/橱窗等档。 */
+.nav-hub .nav-cat-rename {
+    border: 0; background: transparent; color: var(--bs-secondary-color);
+    padding: 0 .25rem; line-height: 1; border-radius: var(--nav-r-xs);
+    font-size: .72rem;
+}
+.nav-hub .nav-cat-rename:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.nav-hub.lyr-cols .nav-cat-rename,
+.nav-hub.nav-preset-portal .nav-cat-rename { display: none; }
 .nav-hub .nav-cat-more {
     border: 0; background: transparent; color: var(--bs-secondary-color);
     padding: 0 .25rem; line-height: 1; border-radius: var(--nav-r-xs);
@@ -2506,8 +2516,11 @@ body.bulk-mode .ms-sel {
 .nav-ai-classify-dialog { width: min(1140px, 92vw) !important; height: min(90vh, 900px); max-height: var(--nav-modal-max-h); }
 /* 2026-11-25:访客 AI 配置也走 modal 外壳后与主人同宽(原来手写浮层 440,肉身 500) */
 #petAiModal .modal-dialog, #navGuestAiPanel .modal-dialog { width: min(760px, 92vw) !important; }
-/* AI 接口窗:两端内容行数不同,壳高钉在同一档,避免访客面板比主人矮 20px(2026-11-27) */
-#petAiModal .modal-content, #navGuestAiPanel .modal-content { min-height: 465px; }
+/* AI 接口窗:两端内容行数不同,壳高钉在同一档,避免访客面板比主人矮 20px(2026-11-27);
+   但短窗口下 465 的硬下限会把弹窗顶出视口(分栏窄窗底部被裁),下限也要跟视口取小。 */
+#petAiModal .modal-content, #navGuestAiPanel .modal-content {
+    min-height: min(465px, var(--nav-modal-max-h));
+}
 /* 2026-11-27:访客 AI 接口面板收成主人 #petAiModal 同序列(不再含对话区/footer),只留限高让 body 自己滚 */
 #navGuestAiPanel .modal-dialog { display: flex; flex-direction: column; max-height: calc(100% - 24px); }
 #navGuestAiPanel .modal-content { max-height: 100%; }
@@ -2517,7 +2530,18 @@ body.bulk-mode .ms-sel {
 /* 高级项默认收起:弹窗本来就长,按任务模型/调用记录属于排查时才展开的东西 */
 .nav-ai-adv summary { cursor: pointer; }
 .nav-ai-adv .nav-ai-field { flex: 1 1 240px; }
-.nav-ai-log-list { max-height: 190px; overflow-y: auto; font-size: .78rem; }
+/* 调用日志跟着 modal-body 一起滚,不再套第二层滚动条(双层滚动 + 底部半行截断) */
+.nav-ai-log-list { font-size: .78rem; }
+/* 保存/测当前模型吸在正文底部:日志再长也不用先滚到底才能保存 */
+#petAiModal .modal-body, #navGuestAiPanel .modal-body { display: flex; flex-direction: column; }
+#petAiModal .modal-body > *, #navGuestAiPanel .modal-body > * { flex-shrink: 0; }
+#petAiModal .nav-ai-savebar, #navGuestAiPanel .nav-ai-savebar { margin-top: auto; }
+.nav-ai-savebar {
+    position: sticky; bottom: 0; z-index: 2;
+    margin-top: .5rem; padding: .5rem 0 .15rem;
+    background: var(--bs-body-bg);
+    border-top: 1px solid var(--bs-border-color);
+}
 .nav-ai-log-row {
     display: flex; align-items: center; gap: .5rem;
     padding: .18rem .4rem; border-bottom: 1px solid rgba(128, 128, 128, .14);
@@ -2525,7 +2549,9 @@ body.bulk-mode .ms-sel {
 .nav-ai-log-row:last-child { border-bottom: 0; }
 .nav-ai-log-row .ok { color: var(--bs-success); }
 .nav-ai-log-row .bad { color: var(--bs-warning); }
-.nav-ai-log-row .msg { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 任务名是这一行的主语,模型/耗时/HTTP 只是注解 */
+.nav-ai-log-row .task { color: var(--bs-body-color); font-weight: 600; white-space: nowrap; }
+.nav-ai-log-row .msg { min-width: 0; color: var(--bs-secondary-color); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-ai-classify-dialog .modal-content { height: 100%; max-height: 100%; display: flex; flex-direction: column; }
 #navAiClassifyModal .modal-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
 .nac-tablewrap {
@@ -3835,6 +3861,9 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     font-size: .72rem;
 }
 .nav-sub-enter:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* 改名笔:二级标题里排在「只看该二级」箭头前;三级标题没有箭头,自己顶到行尾 */
+.nav-sub-rename { margin-left: auto; }
+.nav-sub-rename + .nav-sub-enter { margin-left: 0; }
 #navSubFilterBar {
     display: flex; flex-wrap: nowrap; align-items: center; gap: .6rem;
     min-width: 0; max-width: 100%; box-sizing: border-box;
@@ -4156,6 +4185,17 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
 .nav-hub.lyr-cols .nav-cat-title:hover .cheve { opacity: 1; }
 .nav-hub.lyr-cols .nav-cat-title .nav-cat-menu { margin-left: auto; }
 .nav-hub.lyr-cols .nav-cat-menu { display: block; }
+/* 分栏里打开的分类菜单会被垫到 body 上做 fixed 定位(见 bootstrap-shim.js):
+   列内绝对定位会被 CSS columns 的碎片边界和后续分类卡片盖住。 */
+body > .dropdown-menu.nav-menu-portal {
+    position: fixed !important;
+    z-index: 1095;
+    margin: 0;
+    width: max-content !important;
+    min-width: 180px !important;
+    max-width: calc(100vw - 16px) !important;
+    max-height: calc(100vh - 16px);
+}
 .nav-hub.lyr-cols .cat-body.row,
 .nav-hub.lyr-cols .nav-cat > .row.g-2,
 .nav-hub.lyr-cols .cat-body > .row.g-2 { display: block; margin-left: 0; margin-right: 0; }

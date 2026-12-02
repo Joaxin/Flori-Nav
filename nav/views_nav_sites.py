@@ -355,6 +355,64 @@ def api_nav_category_unhide(request):
 
 
 @require_POST
+def nav_subcat_rename(request):
+    """二级 / 三级分类改名:{category, level, parent, new, leaf?}。
+
+    分类层级是展示层约定(见 NAV_SUBCAT_SEPS),没有独立子分类表:
+    二级改名要同时改「直属二级」和「该二级下的三级前缀」,
+    三级改名只改该叶子,父级保持不变。
+    """
+    data, err = _json_body(request)
+    if err:
+        return err
+    category = str(data.get('category') or '').strip()[:50]
+    parent = str(data.get('parent') or '').strip()[:50]
+    new = str(data.get('new') or '').strip()[:50]
+    leaf = str(data.get('leaf') or '').strip()[:50]
+    try:
+        level = int(data.get('level') or 0)
+    except (TypeError, ValueError):
+        level = 0
+    if level not in (2, 3) or not category or not parent or not new:
+        return JsonResponse({'status': 'error', 'message': '分类/父级/新名称都不能为空'}, status=400)
+    if level == 3 and not leaf:
+        return JsonResponse({'status': 'error', 'message': '三级分类名不能为空'}, status=400)
+    if (level == 2 and new == parent) or (level == 3 and new == leaf):
+        return JsonResponse({'status': 'success', 'renamed': 0})
+
+    rows = list(NavSite.objects.filter(category=category).values_list('pk', 'subcat'))
+    updates = {}
+    for pk, subcat in rows:
+        old_parent, old_leaf = _nav_split_subcat(subcat)
+        if level == 2:
+            if old_parent != parent:
+                continue
+            new_sub = _compose_nav_subcat(new, old_leaf) if old_leaf else new[:50]
+        else:
+            if old_parent != parent or old_leaf != leaf:
+                continue
+            new_sub = _compose_nav_subcat(parent, new)
+        if new_sub != (subcat or ''):
+            updates[pk] = new_sub
+    if not updates:
+        return JsonResponse({'status': 'error', 'message': '没有找到这个分类，可能已被改名'}, status=404)
+
+    # 目标名已被同层别的分类占用时拒绝,避免静默合并。
+    for _, subcat in rows:
+        old_parent, old_leaf = _nav_split_subcat(subcat)
+        if level == 2:
+            if old_parent == new:
+                return JsonResponse({'status': 'error', 'message': f'二级分类「{new}」已存在'}, status=409)
+        elif old_parent == parent and old_leaf == new:
+            return JsonResponse({'status': 'error', 'message': f'三级分类「{new}」已存在'}, status=409)
+
+    with transaction.atomic():
+        for pk, new_sub in updates.items():
+            NavSite.objects.filter(pk=pk).update(subcat=new_sub)
+    return JsonResponse({'status': 'success', 'renamed': len(updates)})
+
+
+@require_POST
 def nav_category_rename(request):
     """分类改名:{old, new}。
 

@@ -90,7 +90,7 @@
             .modal-backdrop.show { @apply opacity-100; }
             /* ---- 垫片专用类(bootstrap-shim.js 创建):之前全项目没有这两条 CSS,
                弹窗无压暗遮罩、背后还能滚动(2026-10-06 修复) ---- */
-            .ui-backdrop { position: fixed; inset: 0; z-index: 1040; background: rgba(0,0,0,.5); transition: opacity .2s ease; }
+            .ui-backdrop { position: fixed; inset: 0; z-index: 1040; background: rgba(6,10,16,.68); -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); transition: opacity .2s ease; }
             .ui-backdrop.fade { opacity: 0; }
             .ui-backdrop.show { opacity: 1; }
             body.ui-modal-open { overflow: hidden; }

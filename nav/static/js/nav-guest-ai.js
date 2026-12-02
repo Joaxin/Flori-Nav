@@ -11,6 +11,7 @@
     if (!window.NAV_GUEST_MODE) return;
 
     var CFG_KEY = 'navGuestAiCfgV1';
+    var EP_KEY = 'navGuestAiEndpointsV1';   // 成功用过的接口档案:多接口切换不用重填
     var HIST_KEY = 'navGuestAiHistoryV1';
     var LOG_KEY = 'navGuestAiLogV1';
     var HIST_MAX = 40;
@@ -66,6 +67,7 @@
     var classifyRows = [];
     var classifyAdopt = [];
     var saveTimer = null;
+    var guestModels = [];   // 最近一次读到的模型列表,给「分类模型 ▾」用
 
     function storeGet(key, fallback) {
         if (window.navStore && window.navStore.get) {
@@ -139,6 +141,160 @@
             persona: patch.persona != null ? patch.persona : current.persona,
             memoryRounds: patch.memoryRounds != null ? patch.memoryRounds : current.memoryRounds
         });
+    }
+    // 只改一项时先把其余字段原样带上,避免把没动的配置清空
+    function saveCfgPatch(patch) {
+        var current = cfg();
+        var next = {
+            baseUrl: current.baseUrl, apiKey: current.apiKey, model: current.model,
+            modelClassify: current.modelClassify, modelPet: current.modelPet,
+            persona: current.persona, memoryRounds: current.memoryRounds
+        };
+        Object.keys(patch || {}).forEach(function (k) { next[k] = patch[k]; });
+        return saveCfg(next);
+    }
+
+    // ===== 已保存的接口档案(2026-12-02):成功保存过的地址/Key/模型留一份,下次直接选 =====
+    var epCache = [];
+    var epReady = null;
+    var epDelArm = null;
+    function cleanEp(raw) {
+        raw = raw && typeof raw === 'object' ? raw : {};
+        return {
+            baseUrl: String(raw.baseUrl || '').trim().replace(/\/+$/, ''),
+            apiKey: String(raw.apiKey || '').trim(),
+            model: String(raw.model || '').trim(),
+            lastOkAt: Math.max(0, Number(raw.lastOkAt) || 0)
+        };
+    }
+    function loadEps() {
+        if (epReady) return epReady;
+        epReady = storeGet(EP_KEY, function () { return []; }).then(function (list) {
+            epCache = (Array.isArray(list) ? list : []).map(cleanEp)
+                .filter(function (e) { return !!e.baseUrl; });
+            return epCache;
+        });
+        return epReady;
+    }
+    function saveEps() { return storeSet(EP_KEY, epCache); }
+    function epHost(ep) {
+        try { return new URL(ep.baseUrl).host || ep.baseUrl; } catch (e) { return ep.baseUrl; }
+    }
+    function epTime(ts) {
+        if (!ts) return '';
+        var d = new Date(ts);
+        function p(n) { return n < 10 ? '0' + n : String(n); }
+        return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+    }
+    function findEp(base) {
+        var b = String(base || '').trim().replace(/\/+$/, '');
+        for (var i = 0; i < epCache.length; i++) {
+            if (epCache[i].baseUrl === b) return epCache[i];
+        }
+        return null;
+    }
+    function rememberEp(baseUrl, apiKey, model) {
+        var base = String(baseUrl || '').trim().replace(/\/+$/, '');
+        if (!base) return Promise.resolve();
+        var key = String(apiKey || '').trim(), m = String(model || '').trim();
+        var idx = -1;
+        for (var i = 0; i < epCache.length; i++) {
+            if (epCache[i].baseUrl === base) { idx = i; break; }
+        }
+        var row = {
+            baseUrl: base,
+            apiKey: key || (idx >= 0 ? epCache[idx].apiKey : ''),
+            model: m || (idx >= 0 ? epCache[idx].model : ''),
+            lastOkAt: Date.now()
+        };
+        if (idx >= 0) epCache[idx] = row; else epCache.push(row);
+        epCache.sort(function (a, b) { return (b.lastOkAt || 0) - (a.lastOkAt || 0); });
+        if (epCache.length > 20) epCache.length = 20;
+        return saveEps();
+    }
+    function setBaseHint(text, cls) {
+        var el = document.getElementById('gaiBaseHint');
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'small mt-1 text-' + (cls || 'muted');
+    }
+    function renderBaseMenu() {
+        var menu = document.getElementById('gaiBaseMenu');
+        if (!menu) return;
+        menu.innerHTML = '';
+        if (!epCache.length) {
+            menu.innerHTML = '<span class="dropdown-item small text-muted disabled">还没有保存过的接口：填好点「保存」就会记下来</span>';
+            return;
+        }
+        epCache.forEach(function (ep) {
+            var item = document.createElement('div');
+            item.className = 'dropdown-item small d-flex align-items-start gap-2';
+            item.setAttribute('role', 'button');
+            item.setAttribute('tabindex', '0');
+            item.dataset.ep = ep.baseUrl;
+            var body = document.createElement('span');
+            body.style.cssText = 'min-width:0;flex:1 1 auto';
+            var name = document.createElement('b');
+            name.style.cssText = 'display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+            name.textContent = epHost(ep);
+            var sub = document.createElement('span');
+            sub.className = 'text-muted';
+            sub.style.cssText = 'display:block;font-size:.72rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+            sub.textContent = (ep.model || '未存模型') + (ep.apiKey ? (' · 已存 Key') : ' · 无 Key');
+            body.appendChild(name); body.appendChild(sub); item.appendChild(body);
+            var when = document.createElement('span');
+            when.className = 'text-muted';
+            when.style.cssText = 'font-size:.68rem;white-space:nowrap;padding-top:.15rem';
+            when.textContent = epTime(ep.lastOkAt);
+            item.appendChild(when);
+            var del = document.createElement('button');
+            del.type = 'button';
+            del.className = 'btn btn-sm btn-link text-danger p-0';
+            del.dataset.epDel = ep.baseUrl;
+            del.title = '删除这条接口档案';
+            del.textContent = '✕';
+            item.appendChild(del);
+            menu.appendChild(item);
+        });
+    }
+    function applyEp(ep) {
+        if (!ep) return;
+        setVal('gaiBase', ep.baseUrl);
+        setVal('gaiKey', ep.apiKey || '');
+        setVal('gaiModel', ep.model || '');
+        setBaseHint('已选存档：' + ep.baseUrl + (ep.model ? (' · ' + ep.model) : '') + '；点「保存」生效。', 'success');
+        if (window.bootstrap && bootstrap.Dropdown) {
+            var btn = document.getElementById('gaiBaseBtn');
+            if (btn) bootstrap.Dropdown.getOrCreateInstance(btn).hide();
+        }
+    }
+    function deleteEp(base, btn) {
+        if (!base) return;
+        if (epDelArm && epDelArm.base === base) {
+            clearTimeout(epDelArm.timer);
+            epDelArm = null;
+            epCache = epCache.filter(function (e) { return e.baseUrl !== base; });
+            saveEps();
+            renderBaseMenu();
+            if (valueOf('gaiBase') === base) setBaseHint('接口档案已删除；当前填的地址还在，点保存会重新记下。', 'muted');
+            toast('已删除这条接口档案');
+            return;
+        }
+        if (epDelArm) clearTimeout(epDelArm.timer);
+        epDelArm = { base: base, timer: setTimeout(function () {
+            epDelArm = null;
+            if (btn) btn.textContent = '✕';
+        }, 4000) };
+        if (btn) btn.textContent = '确认?';
+        toast('再点一次「确认?」才删除');
+    }
+    function syncBaseSelection() {
+        var base = String(valueOf('gaiBase') || '').trim().replace(/\/+$/, '');
+        var ep = findEp(base);
+        setBaseHint(ep
+            ? ('这个地址有存档：' + (ep.apiKey ? 'Key 已存本机' : '无 Key') + '；点「保存」生效。')
+            : (base ? '新接口：填好地址、Key 和模型，保存成功后才会记入下拉。'
+                    : '成功保存过的接口会记在这里，下次点 ▾ 直接选。'), ep ? 'success' : 'muted');
     }
 
     // ===== 本机调用日志(环形缓冲;只记任务/模型/成败/耗时/错误/时间,不存 Key 与报文) =====
@@ -542,6 +698,7 @@
                 var models = arr.map(function (m) {
                     return typeof m === 'string' ? m : String((m && m.id) || '');
                 }).filter(Boolean);
+                guestModels = models;
                 return { ok: true, models: models, error: '', elapsed_ms: Date.now() - started };
             }).catch(function (err) {
                 var msg = modelsCorsMessage(err, '模型列表读取失败');
@@ -689,7 +846,10 @@
             setVal('gaiBase', c.baseUrl);
             setVal('gaiKey', c.apiKey);
             setVal('gaiModel', c.model);
-            setVal('gaiClassifyModel', c.modelClassify);
+            loadEps().then(function () {
+                renderBaseMenu();
+                syncBaseSelection();
+            });
         });
         renderLogs();
     }
@@ -715,7 +875,11 @@
             item.type = 'button';
             item.className = 'dropdown-item small';
             item.textContent = m;
-            item.addEventListener('click', function () { setVal(targetId, m); });
+            item.addEventListener('click', function () {
+                setVal(targetId, m);
+                var el = document.getElementById(targetId);
+                if (el) el.dispatchEvent(new Event('change', {bubbles: true}));
+            });
             menu.appendChild(item);
         });
         if (!menu.children.length) {
@@ -735,7 +899,7 @@
             }
             var models = res.models || [];
             fillModelMenu('gaiModelMenu', 'gaiModel', models);
-            fillModelMenu('gaiClassifyModelMenu', 'gaiClassifyModel', models);
+            fillModelMenu('gaiFindClassifyMenu', 'gaiFindClassifyModel', models);
             panelBadge('已连上', 'success');
             panelStatus('✓ 读到 ' + models.length + ' 个模型（浏览器直连，跨域受限时不保证全量）', 'success');
         });
@@ -759,9 +923,13 @@
             '</div>' +
             '<div class="d-flex gap-2 flex-wrap nav-ai-config-row">' +
             '<div class="nav-ai-field nav-ai-field-base"><label class="small text-muted mb-1" for="gaiBase">接口地址（Base URL）</label>' +
-            '<input id="gaiBase" class="form-control form-control-sm" placeholder="https://api.deepseek.com" aria-label="AI 接口地址"></div>' +
+            '<div class="input-group input-group-sm" style="position:relative">' +
+            '<input id="gaiBase" class="form-control form-control-sm" placeholder="https://api.deepseek.com" autocomplete="off" aria-label="AI 接口地址">' +
+            '<button class="btn btn-outline-secondary" type="button" id="gaiBaseBtn" data-bs-toggle="dropdown" aria-expanded="false" title="选择已保存的接口">▾</button>' +
+            '<div class="dropdown-menu" id="gaiBaseMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(560px,92vw);max-height:300px;overflow:auto"></div></div></div>' +
             '<div class="nav-ai-field nav-ai-field-key"><label class="small text-muted mb-1" for="gaiKey">API Key</label>' +
             '<input id="gaiKey" type="password" class="form-control form-control-sm" placeholder="只存本机" autocomplete="off" aria-label="AI API Key"></div></div>' +
+            '<div class="small text-muted mt-1" id="gaiBaseHint">成功保存过的接口会记在这里，下次点 ▾ 直接选。</div>' +
             '<div class="mt-2"><label class="small text-muted mb-1" for="gaiModel">模型</label>' +
             '<div class="input-group input-group-sm" style="position:relative">' +
             '<input id="gaiModel" class="form-control form-control-sm" placeholder="如 deepseek-chat，或点 ▾ 从检测结果里选" aria-label="AI 模型名">' +
@@ -772,42 +940,58 @@
             '<span id="gaiTestBadge" class="badge bg-secondary d-none">可用 0/0</span>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary" id="gaiTestAllBtn" title="逐个真发一次最小请求，标出哪些模型能用">测试全部</button>' +
             '<span id="gaiModelsHint" class="small text-muted">填好接口地址后自动检测（本机网关如 Magpie：http://127.0.0.1:3425/v1）</span></div>' +
-            '<details class="nav-ai-adv mt-2"><summary class="small text-muted">高级：按任务分配模型（可选，空 = 跟随默认模型）</summary>' +
-            '<div class="d-flex gap-2 flex-wrap mt-2"><div class="nav-ai-field">' +
-            '<label class="small text-muted mb-1" for="gaiClassifyModel">分类模型</label>' +
-            '<div class="input-group input-group-sm" style="position:relative">' +
-            '<input id="gaiClassifyModel" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">' +
-            '<button class="btn btn-outline-secondary" type="button" id="gaiClassifyModelBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>' +
-            '<div class="dropdown-menu" id="gaiClassifyModelMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div></div></div></div>' +
-            '<div class="small text-muted mt-1">找网站固定用上面的默认模型；这里只覆盖分类，建议选低温、稳定的模型。桌宠模型在「宠物设置 → 💬 聊天」里改。</div></details>' +
-            '<div class="d-flex align-items-center justify-content-between gap-2 mt-2">' +
-            '<button class="btn btn-sm btn-link text-danger p-0 text-decoration-none" id="gaiClearChatBtn" type="button" title="清空桌宠的对话记忆">清除记忆（不可恢复）</button>' +
-            '<div class="d-flex gap-2"><button class="btn btn-sm btn-outline-secondary" id="gaiTestCurrentBtn" type="button">测当前模型</button>' +
-            '<button class="btn btn-sm btn-success px-4" id="gaiSaveBtn">保存</button></div></div>' +
-            '<div class="small mt-1" id="gaiSaveHint" aria-live="polite"></div>' +
             '<details class="nav-ai-adv mt-2"><summary class="small text-muted">最近 AI 调用（排查用，只留摘要）</summary>' +
             '<div class="d-flex align-items-center gap-2 mt-2">' +
             '<button class="btn btn-sm btn-outline-secondary" id="gaiLogBtn" type="button">刷新记录</button>' +
             '<button class="btn btn-sm btn-outline-danger" id="gaiLogClearBtn" type="button">清空日志</button>' +
             '<span class="small text-muted">接口挂了 / 模型拒答 / 解析失败，这里能看出是哪一步</span></div>' +
             '<div id="gaiLogBox" class="nav-ai-log-list mt-2"></div></details>' +
+            '<div id="gaiSaveBar" class="nav-ai-savebar">' +
+            '<div class="d-flex align-items-center gap-2">' +
+            '<button class="btn btn-sm btn-outline-secondary ms-auto" id="gaiTestCurrentBtn" type="button">测当前模型</button>' +
+            '<button class="btn btn-sm btn-primary px-4" id="gaiSaveBtn">保存</button></div>' +
+            '<div class="small mt-1" id="gaiSaveHint" aria-live="polite"></div></div>' +
             '</div></div></div>';
         document.body.appendChild(panel);
         var hint = document.getElementById('gaiSaveHint');
         function say(text, cls) { if (hint) { hint.className = 'small mt-1 text-' + (cls || 'muted'); hint.textContent = text || ''; } }
         document.getElementById('gaiSaveBtn').addEventListener('click', function () {
             var cur = cfg();
+            var baseUrl = document.getElementById('gaiBase').value;
+            var apiKey = document.getElementById('gaiKey').value;
+            var model = document.getElementById('gaiModel').value;
             saveCfg({
-                baseUrl: document.getElementById('gaiBase').value,
-                apiKey: document.getElementById('gaiKey').value,
-                model: document.getElementById('gaiModel').value,
-                modelClassify: document.getElementById('gaiClassifyModel').value,
+                baseUrl: baseUrl,
+                apiKey: apiKey,
+                model: model,
+                modelClassify: cur.modelClassify,
                 modelPet: cur.modelPet, memoryRounds: cur.memoryRounds, persona: cur.persona
             }).then(function (ok) {
                 say(ok ? '✓ 已保存本机配置' : '✗ 本机存储失败，配置没有保存', ok ? 'success' : 'danger');
-                if (ok) panelBadge('已保存', 'success');
+                if (ok) {
+                    panelBadge('已保存', 'success');
+                    rememberEp(baseUrl, apiKey, model).then(function () {
+                        renderBaseMenu();
+                        syncBaseSelection();
+                    });
+                }
             });
         });
+        var baseMenu = document.getElementById('gaiBaseMenu');
+        if (baseMenu) {
+            baseMenu.addEventListener('click', function (ev) {
+                var del = ev.target.closest ? ev.target.closest('[data-ep-del]') : null;
+                if (del) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    deleteEp(del.getAttribute('data-ep-del'), del);
+                    return;
+                }
+                var item = ev.target.closest ? ev.target.closest('[data-ep]') : null;
+                if (item) applyEp(findEp(item.getAttribute('data-ep')));
+            });
+        }
+        document.getElementById('gaiBase').addEventListener('change', syncBaseSelection);
         document.getElementById('gaiModelsBtn').addEventListener('click', function () { detectModels(); });
         document.getElementById('gaiTestAllBtn').addEventListener('click', function () {
             panelStatus('正在逐个测试模型…', 'muted');
@@ -836,15 +1020,6 @@
                     : ('✗ ' + (r.message || '查询失败')));
                 renderLogs();
             });
-        });
-        document.getElementById('gaiClearChatBtn').addEventListener('click', function () {
-            function doClear() {
-                saveHistory([]).then(function () { say('✓ 本机对话记忆已清空', 'success'); toast('本机对话记忆已清空'); });
-            }
-            if (window.navConfirm) {
-                window.navConfirm({ title: '清空对话记忆', body: '只清这台浏览器里的对话记录，不动书签与配置。', danger: true, confirmLabel: '清空' })
-                    .then(function (ok) { if (ok) doClear(); });
-            } else { doClear(); }
         });
         document.getElementById('gaiLogBtn').addEventListener('click', renderLogs);
         document.getElementById('gaiLogClearBtn').addEventListener('click', function () {
@@ -1002,6 +1177,14 @@
             '<div class="col-md-4"><label class="small text-muted mb-0" for="gaiSub">小分类(可选)</label><select id="gaiSub" class="form-select form-select-sm"><option value="">(不指定，大类直属)</option></select></div>' +
             '<div class="col-md-3"><label class="small text-muted mb-0" for="gaiCount">条数</label><input id="gaiCount" type="number" min="1" max="15" value="8" class="form-control form-control-sm"></div>' +
             '</div>' +
+            '<div class="row g-2 mb-2 align-items-end">' +
+            '<div class="col-md-4"><label class="small text-muted mb-0" for="gaiFindClassifyModel">分类模型（可选）</label>' +
+            '<div class="input-group input-group-sm" style="position:relative">' +
+            '<input id="gaiFindClassifyModel" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">' +
+            '<button class="btn btn-outline-secondary" type="button" id="gaiFindClassifyBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>' +
+            '<div class="dropdown-menu" id="gaiFindClassifyMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div></div></div>' +
+            '<div class="col-md-4"><div class="small text-muted" id="gaiFindClassifyHint">只影响分类，留空 = 跟随默认模型；建议选低温、稳定的模型。</div></div>' +
+            '</div>' +
             '<label class="small text-muted mb-1" for="gaiScene">补充要求（类似网站 / 额外限制，可不填）</label>' +
             '<textarea id="gaiScene" class="form-control mb-2" rows="2" placeholder="例如：只要免费额度的大模型站、要有中文界面、能本地部署的软件" aria-label="补充要求"></textarea>' +
             '<div class="d-flex align-items-center gap-2 flex-wrap mb-2">' +
@@ -1028,6 +1211,22 @@
             '</div></div>';
         document.body.appendChild(findModal);
         document.getElementById('gaiGenerate').addEventListener('click', runFind);
+        var fcm = document.getElementById('gaiFindClassifyModel');
+        if (fcm) {
+            fcm.addEventListener('change', function () {
+                var v = String(fcm.value || '').trim();
+                var hint = document.getElementById('gaiFindClassifyHint');
+                if (hint) hint.textContent = '正在保存分类模型…';
+                saveCfgPatch({ modelClassify: v }).then(function (ok) {
+                    if (hint) {
+                        hint.textContent = ok
+                            ? (v ? ('✓ 已保存：分类用 ' + v) : '✓ 已保存：分类跟随默认模型')
+                            : '✗ 本机存储失败，分类模型没保存';
+                        hint.className = 'small ' + (ok ? 'text-success' : 'text-danger');
+                    }
+                });
+            });
+        }
         document.getElementById('gaiPrompt').addEventListener('click', function () {
             var p = buildSitePrompt(readFindCat(), readFindSub(), valueOf('gaiScene'), readFindCount());
             document.getElementById('gaiPromptText').value = p;
@@ -1168,6 +1367,22 @@
     function openFind() {
         ensureFindModal();
         syncCats();
+        loadCfg().then(function (c) {
+            var el = document.getElementById('gaiFindClassifyModel');
+            if (el) el.value = c.modelClassify || '';
+            var hint = document.getElementById('gaiFindClassifyHint');
+            if (hint) {
+                hint.textContent = c.modelClassify
+                    ? ('当前：分类用 ' + c.modelClassify)
+                    : '只影响分类，留空 = 跟随默认模型；建议选低温、稳定的模型。';
+            }
+            fillModelMenu('gaiFindClassifyMenu', 'gaiFindClassifyModel', guestModels);
+            if (!guestModels.length && c.baseUrl) {
+                fetchModels().then(function (res) {
+                    if (res.ok) fillModelMenu('gaiFindClassifyMenu', 'gaiFindClassifyModel', res.models);
+                });
+            }
+        });
         bootstrap.Modal.getOrCreateInstance(findModal).show();
     }
     function openClassify() {

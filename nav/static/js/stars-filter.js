@@ -861,8 +861,8 @@ jQuery(function ($) {
         });
     })();
     $('.nav-hub').on('click', '.collapsible', function(e) {
-        // 分类头的「···」菜单就长在折叠标题里,点它只开菜单,别把分类折起来(2026-11-10)
-        if ($(e.target).closest('.nav-cat-menu').length) return;
+        // 分类头的「···」菜单和一级/二级/三级改名笔都长在折叠标题里,点它们别把分类折起来
+        if ($(e.target).closest('.nav-cat-menu, .nav-cat-rename, .nav-sub-rename').length) return;
         const $w = $(this).closest('[data-collapse-id]');
         const id = String($w.data('collapse-id'));
         const s = collapsedSet();

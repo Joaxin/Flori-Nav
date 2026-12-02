@@ -233,6 +233,74 @@ class NavAiConfigApiTests(TestCase):
         self.assertEqual(NavAiConfig.get_solo().model, 'm2')
 
 
+class NavAiEndpointProfileTests(TestCase):
+    """接口档案(2026-12-02):成功保存过的接口记下来,下次从下拉直接选。
+
+    两条硬规则:
+    1. GET 只回 Key 末四位,不回明文;
+    2. 换接口时 Key 留空只沿用「同地址」的存档,绝不借用上一个接口的 Key。
+    """
+
+    def _post_cfg(self, payload):
+        return self.client.post(reverse('api_nav_ai_config'), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def test_successful_save_creates_profile_without_leaking_key(self):
+        from .models import NavAiEndpoint
+        self._post_cfg({'base_url': 'https://a.example/v1', 'api_key': 'sk-aaaaaaaa',
+                        'model': 'model-a'})
+        ep = NavAiEndpoint.objects.get(base_url='https://a.example/v1')
+        self.assertEqual('sk-aaaaaaaa', ep.api_key)
+        self.assertEqual('model-a', ep.model)
+        self.assertTrue(ep.last_ok_at)
+        data = self.client.get(reverse('api_nav_ai_config')).json()
+        self.assertEqual(['https://a.example/v1'], [e['base_url'] for e in data['endpoints']])
+        self.assertEqual('••••aaaa', data['endpoints'][0]['api_key_hint'])
+        self.assertNotIn('sk-aaaaaaaa', json.dumps(data))   # 明文 Key 不出服务端
+        self.assertNotIn('sk-aaaaaaaa', json.dumps(self.client.get(
+            reverse('api_nav_ai_config')).json()))
+
+    def test_switch_to_saved_profile_reuses_its_own_key(self):
+        from .models import NavAiEndpoint
+        NavAiEndpoint.objects.create(base_url='https://a.example/v1', api_key='sk-a', model='ma')
+        NavAiEndpoint.objects.create(base_url='https://b.example/v1', api_key='sk-b', model='mb')
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.api_key, cfg.model = 'https://a.example/v1', 'sk-a', 'ma'
+        cfg.save()
+        self._post_cfg({'base_url': 'https://b.example/v1', 'api_key': '', 'model': 'mb'})
+        cfg.refresh_from_db()
+        self.assertEqual('sk-b', cfg.api_key)   # 用的是 B 自己的 Key
+
+    def test_new_base_with_blank_key_never_borrows_old_key(self):
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.api_key, cfg.model = 'https://a.example/v1', 'sk-a', 'ma'
+        cfg.save()
+        self._post_cfg({'base_url': 'https://c.example/v1', 'api_key': '', 'model': 'mc'})
+        cfg.refresh_from_db()
+        self.assertEqual('', cfg.api_key)   # 新地址没存档,不能沿用 A 的 Key
+
+    def test_models_endpoint_uses_profile_key(self):
+        from .models import NavAiEndpoint
+        NavAiEndpoint.objects.create(base_url='https://p.example/v1', api_key='sk-profile')
+        r = mock.Mock(status_code=200, content=json.dumps({'data': []}).encode('utf-8'))
+        r.json.return_value = {'data': []}
+        with mock.patch('nav.views_nav_ai.requests.get', return_value=r) as get:
+            self.client.post(reverse('api_nav_ai_models'),
+                             data=json.dumps({'base_url': 'https://p.example/v1'}),
+                             content_type='application/json')
+        self.assertEqual('Bearer sk-profile', get.call_args.kwargs['headers']['Authorization'])
+
+    def test_delete_profile(self):
+        from .models import NavAiEndpoint
+        ep = NavAiEndpoint.objects.create(base_url='https://x.example/v1', api_key='k', model='m')
+        resp = self.client.post(reverse('api_nav_ai_endpoint_delete'),
+                                data=json.dumps({'id': ep.id}),
+                                content_type='application/json')
+        self.assertEqual('ok', resp.json()['status'])
+        self.assertFalse(NavAiEndpoint.objects.filter(pk=ep.id).exists())
+        self.assertEqual([], resp.json()['endpoints'])
+
+
 class NavAiGenerateTests(TestCase):
     """生成候选:AI 返回的草稿过滤同域名已有站点;未配置/空输入给明确报错。"""
 

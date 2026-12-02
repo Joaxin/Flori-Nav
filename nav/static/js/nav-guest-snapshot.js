@@ -7,11 +7,14 @@
     if (!window.NAV_GUEST_MODE || !window.navGuestLocal) return;
 
     var RENAME_KEY = 'navGuestCatRenameV1';
+    var SUB_RENAME_KEY = 'navGuestSubcatRenameV1';
     var SNAP_ORDER_KEY = 'navGuestSnapshotOrderV1';
     var snapOrder = {};
     try { snapOrder = JSON.parse(localStorage.getItem(SNAP_ORDER_KEY) || '{}') || {}; } catch (e) { snapOrder = {}; }
     var renameMap = {};
     try { renameMap = JSON.parse(localStorage.getItem(RENAME_KEY) || '{}') || {}; } catch (e) { renameMap = {}; }
+    var subRenameMap = {};
+    try { subRenameMap = JSON.parse(localStorage.getItem(SUB_RENAME_KEY) || '{}') || {}; } catch (e) { subRenameMap = {}; }
     var bulkOn = false;
     var selected = {};
     var bulkBar = null;
@@ -106,7 +109,10 @@
 
     function catOf(el) {
         var cat = el.closest ? el.closest('.nav-cat') : null;
-        return cat ? String(cat.getAttribute('data-collapse-id') || '') : '';
+        if (cat) return String(cat.getAttribute('data-collapse-id') || '');
+        // 分栏菜单浮到 body 后没有 .nav-cat 祖先,读垫片带上来的 data-cat。
+        var menu = el.closest ? el.closest('.dropdown-menu') : null;
+        return menu ? String(menu.getAttribute('data-cat') || '') : '';
     }
     function saveRename() {
         try { localStorage.setItem(RENAME_KEY, JSON.stringify(renameMap)); } catch (e) { /* ignore */ }
@@ -138,6 +144,20 @@
             var c = li.getAttribute('data-cat') || '';
             var span = li.querySelector('span.small');
             if (span && renameMap[c]) span.textContent = renameMap[c];
+        });
+        applySubRenames();
+    }
+    function saveSubRename() {
+        try { localStorage.setItem(SUB_RENAME_KEY, JSON.stringify(subRenameMap)); } catch (e) { /* ignore */ }
+    }
+    function applySubRenames() {
+        document.querySelectorAll('[data-sub-act="rename"][data-sub-key]').forEach(function (btn) {
+            var key = btn.getAttribute('data-sub-key') || '';
+            var next = subRenameMap[key];
+            if (!key || !next) return;
+            var title = btn.closest('.nav-sub-title, .nav-sub2-title');
+            var name = title && title.querySelector('.nav-sub-name');
+            if (name) name.textContent = next;
         });
     }
     function catOrderFromList() {
@@ -176,8 +196,7 @@
             toast(ok ? '本机分类顺序已更新' : '排序保存失败');
         });
     }
-    function promptRename(el) {
-        var old = catOf(el);
+    function promptRenameCat(old) {
         if (!old || !window.navPrompt) return;
         window.navPrompt({ title: '重命名分类（只改本机显示）', value: renameMap[old] || old, placeholder: '新分类名（最多 50 字）' })
             .then(function (input) {
@@ -187,6 +206,32 @@
                 renameMap[old] = next;
                 saveRename();
                 applyRenames();
+                toast('分类已改名，只影响这台浏览器');
+            });
+    }
+    function promptRename(el) {
+        promptRenameCat(catOf(el));
+    }
+    function promptSubRename(el) {
+        if (!el || !window.navPrompt) return;
+        var level = Number(el.getAttribute('data-sub-level')) || 0;
+        var parent = String(el.getAttribute('data-sub-parent') || '');
+        var leaf = String(el.getAttribute('data-sub-leaf') || '');
+        var key = String(el.getAttribute('data-sub-key') || '');
+        if (!key || (level !== 2 && level !== 3)) return;
+        var isLeaf = level === 3;
+        var current = subRenameMap[key] || (isLeaf ? leaf : parent);
+        var title = isLeaf
+            ? '重命名三级分类「' + parent + ' / ' + leaf + '」（只改本机显示）'
+            : '重命名二级分类「' + current + '」（只改本机显示）';
+        window.navPrompt({ title: title, value: current, placeholder: '新分类名（最多 50 字）' })
+            .then(function (input) {
+                if (input === null) return;
+                var next = String(input).trim().slice(0, 50);
+                if (!next || next === current) return;
+                subRenameMap[key] = next;
+                saveSubRename();
+                applySubRenames();
                 toast('分类已改名，只影响这台浏览器');
             });
     }
@@ -430,6 +475,20 @@
             if (!dcol) return;
             ev.preventDefault(); ev.stopImmediatePropagation();
             hideSnapshot(dcol);
+            return;
+        }
+        var subRename = t.closest('[data-sub-act="rename"]');
+        if (subRename) {
+            ev.preventDefault(); ev.stopImmediatePropagation();
+            promptSubRename(subRename);
+            return;
+        }
+        var rowRename = t.closest('#catOrderList .cat-rename');
+        if (rowRename) {
+            var row = rowRename.closest('li[data-cat]');
+            if (!row) return;
+            ev.preventDefault(); ev.stopImmediatePropagation();
+            promptRenameCat(row.getAttribute('data-cat') || '');
             return;
         }
         var catBtn = t.closest('[data-cat-act]');

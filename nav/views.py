@@ -50,7 +50,7 @@ from .views_nav_sites import (
     _HYGIENE_TRACK_KEYS, _HYGIENE_TRACK_PREFIXES, _archive_flag, _hygiene_url,
     api_nav_alt_swap, api_nav_archive, api_nav_batch, api_nav_click, api_nav_guest_scope,
     api_nav_hygiene, api_nav_category_unhide, nav_add,
-    nav_category_order, nav_category_rename, nav_delete, nav_edit, nav_fetch_meta, nav_move,
+    nav_category_order, nav_category_rename, nav_subcat_rename, nav_delete, nav_edit, nav_fetch_meta, nav_move,
     nav_restore, nav_site_order, nav_site_pin, nav_site_swap, nav_sites,
 )  # noqa: F401
 from .views_nav_assets import (
@@ -81,6 +81,7 @@ from .views_nav_ai import (
     api_nav_ai_import, api_nav_ai_parse, api_nav_ai_prompt,
     api_nav_ai_classify_items, api_nav_ai_classify_batch, api_nav_ai_classify_prompt,
     api_nav_ai_classify_parse, api_nav_ai_classify_apply, api_nav_ai_suggest,
+    api_nav_ai_endpoint_delete,
 )  # noqa: F401
 from .views_nav_pet import (
     _PET_GEO_CACHE_TTL, _PET_GEO_TIMEOUT, _pet_ai_status, _pet_geo_pick, _pet_geo_score,
