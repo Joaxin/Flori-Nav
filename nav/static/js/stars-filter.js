@@ -47,7 +47,7 @@ jQuery(function ($) {
             const $a = $('<a class="nav-chip">').attr('href', en.url)
                 .attr('target', '_blank').attr('rel', 'noopener noreferrer').attr('title', en.url);
             if (en.fav && !window.navFavIsFailed(en.fav)) {
-                $('<img>').attr('src', en.fav).attr('loading', 'lazy').attr('alt', '')
+                $('<img>').attr('src', en.fav).attr('loading', 'lazy').attr('decoding', 'async').attr('alt', '')
                     .attr('data-name', en.name)
                     .on('error', function() {
                         if (window.navFavFail) window.navFavFail(this); else this.remove();

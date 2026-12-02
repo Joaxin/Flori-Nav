@@ -408,7 +408,8 @@ jQuery(function ($) {
             success: function(d) {
                 $btn.prop('disabled', false);
                 $('#navFavLocalResult').text('✓ 已本地化 ' + d.done + ' 个' +
-                    (d.failed ? ',失败 ' + d.failed + ' 个(保持热链)' : ''));
+                    (d.failed ? ',失败 ' + d.failed + ' 个(保持热链)' : '') +
+                    (d.remaining ? '，还有 ' + d.remaining + ' 个，可再点一次继续' : ''));
                 if (d.done) setTimeout(() => location.reload(), 1200);
             },
             error: function() { $btn.prop('disabled', false); $('#navFavLocalResult').text('请求失败'); }

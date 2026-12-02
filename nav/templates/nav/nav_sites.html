@@ -359,7 +359,7 @@ document.documentElement.classList.add('nav-guest-mode');
             {% for tool in tools %}
             <div class="col-md-4 col-lg-3" data-site-item data-url="{% url 'nav_tool_open' tool.pk %}" data-name="{{ tool.name }}" data-initial="{{ tool.pinyin_initial }}" data-search="{{ tool.name }} {{ tool.description }} {{ tool.category }}">
                 <a class="site-card tool-card" href="{% url 'nav_tool_open' tool.pk %}" target="_blank" rel="noopener noreferrer">
-                    <div class="site-name">{% if tool.favicon %}<img class="site-fav" src="{{ tool.favicon }}" loading="lazy" alt="" onerror="this.remove()">{% else %}<i class="fas fa-wrench me-1 acc-ico"></i>{% endif %}{{ tool.name }} <span class="badge site-tag">本地托管</span></div>
+                    <div class="site-name">{% if tool.favicon %}<img class="site-fav" src="{{ tool.favicon }}" loading="lazy" decoding="async" alt="" onerror="this.remove()">{% else %}<i class="fas fa-wrench me-1 acc-ico"></i>{% endif %}{{ tool.name }} <span class="badge site-tag">本地托管</span></div>
                     {% if tool.description %}<div class="site-desc">{{ tool.description }}</div>{% endif %}
                     <div class="tool-meta">{{ tool.category }} · {% if tool.size >= 10240 %}{% widthratio tool.size 1024 1 %} KB{% else %}{{ tool.size }} B{% endif %}{% if tool.original_filename %} · {{ tool.original_filename }}{% endif %}</div>
                     <button type="button" class="site-star" data-url="{% url 'nav_tool_open' tool.pk %}" aria-label="加入常用收藏"><i class="far fa-star"></i></button>
@@ -1295,7 +1295,7 @@ document.documentElement.classList.add('nav-guest-mode');
                     <div class="nav-set-h">图标资产</div>
                     <div class="d-flex gap-2 align-items-center mb-3 flex-wrap">
                         <span class="form-text small text-nowrap me-1">图标本地化</span>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="navFavLocalBtn" title="把全站热链图标下载到本机(默认不本地化；失败的保持热链)">一键本地化</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="navFavLocalBtn" title="把全站热链图标（含 favicon.im 兜底）下载到本机(默认不本地化；失败的保持热链)">一键本地化</button>
                         <span class="form-text small" id="navFavLocalResult"></span>
                     </div>
                     <div class="nav-set-h">内置站点</div>
@@ -2415,7 +2415,7 @@ document.documentElement.classList.add('nav-guest-mode');
             function mount() {
                 var img = document.createElement('img');
                 img.className = 'site-fav ng-meta-fav-img';
-                img.alt = ''; img.loading = 'lazy';
+                img.alt = ''; img.loading = 'lazy'; img.decoding = 'async';
                 img.addEventListener('error', advance);
                 img.src = sources[idx];
                 favwrap.appendChild(img);
@@ -3212,7 +3212,7 @@ document.documentElement.classList.add('nav-guest-mode');
                     var img = favwrap.querySelector('img.site-fav');
                     if (!img) {
                         img = document.createElement('img');
-                        img.className = 'site-fav'; img.loading = 'lazy'; img.alt = '';
+                        img.className = 'site-fav'; img.loading = 'lazy'; img.decoding = 'async'; img.alt = '';
                         img.addEventListener('error', function () { if (window.navFavFail) window.navFavFail(img); });
                         favwrap.insertBefore(img, favwrap.firstChild);
                     }

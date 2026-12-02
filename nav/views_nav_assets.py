@@ -14,6 +14,7 @@ import json
 import re
 import requests
 import uuid
+from urllib.parse import urlparse
 
 
 NAV_FAVICON_MAX_BYTES = 512 * 1024   # 图标本地化单张上限,防超大文件写盘
@@ -23,7 +24,8 @@ NAV_FAVICON_MAX_BYTES = 512 * 1024   # 图标本地化单张上限,防超大文�
 def api_nav_favicon_localize(request):
     """一键图标本地化:把全站热链图标下载到本机(默认不本地化,此按钮手动触发)。
     失败/超时/超大的保持热链;已是本地路径或 data: 的跳过;上限 200 个、单张 ≤512KB、
-    相同图标 URL 只下载一次;支持代理(与测活同一出口,被墙站图标才能抓到)。"""
+    相同图标 URL 只下载一次;支持代理(与测活同一出口,被墙站图标才能抓到)。
+    没有显式 favicon 的站点也把 favicon.im 兜底图抓回本机,否则页面仍会反复打外网。"""
     from pathlib import Path
     data, err = _json_body(request)
     if err:
@@ -34,15 +36,26 @@ def api_nav_favicon_localize(request):
     done, failed, skipped = 0, 0, 0
     ext_map = {'image/png': '.png', 'image/jpeg': '.jpg', 'image/x-icon': '.ico',
                'image/vnd.microsoft.icon': '.ico', 'image/svg+xml': '.svg', 'image/webp': '.webp'}
-    rows = list(NavSite.objects.exclude(favicon='').values('id', 'favicon'))[:200]
+    rows = list(NavSite.objects.exclude(favicon__startswith='/nav-fav/')
+                .exclude(favicon__startswith='data:')
+                .values('id', 'url', 'favicon')[:200])
     dest = Path(settings.MEDIA_ROOT) / 'nav_favicons'
     local_by_url = {}   # 相同图标 URL 只下载一次,结果复用
     proxies = {'http': proxy, 'https': proxy} if proxy else None
     for row in rows:
-        url = row['favicon']
-        if not url.startswith(('http://', 'https://')):
+        raw_fav = (row['favicon'] or '').strip()
+        if raw_fav.startswith(('http://', 'https://')):
+            url = raw_fav
+        elif raw_fav.startswith(('/nav-fav/', 'data:')):
             skipped += 1
             continue
+        else:
+            # 空 favicon 的站点卡片走 favicon.im 兜底,不抓回本机就会每次开页都打外网
+            host = urlparse(row['url'] or '').hostname
+            if not host:
+                skipped += 1
+                continue
+            url = 'https://favicon.im/' + host
         try:
             _guard_public_url(url)   # 图标地址来自站点数据,同样可能指向内网(SSRF)
         except ValueError as exc:
@@ -60,7 +73,11 @@ def api_nav_favicon_localize(request):
                 if r.status_code != 200:
                     failed += 1
                     continue
-                ext = ext_map.get((r.headers.get('Content-Type') or '').split(';')[0].strip().lower(), '.png')
+                ctype = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+                if not ctype.startswith('image/'):
+                    failed += 1
+                    continue
+                ext = ext_map.get(ctype, '.png')
                 buf, too_big = bytearray(), False
                 for chunk in r.iter_content(chunk_size=8192):
                     buf.extend(chunk)
@@ -86,7 +103,9 @@ def api_nav_favicon_localize(request):
         local_by_url[url] = '/nav-fav/' + name
         NavSite.objects.filter(id=row['id']).update(favicon=local_by_url[url])
         done += 1
-    return JsonResponse({'status': 'ok', 'done': done, 'failed': failed, 'skipped': skipped})
+    return JsonResponse({'status': 'ok', 'done': done, 'failed': failed, 'skipped': skipped,
+                         'remaining': NavSite.objects.exclude(favicon__startswith='/nav-fav/')
+                         .exclude(favicon__startswith='data:').count()})
 
 
 @require_http_methods(["GET"])

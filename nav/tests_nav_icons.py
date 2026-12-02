@@ -161,6 +161,19 @@ class NavFaviconLocalizeTests(TestCase):
         self.assertEqual(404, self.client.get('/nav-fav/..%2Fsecrets.png').status_code)
         self.assertEqual(404, self.client.get('/nav-fav/fav_' + '0' * 32 + '.png').status_code)
 
+    def test_localize_generated_fallback_for_empty_favicon(self):
+        """没有显式 favicon 的站点:把 favicon.im 兜底图也抓回本机,避免每次开页打外网。"""
+        from unittest import mock
+        NavSite.objects.create(name='C', url='https://c.example', category='自定义', favicon='')
+        with mock.patch('nav.views.requests.get', return_value=self._mock_resp()) as get:
+            data = self.client.post(reverse('api_nav_favicon_localize'),
+                                    content_type='application/json').json()
+        self.assertEqual(1, data['done'])
+        self.assertEqual(0, data['remaining'])
+        site = NavSite.objects.get(name='C')
+        self.assertTrue(site.favicon.startswith('/nav-fav/fav_'))
+        self.assertEqual('https://favicon.im/c.example', get.call_args[0][0])
+
     def test_localize_skips_already_local(self):
         from unittest import mock
         NavSite.objects.create(name='L', url='https://l.example', category='自定义',
@@ -202,6 +215,18 @@ class NavFaviconLocalizeTests(TestCase):
         self.assertEqual(1, get.call_count)
         self.assertEqual(1, data['failed'])
         self.assertEqual('https://big.example/f.png', NavSite.objects.get(name='Big').favicon)
+
+    def test_localize_rejects_non_image_body(self):
+        """返回 HTML/文本的地址不写入图标目录,避免把错误页存成 .png。"""
+        NavSite.objects.create(name='Text', url='https://text.example', category='自定义',
+                               favicon='https://text.example/f.png')
+        with mock.patch('nav.views.requests.get',
+                        return_value=self._mock_resp(content=b'<html>not image</html>',
+                                                     ctype='text/html')):
+            data = self.client.post(reverse('api_nav_favicon_localize'),
+                                    content_type='application/json').json()
+        self.assertEqual(1, data['failed'])
+        self.assertEqual('https://text.example/f.png', NavSite.objects.get(name='Text').favicon)
 
     def test_localize_uses_proxy(self):
         """代理参数(与测活同款补全规则)透传给下载请求。"""
