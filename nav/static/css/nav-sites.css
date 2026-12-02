@@ -4324,3 +4324,35 @@ body > .dropdown-menu.nav-menu-portal {
         color: var(--nav-custom-text, #23272f);
         border-radius: var(--nav-custom-radius, 14px) !important;
     }
+
+/* 2026-12-02:大页面分类级数据懒加载。
+   首屏只渲染前若干个分类的卡片，其余分类保留标题/目录/锚点，这里只负责占位骨架。
+   骨架高度按一行卡片估，避免加载瞬间把下面的分类整体推走太远。 */
+.nav-lazy-body { min-height: 92px; }
+.nav-lazy-skeleton {
+    display: flex; align-items: center; gap: .55rem;
+    min-height: 76px; padding: 14px 16px;
+    border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-md);
+    background: var(--bs-tertiary-bg); color: var(--bs-secondary-color);
+    font-size: .86rem;
+}
+.nav-lazy-spinner {
+    width: 15px; height: 15px; flex: 0 0 auto; border-radius: 50%;
+    border: 2px solid color-mix(in srgb, var(--nav-accent) 22%, transparent);
+    border-top-color: var(--nav-accent);
+    animation: nav-lazy-spin .8s linear infinite;
+}
+.nav-lazy-skeleton.nav-lazy-error { border-style: solid; color: var(--bs-body-color); }
+.nav-lazy-text { flex: 1 1 auto; min-width: 0; }
+.nav-lazy-retry {
+    margin-left: auto; padding: 3px 10px; font-size: .8rem;
+    border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-pill);
+    background: var(--bs-body-bg); color: var(--bs-body-color); cursor: pointer;
+}
+@keyframes nav-lazy-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+    .nav-lazy-spinner { animation: none; border-top-color: var(--bs-secondary-color); }
+}
+
+.nav-lazy-preview { position: relative; }
+.nav-lazy-more { margin: 8px 2px 10px; color: var(--bs-secondary-color); font-size: .82rem; }

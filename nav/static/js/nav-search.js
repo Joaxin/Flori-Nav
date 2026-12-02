@@ -236,6 +236,13 @@
             }
         }, true);
 
+        // 懒加载补齐全部分类后，当前词的建议面板要用完整索引重画一次
+        document.addEventListener('nav:all-loaded', function () {
+            if ($q && $q.length && $q.val().trim() && document.activeElement === $q[0]) {
+                render($q.val());
+            }
+        });
+
         document.addEventListener('click', function (e) {
             if (!$(e.target).closest('.nav-search-wrap').length) hide();
         });

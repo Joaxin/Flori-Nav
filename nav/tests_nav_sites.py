@@ -3,6 +3,7 @@
 
 只跑本域:`python manage.py test nav.tests_nav_sites`;公共底座见 `tests_nav_common.py`。
 """
+from django.test import override_settings
 from .tests_nav_common import (
     NavCategory,
     NavSite,
@@ -1637,3 +1638,97 @@ from django.conf import settings
 def _css(rel):
     """读静态 CSS(预编译后,样式断言不能再从页面 HTML 里找)。"""
     return (pathlib.Path(settings.BASE_DIR) / 'nav' / 'static' / rel).read_text(encoding='utf-8')
+
+
+class NavLazyCategoryBodyTests(TestCase):
+    """2026-12-02:大页面首屏只渲染前面的分类，其余分类由 /api/nav/category-body/ 按需返回。"""
+
+    def _sites(self, category, count, subcat=''):
+        return [NavSite.objects.create(name=f'{category}-{i}', url=f'https://{category.lower()}-{i}.example',
+                                       category=category, subcat=subcat) for i in range(1, count + 1)]
+
+    def test_small_library_keeps_full_render(self):
+        self._sites('Alpha', 2)
+        self._sites('Beta', 1)
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertEqual(3, html.count('data-site-item'))
+        self.assertNotIn('data-lazy-cat=', html)
+
+    @override_settings(NAV_LAZY_MIN_SITES=5, NAV_LAZY_INITIAL_SITES=3)
+    def test_large_library_defers_tail_categories(self):
+        self._sites('Alpha', 4)
+        self._sites('Beta', 4, subcat='子类')
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        # 首组照常渲染；第二组只留标题/骨架，不输出卡片
+        self.assertEqual(4, html.count('data-site-item'))
+        self.assertIn('data-lazy-cat="Beta"', html)
+        self.assertIn('nav-lazy-skeleton', html)
+        # 骨架块里不能提前塞卡片；Beta 的站点名不应出现在首屏 HTML
+        lazy_tail = html.split('data-lazy-cat="Beta"', 1)[1]
+        self.assertNotIn('Beta-1', lazy_tail)
+        # 目录锚点仍然存在，只是卡片延后
+        self.assertIn('href="#navSub2_2"', html)
+        self.assertIn('api/nav/category-body/', html)
+
+    @override_settings(NAV_LAZY_MIN_SITES=5, NAV_LAZY_INITIAL_SITES=10)
+    def test_huge_second_category_is_deferred_even_if_first_is_small(self):
+        """首组只有 1 个站、第二组 2000 个时，不能因为首组没吃满预算就把第二组全渲染。"""
+        self._sites('Alpha', 1)
+        self._sites('Beta', 20)
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertEqual(1, html.count('data-site-item'))
+        self.assertIn('data-lazy-cat="Beta"', html)
+
+    @override_settings(NAV_LAZY_MIN_SITES=5, NAV_LAZY_INITIAL_SITES=10,
+                       NAV_LAZY_PREVIEW_SITES=3)
+    def test_first_huge_category_renders_only_preview_cards(self):
+        """全部 2000 站集中在一个分类时，首屏也不能把整组卡片塞进 HTML。"""
+        self._sites('Alpha', 20)
+        self._sites('Beta', 1)
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertEqual(3, html.count('data-site-item'))
+        self.assertIn('data-lazy-cat="Alpha"', html)
+        self.assertIn('先显示前 3 个', html)
+        self.assertIn('正在加载剩余 17 个', html)
+
+    def test_category_body_returns_same_anchor_shape(self):
+        self._sites('Alpha', 1)
+        self._sites('Beta', 3, subcat='子类')
+        res = self.client.get(reverse('nav_category_body'), {'category': 'Beta', 'no': 2})
+        self.assertEqual(200, res.status_code)
+        data = res.json()
+        self.assertEqual('ok', data['status'])
+        self.assertEqual('Beta', data['category'])
+        self.assertIn('data-site-item', data['html'])
+        # items 首位是「大类直属」空 key，子类在 forloop.counter=2，锚点沿用原页码
+        self.assertIn('id="navSub2_2"', data['html'])
+        self.assertEqual(3, data['html'].count('data-site-item'))
+        self.assertIn('data-sub-act="rename"', data['html'])
+
+    def test_category_body_rejects_guest_when_token_set(self):
+        self._sites('Alpha', 1)
+        with mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': 'lazy-test-token'}):
+            res = self.client.get(reverse('nav_category_body'), {'category': 'Alpha', 'no': 1})
+        self.assertEqual(403, res.status_code)
+
+    def test_category_body_rejects_hidden_category(self):
+        self._sites('Alpha', 1)
+        NavCategory.objects.create(name='Beta', order=2, hidden=True)
+        self._sites('Beta', 1)
+        res = self.client.get(reverse('nav_category_body'), {'category': 'Beta', 'no': 2})
+        self.assertEqual(404, res.status_code)
+
+    @override_settings(NAV_LAZY_MIN_SITES=5, NAV_LAZY_INITIAL_SITES=3)
+    def test_lazy_script_contract(self):
+        self._sites('Alpha', 4)
+        self._sites('Beta', 4)
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        js = static_text('js/nav-lazy.js')
+        self.assertIn('js/nav-lazy.js', html)
+        self.assertIn('categoryBody', html)
+        self.assertIn('IntersectionObserver', js)
+        self.assertIn('ensureAll', js)
+        self.assertIn('nav:category-loaded', js)
+        stars = static_text('js/stars-filter.js')
+        self.assertIn('window.navLazy', stars)
+        self.assertIn('window.navSyncStarButtons', stars)

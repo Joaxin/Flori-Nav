@@ -426,7 +426,7 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
     <div class="nav-cols" id="navGroups">
     {% for group in groups %}
-    <div class="nav-cat" data-category data-collapse-id="{{ group.category }}"{% if group.builtin %} data-builtin="1"{% endif %} id="navCat{{ forloop.counter }}">
+    <div class="nav-cat" data-category data-collapse-id="{{ group.category }}"{% if group.builtin %} data-builtin="1"{% endif %} id="navCat{{ forloop.counter }}" data-cat-no="{{ forloop.counter }}"{% if group.lazy %} data-lazy-cat="{{ group.category }}" data-lazy-count="{{ group.count }}"{% endif %}>
         <div class="nav-cat-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-cat-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ group.category }}</span> <span class="text-muted fw-normal small">{{ group.count }}</span>
             {# 分类改名在各档布局都露一个笔:门户/分栏已有「···」菜单,不重复 #}
             <button type="button" class="nav-cat-rename" data-cat-act="rename" data-cat="{{ group.category }}" data-tip="重命名分类" aria-label="重命名分类"><i class="fas fa-pen"></i></button>
@@ -443,52 +443,21 @@ document.documentElement.classList.add('nav-guest-mode');
                 </ul>
             </div>
         </div>
-        <div class="cat-body">
-            {% if group.tree %}
-            {% comment %} 三级模式：小分类名含「 / 」或「 > 」时按 父级→子级 渲染(展示层，不改模型) {% endcomment %}
-            {% for p in group.tree %}{% if p.count %}
-            {% if p.parent %}
-            <div class="nav-sub mb-2" id="{{ p.anchor }}" data-collapse-id="{{ group.category }}/{{ p.parent }}">
-                <div class="nav-sub-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ p.parent }}</span> <span class="text-muted fw-normal small">{{ p.count }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ p.parent }}" data-cat="{{ group.category }}" data-sub-level="2" data-sub-parent="{{ p.parent }}" aria-label="重命名二级分类" title="重命名二级分类"><i class="fas fa-pen"></i></button><button type="button" class="nav-sub-enter" data-sub-enter="#{{ p.anchor }}" aria-label="只看 {{ p.parent }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
-                <div class="cat-body">
-                    {% for lv in p.leaves %}{% if lv.sites %}
-                    {% if lv.leaf %}
-                    <div class="nav-sub2 mb-2" id="{{ lv.anchor }}" data-collapse-id="{{ group.category }}/{{ lv.full }}">
-                        <div class="nav-sub2-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ lv.leaf }}</span> <span class="text-muted fw-normal small">{{ lv.sites|length }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ lv.full }}" data-cat="{{ group.category }}" data-sub-level="3" data-sub-parent="{{ p.parent }}" data-sub-leaf="{{ lv.leaf }}" aria-label="重命名三级分类" title="重命名三级分类"><i class="fas fa-pen"></i></button></div>
-                        <div class="cat-body row g-2">
-                            {% for site in lv.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
-                        </div>
-                    </div>
-                    {% else %}
-                    <div class="row g-2">
-                        {% for site in lv.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
-                    </div>
-                    {% endif %}
-                    {% endif %}{% endfor %}
-                </div>
+        <div class="cat-body{% if group.lazy %} nav-lazy-body{% endif %}" data-cat-no="{{ forloop.counter }}">
+            {% if group.lazy %}
+            {% if group.preview_sites %}
+            <div class="row g-2 nav-lazy-preview">
+                {% for site in group.preview_sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
             </div>
-            {% else %}
-            <div class="row g-2">
-                {% for site in p.leaves.0.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
-            </div>
+            <div class="nav-lazy-more">先显示前 {{ group.preview_count }} 个，正在加载剩余 {{ group.preview_remaining }} 个…</div>
             {% endif %}
-            {% endif %}{% endfor %}
-            {% else %}
-            {% for subcat, sites in group.items %}{% if sites %}
-            {% if subcat %}
-            <div class="nav-sub mb-2" id="navSub{{ forloop.parentloop.counter }}_{{ forloop.counter }}" data-collapse-id="{{ group.category }}/{{ subcat }}">
-                {# 只有一个二级分类且和分类同名时才隐藏(纯复述);名字不同仍保留标题,改名笔才有落点 #}
-                <div class="nav-sub-title collapsible{% if group.sub_links|length < 2 and subcat == group.category %} d-none{% endif %}" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ subcat }}</span> <span class="text-muted fw-normal small">{{ sites|length }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ subcat }}" data-cat="{{ group.category }}" data-sub-level="2" data-sub-parent="{{ subcat }}" aria-label="重命名二级分类" title="重命名二级分类"><i class="fas fa-pen"></i></button><button type="button" class="nav-sub-enter" data-sub-enter="#navSub{{ forloop.parentloop.counter }}_{{ forloop.counter }}" aria-label="只看 {{ subcat }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
-                <div class="cat-body row g-2">
-                    {% for site in sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
-                </div>
+            <div class="nav-lazy-skeleton" role="status" aria-live="polite">
+                <span class="nav-lazy-spinner" aria-hidden="true"></span>
+                <span class="nav-lazy-text">正在加载「{{ group.category }}」…</span>
+                <span class="text-muted small">{{ group.count }} 个站点</span>
             </div>
             {% else %}
-            <div class="row g-2">
-                {% for site in sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
-            </div>
-            {% endif %}
-            {% endif %}{% endfor %}
+            {% include 'nav/components/_nav_category_body.html' with group=group cat_no=forloop.counter %}
             {% endif %}
         </div>
         <button type="button" class="nav-cat-add" data-cat="{{ group.category }}"><i class="fas fa-plus me-1"></i>新建站点</button>
@@ -755,6 +724,8 @@ document.documentElement.classList.add('nav-guest-mode');
     <script src="{% static 'js/nav-backup.js' %}?v={{ static_version }}"></script>
     {% if nav_guest_mode %}<script src="{% static 'js/nav-webdav.js' %}?v={{ static_version }}"></script>{% endif %}
     <script src="{% static 'js/stars-filter.js' %}?v={{ static_version }}"></script>
+    {# 大页面分类级数据懒加载(2026-12-02):必须在 stars-filter 之后,过滤入口要读 window.navLazy #}
+    <script src="{% static 'js/nav-lazy.js' %}?v={{ static_version }}"></script>
     {% comment %}
     超级搜索框(2026-11-13):站内匹配面板 + 键盘导航。必须在 stars-filter.js 之后 ——
     它把输入值镜像进 #navSearch 的过滤管道，并要从捕获阶段抢在「↑↓ 选卡」之前。
@@ -763,9 +734,9 @@ document.documentElement.classList.add('nav-guest-mode');
     {# 命令面板(2026-11-20):Ctrl/Cmd+K,输入同样镜像进 #navSearch 的过滤管道,不另起一套匹配 #}
     <script src="{% static 'js/nav-cmd.js' %}?v={{ static_version }}"></script>
     {% load static %}<script id="navPetAiUrls" type="application/json">{"petGeo": "{% url 'api_nav_pet_geo' %}", "ipGeo": "{% url 'api_nav_pet_ip_geo' %}", "weather": "{% url 'api_nav_pet_weather' %}", "config": "{% url 'api_nav_pet_ai_config' %}", "aiConfig": "{% url 'api_nav_ai_config' %}", "endpointDelete": "{% url 'api_nav_ai_endpoint_delete' %}", "models": "{% url 'api_nav_ai_models' %}", "modelTest": "{% url 'api_nav_ai_model_test' %}", "logs": "{% url 'api_nav_ai_logs' %}", "chat": "{% url 'api_nav_pet_chat' %}", "quick": "{% url 'api_nav_pet_quick' %}", "whisper": "{% url 'api_nav_pet_whisper' %}", "balance": "{% url 'api_nav_pet_balance' %}", "brief": "{% url 'api_nav_pet_brief' %}", "dailyEn": "{% url 'api_nav_pet_daily_en' %}"}</script>
-    <script src="{% static 'js/calendar-converter.js' %}?v={{ static_version }}"></script>
-    <script src="{% static 'js/china-cities.js' %}?v={{ static_version }}"></script>
-    <script src="{% static 'js/pet.js' %}?v={{ static_version }}"></script>
+    <script src="{% static 'js/calendar-converter.js' %}?v={{ static_version }}" defer></script>
+    <script src="{% static 'js/china-cities.js' %}?v={{ static_version }}" defer></script>
+    <script src="{% static 'js/pet.js' %}?v={{ static_version }}" defer></script>
 
 {% if nav_guest_mode %}
 <!-- 游客 WebDAV：前端直连，配置只存 localStorage；与「整包备份」共用同一格式 -->
@@ -1551,26 +1522,26 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
 </div>
 <script id="navAiClassifyUrls" type="application/json">{"items": "{% url 'api_nav_ai_classify_items' %}", "batch": "{% url 'api_nav_ai_classify_batch' %}", "prompt": "{% url 'api_nav_ai_classify_prompt' %}", "parse": "{% url 'api_nav_ai_classify_parse' %}", "apply": "{% url 'api_nav_ai_classify_apply' %}"}</script>
-<script src="{% static 'js/ai-classify.js' %}?v={{ static_version }}"></script>
+<script src="{% static 'js/ai-classify.js' %}?v={{ static_version }}" defer></script>
 
 <!-- AI 找网站 JS 已拆到 static/js/find-ai.js(2026-10-25 渐进拆分第二刀);URL 走 JSON 配置岛(静态文件里禁模板标签) -->
 <script id="navAiUrls" type="application/json">{"generate": "{% url 'api_nav_ai_generate' %}", "prompt": "{% url 'api_nav_ai_prompt' %}", "parse": "{% url 'api_nav_ai_parse' %}", "importUrl": "{% url 'api_nav_ai_import' %}", "click": "{% url 'api_nav_click' %}", "config": "{% url 'api_nav_ai_config' %}", "models": "{% url 'api_nav_ai_models' %}"}</script>
-<script src="{% static 'js/find-ai.js' %}?v={{ static_version }}"></script>
+<script src="{% static 'js/find-ai.js' %}?v={{ static_version }}" defer></script>
     {# 链接测活 JS 拆到 static/js/linktest.js(第三刀);导入导出/书签拆到 static/js/import-export.js(第四刀) #}
 {% comment %} 回到顶部按钮只在 base.html 里有一份(nav-ux.js 控制显隐)。这里原来重复渲染了一次,
    同一 id 出现两个节点，改了其中一个另一个还是死的(2026-11-13 删除)。{% endcomment %}
 <script id="navLtUrls" type="application/json">{"adopt": "{% url 'nav_link_adopt' %}", "check": "{% url 'nav_link_check' %}"}</script>
-    <script src="{% static 'js/linktest.js' %}?v={{ static_version }}"></script>
+    <script src="{% static 'js/linktest.js' %}?v={{ static_version }}" defer></script>
     <script id="navLinkFixUrls" type="application/json">{"check": "{% url 'nav_link_check' %}", "fix": "{% url 'api_nav_link_fix' %}"}</script>
-    <script src="{% static 'js/link-ai.js' %}?v={{ static_version }}"></script>
+    <script src="{% static 'js/link-ai.js' %}?v={{ static_version }}" defer></script>
     <script id="navIeUrls" type="application/json">{"export": "{% url 'nav_export' %}", "exportBookmark": "{% url 'api_nav_export_bookmark' %}", "import": "{% url 'nav_import' %}", "reset": "{% url 'nav_reset' %}", "fetchMeta": "{% url 'nav_fetch_meta' %}", "logout": "{% url 'nav_logout' %}", "home": "{% url 'nav_sites' %}"}</script>
-    <script src="{% static 'js/import-export.js' %}?v={{ static_version }}"></script>
+    <script src="{% static 'js/import-export.js' %}?v={{ static_version }}" defer></script>
     {# 体检篮/健康总览/点击热力 JS(2026-10-25 brainstorm 落地) #}
     <script id="navHealthUrls" type="application/json">{"delete": "{% url 'nav_delete' %}", "restore": "{% url 'nav_restore' %}", "swap": "{% url 'api_nav_alt_swap' %}", "hygieneScan": "{% url 'api_nav_hygiene' %}", "hygieneApply": "{% url 'api_nav_hygiene' %}", "archive": "{% url 'api_nav_archive' %}"}</script>
-    <script src="{% static 'js/health.js' %}?v={{ static_version }}"></script>
+    <script src="{% static 'js/health.js' %}?v={{ static_version }}" defer></script>
     {# 多选批量操作 JS(2026-10-26 点单 1) #}
     <script id="navBatchUrls" type="application/json">{"batch": "{% url 'api_nav_batch' %}"}</script>
-    <script src="{% static 'js/batch.js' %}?v={{ static_version }}"></script>
+    <script src="{% static 'js/batch.js' %}?v={{ static_version }}" defer></script>
     {# 主题皮肤/壁纸/时钟 JS 拆到 static/js/theme.js(第六刀);URL 走配置岛(静态文件里禁模板标签) #}
     <script id="navThemeUrls" type="application/json">{"bingRaw": "{% url 'api_nav_bing_bg_raw' %}", "bing": "{% url 'api_nav_bing_bg' %}", "faviconLocalize": "{% url 'api_nav_favicon_localize' %}"}</script>
     <script src="{% static 'js/theme.js' %}?v={{ static_version }}"></script>

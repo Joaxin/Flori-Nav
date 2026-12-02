@@ -18,6 +18,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import render, get_object_or_404
+from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
 from urllib.parse import urlparse, urljoin
@@ -90,6 +91,50 @@ def _build_subcat_tree(subs, group_index):
     return tree
 
 
+def _nav_make_group(category, subs, no):
+    """把一个分类的站点字典整理成模板 group；主页面和懒加载接口共用同一套字段。"""
+    items = [('', subs.get('', []))] + \
+            [(s, subs[s]) for s in sorted(k for k in subs if k)]
+    group = {'category': category, 'count': sum(len(v) for v in subs.values()),
+             'items': items,
+             # 2026-11-23:内置站点分类标记。模板据此输出 data-builtin,
+             # 让「显示内置网站」开关能精确隐藏这一组(含目录项/分类条/tab),改名也不误伤
+             'builtin': category == NAV_BUILTIN_CATEGORY,
+             # 左侧目录二级条目:idx 与模板 navSub{组号}_{idx} 锚点对应(items 的 forloop.counter)
+             'sub_links': [(i, s, len(v)) for i, (s, v) in enumerate(items, 1) if s and v],
+             'tree': None, 'no': no}
+    tree = _build_subcat_tree(subs, no)   # 序号与模板 forloop.counter 对齐
+    if tree is not None:
+        group['tree'] = tree
+        # TOC 三级模式下只列父级(锚点指向父块):2000 站时 TOC 不因多一层而条目爆炸
+        group['sub_links'] = [(ti, node['parent'], node['count'])
+                              for ti, node in enumerate(tree, 1)
+                              if node['parent'] and node['count']]
+        group['items'] = []    # 三级模式不再渲染平铺 items,省一份内存
+    return group
+
+
+def _nav_preview_sites(group, limit):
+    """首组过大时只取前 limit 张卡做首屏预览；完整内容仍由分类接口加载。"""
+    if limit <= 0:
+        return []
+    sites = []
+    if group.get('tree'):
+        for parent in group['tree']:
+            for leaf in parent['leaves']:
+                for site in leaf['sites']:
+                    sites.append(site)
+                    if len(sites) >= limit:
+                        return sites
+    else:
+        for _subcat, rows in group['items']:
+            for site in rows:
+                sites.append(site)
+                if len(sites) >= limit:
+                    return sites
+    return sites
+
+
 @require_http_methods(["GET"])
 @ensure_csrf_cookie
 def nav_sites(request):
@@ -128,25 +173,31 @@ def nav_sites(request):
             hidden_site_count += count
             continue
         subs = by_cat[c]
-        items = [('', subs.get('', []))] + \
-                [(s, subs[s]) for s in sorted(k for k in subs if k)]
-        group = {'category': c, 'count': sum(len(v) for v in subs.values()),
-                 'items': items,
-                 # 2026-11-23:内置站点分类标记。模板据此输出 data-builtin,
-                 # 让「显示内置网站」开关能精确隐藏这一组(含目录项/分类条/tab),改名也不误伤
-                 'builtin': c == NAV_BUILTIN_CATEGORY,
-                 # 左侧目录二级条目:idx 与模板 navSub{组号}_{idx} 锚点对应(items 的 forloop.counter)
-                 'sub_links': [(i, s, len(v)) for i, (s, v) in enumerate(items, 1) if s and v],
-                 'tree': None}
-        tree = _build_subcat_tree(subs, len(groups) + 1)   # 序号与模板 forloop.counter 对齐
-        if tree is not None:
-            group['tree'] = tree
-            # TOC 三级模式下只列父级(锚点指向父块):2000 站时 TOC 不因多一层而条目爆炸
-            group['sub_links'] = [(ti, node['parent'], node['count'])
-                                  for ti, node in enumerate(tree, 1)
-                                  if node['parent'] and node['count']]
-            group['items'] = []    # 三级模式不再渲染平铺 items,省一份内存
-        groups.append(group)
+        groups.append(_nav_make_group(c, subs, len(groups) + 1))
+
+    # 大页面首屏只渲染前若干个分类内容，其余分类保留标题/目录/锚点，滚到附近再拉 body。
+    # 阈值和初始站点预算从 settings 读，方便测试与小库调参；默认 200 站以上才启用。
+    lazy_limit = int(getattr(settings, 'NAV_LAZY_MIN_SITES', 200) or 0)
+    lazy_budget = max(0, int(getattr(settings, 'NAV_LAZY_INITIAL_SITES', 80) or 0))
+    preview_limit = max(0, int(getattr(settings, 'NAV_LAZY_PREVIEW_SITES', 80) or 0))
+    visible_total = sum(g['count'] for g in groups)
+    seen = 0
+    lazy_on = lazy_limit > 0 and visible_total > lazy_limit
+    for gi, g in enumerate(groups, 1):
+        g['no'] = gi
+        # 首组：站点不多就全量保留；站点很多时先给前 preview_limit 张卡，
+        # 避免「2000 站全在一个分类」把首屏 HTML 又撑回 4MB。
+        g['preview_sites'] = []
+        if lazy_on and gi == 1 and g['count'] > preview_limit:
+            g['preview_sites'] = _nav_preview_sites(g, preview_limit)
+            g['preview_count'] = len(g['preview_sites'])
+            g['preview_remaining'] = max(0, g['count'] - g['preview_count'])
+            g['lazy'] = True
+        else:
+            # 后续分类：累计已超过预算，或这一组自己就超过预算，都直接延后——
+            # 否则「首组只有 1 个站、第二组 2000 个」会把 2000 个全塞回首屏。
+            g['lazy'] = bool(lazy_on and gi > 1 and (seen >= lazy_budget or g['count'] > lazy_budget))
+        seen += g['count']
     # 游客页公开范围与访客准入（主人可在 维护 → 游客页内容 调整）
     # safe_current:线上少跑一次迁移也照样能开页,准入门回退为关闭
     guest_cfg = NavPublicConfig.safe_current()
@@ -186,6 +237,7 @@ def nav_sites(request):
     }
     # 2026-11-07 脚本外置:模板里的 {% url %} 在这里统一算好,交给 #navSiteUrls 配置块
     context['nav_site_urls'] = {
+        'categoryBody': reverse('nav_category_body'),
         'fetchMeta': reverse('nav_fetch_meta'),
         'iconUpload': reverse('api_nav_icon_upload'),
         'add': reverse('nav_add'),
@@ -198,6 +250,43 @@ def nav_sites(request):
         'unhide': reverse('api_nav_category_unhide'),
     }
     return render(request, 'nav/nav_sites.html', context)
+
+
+@require_http_methods(["GET"])
+def api_nav_category_body(request):
+    """按分类返回卡片 HTML，供大页面首屏懒加载（2026-12-02）。
+
+    主页面仍然输出所有分类标题/目录/锚点，但超过阈值的后续分类只放骨架；
+    浏览器滚到附近再请求这里。返回的锚点编号沿用主页面的分类序号，所以
+    navSub{cat}_{idx} 与左侧目录保持一致。
+    """
+    if not nav_is_owner(request):
+        return JsonResponse({'status': 'error', 'message': '未授权'}, status=403)
+    category = str(request.GET.get('category') or '').strip()
+    if not category:
+        return JsonResponse({'status': 'error', 'message': '缺少分类名'}, status=400)
+    try:
+        no = int(request.GET.get('no') or 0)
+    except (TypeError, ValueError):
+        no = 0
+    if no < 1 or no > 9999:
+        return JsonResponse({'status': 'error', 'message': '分类序号无效'}, status=400)
+    # 隐藏分类不参与主列表，也不允许被单独拉回来
+    if NavCategory.objects.filter(name=category, hidden=True).exists():
+        return JsonResponse({'status': 'error', 'message': '分类不存在'}, status=404)
+    sites = list(NavSite.objects.filter(
+        category=category, archived_at__isnull=True).order_by(
+        F('order').asc(nulls_last=True), 'category', 'name'))
+    if not sites:
+        return JsonResponse({'status': 'error', 'message': '分类不存在'}, status=404)
+    subs = {}
+    for site in sites:
+        subs.setdefault(site.subcat, []).append(site)
+    group = _nav_make_group(category, subs, no)
+    html = render_to_string('nav/components/_nav_category_body.html',
+                            {'group': group, 'cat_no': no}, request=request)
+    return JsonResponse({'status': 'ok', 'category': category,
+                         'count': group['count'], 'html': html})
 
 
 @require_POST

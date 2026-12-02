@@ -1,0 +1,50 @@
+{% comment %} 单个分类的卡片区（2026-12-02）。
+    主页面与懒加载接口共用：主页面全量渲染时 include 本文件；大页面后续分类由
+    /api/nav/category-body/ 按 category 返回同一份 HTML。
+    cat_no 必须显式传入（主页面 forloop.counter），否则两级分类的 navSub 锚点会错位。{% endcomment %}
+{% if group.tree %}
+{% comment %} 三级模式：小分类名含「 / 」或「 > 」时按 父级→子级 渲染(展示层，不改模型) {% endcomment %}
+{% for p in group.tree %}{% if p.count %}
+{% if p.parent %}
+<div class="nav-sub mb-2" id="{{ p.anchor }}" data-collapse-id="{{ group.category }}/{{ p.parent }}">
+    <div class="nav-sub-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ p.parent }}</span> <span class="text-muted fw-normal small">{{ p.count }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ p.parent }}" data-cat="{{ group.category }}" data-sub-level="2" data-sub-parent="{{ p.parent }}" aria-label="重命名二级分类" title="重命名二级分类"><i class="fas fa-pen"></i></button><button type="button" class="nav-sub-enter" data-sub-enter="#{{ p.anchor }}" aria-label="只看 {{ p.parent }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
+    <div class="cat-body">
+        {% for lv in p.leaves %}{% if lv.sites %}
+        {% if lv.leaf %}
+        <div class="nav-sub2 mb-2" id="{{ lv.anchor }}" data-collapse-id="{{ group.category }}/{{ lv.full }}">
+            <div class="nav-sub2-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ lv.leaf }}</span> <span class="text-muted fw-normal small">{{ lv.sites|length }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ lv.full }}" data-cat="{{ group.category }}" data-sub-level="3" data-sub-parent="{{ p.parent }}" data-sub-leaf="{{ lv.leaf }}" aria-label="重命名三级分类" title="重命名三级分类"><i class="fas fa-pen"></i></button></div>
+            <div class="cat-body row g-2">
+                {% for site in lv.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
+            </div>
+        </div>
+        {% else %}
+        <div class="row g-2">
+            {% for site in lv.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
+        </div>
+        {% endif %}
+        {% endif %}{% endfor %}
+    </div>
+</div>
+{% else %}
+<div class="row g-2">
+    {% for site in p.leaves.0.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
+</div>
+{% endif %}
+{% endif %}{% endfor %}
+{% else %}
+{% for subcat, sites in group.items %}{% if sites %}
+{% if subcat %}
+<div class="nav-sub mb-2" id="navSub{{ cat_no }}_{{ forloop.counter }}" data-collapse-id="{{ group.category }}/{{ subcat }}">
+    {# 只有一个二级分类且和分类同名时才隐藏(纯复述);名字不同仍保留标题,改名笔才有落点 #}
+    <div class="nav-sub-title collapsible{% if group.sub_links|length < 2 and subcat == group.category %} d-none{% endif %}" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-sub-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ subcat }}</span> <span class="text-muted fw-normal small">{{ sites|length }}</span><button type="button" class="nav-sub-enter nav-sub-rename" data-sub-act="rename" data-sub-key="{{ group.category }}/{{ subcat }}" data-cat="{{ group.category }}" data-sub-level="2" data-sub-parent="{{ subcat }}" aria-label="重命名二级分类" title="重命名二级分类"><i class="fas fa-pen"></i></button><button type="button" class="nav-sub-enter" data-sub-enter="#navSub{{ cat_no }}_{{ forloop.counter }}" aria-label="只看 {{ subcat }}" data-tip="只看该二级分类"><i class="fas fa-arrow-right"></i></button></div>
+    <div class="cat-body row g-2">
+        {% for site in sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
+    </div>
+</div>
+{% else %}
+<div class="row g-2">
+    {% for site in sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
+</div>
+{% endif %}
+{% endif %}{% endfor %}
+{% endif %}

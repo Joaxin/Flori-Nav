@@ -67,6 +67,7 @@ jQuery(function ($) {
     function renderNavStars() { navRenderMini($('#navStarSec'), $('#navStarRow'), navLsGet('navStars'), 'star'); }
     window.navCardInfo = navCardInfo; window.renderNavStars = renderNavStars; window.navTouchRecent = navTouchRecent;   // pet.js 取用
     window.syncStarButtons = syncStarButtons;   // 批量收藏后刷新星标状态(函数声明已提升,此处赋值即可)
+    window.navSyncStarButtons = syncStarButtons;   // 懒加载插入卡片后补星标状态
     function renderNavRecent() {
         if (localStorage.getItem('navShowRecent') === '0') { $('#navRecentSec').addClass('d-none'); return; }
         navRenderMini($('#navRecentSec'), $('#navRecentRow'),
@@ -637,7 +638,15 @@ jQuery(function ($) {
         navApplyFilter();
     }
     window.navFlushFilter = navFlushFilter;
+    window.navApplyFilter = navApplyFilter;
     function navApplyFilter() {
+        // 大页面分类体还没拉完时先补齐；否则搜索/标签过滤只覆盖已加载的卡片。
+        // ensureAll 内部把失败分类标记为 error，不会在这里反复重试。
+        if (window.navLazy && window.navLazy.hasPending()) {
+            if (navFilterRaf) { window.cancelAnimationFrame(navFilterRaf); navFilterRaf = 0; }
+            window.navLazy.ensureAll().then(function () { navApplyFilter(); });
+            return;
+        }
         if (navFilterRaf) { window.cancelAnimationFrame(navFilterRaf); navFilterRaf = 0; }
         const q = navFilterQuery().trim().toLowerCase();
         // 搜索框多词 AND:"设计 素材"不再要求连续子串,两词都出现即命中(中文搜索更直觉);
@@ -728,6 +737,11 @@ jQuery(function ($) {
         return out;
     }
     function navTagCloudRender() {
+        // 标签云按全量卡片统计；懒加载未补齐时先补齐，避免标签数量/筛选少一截。
+        if (window.navLazy && window.navLazy.hasPending()) {
+            window.navLazy.ensureAll().then(function () { navTagCloudRender(); });
+            return;
+        }
         const data = navTagCloudData();
         // 自洁:选中的标签若已随卡片删除而绝迹,剪掉,免得留下永远 0 命中的幽灵筛选
         let pruned = false;

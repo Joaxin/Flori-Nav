@@ -139,8 +139,14 @@ class NavFaviconLocalizeTests(TestCase):
                                favicon='https://a.example/f.png')
         NavSite.objects.create(name='B', url='https://b.example', category='自定义',
                                favicon='https://b.example/f.ico')
-        with mock.patch('nav.views.requests.get',
-                        side_effect=[self._mock_resp(), ConnectionError()]) as get:
+        def fake_get(url, *args, **kwargs):
+            # 下载已改为线程池并发，两个 URL 的调用顺序不再固定；按 URL 决定成败，
+            # 避免测试依赖线程调度。
+            if 'a.example/f.png' in url:
+                return self._mock_resp()
+            raise ConnectionError()
+
+        with mock.patch('nav.views.requests.get', side_effect=fake_get) as get:
             resp = self.client.post(reverse('api_nav_favicon_localize'),
                                     content_type='application/json')
         data = resp.json()

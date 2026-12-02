@@ -14,10 +14,41 @@ import json
 import re
 import requests
 import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from urllib.parse import urlparse
 
 
 NAV_FAVICON_MAX_BYTES = 512 * 1024   # 图标本地化单张上限,防超大文件写盘
+
+
+def _localize_one_favicon(url, proxy, ext_map, dest):
+    """下载一张图标并落盘；不碰数据库，供线程池并行调用。返回 (本地路径, 错误)。"""
+    try:
+        with _safe_get(url, timeout=6, headers={'User-Agent': _NAV_META_UA},
+                       stream=True, proxies={'http': proxy, 'https': proxy} if proxy else None) as r:
+            if r.status_code != 200:
+                return None, 'HTTP %s' % r.status_code
+            ctype = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
+            if not ctype.startswith('image/'):
+                return None, '非图片: ' + ctype
+            ext = ext_map.get(ctype, '.png')
+            buf, too_big = bytearray(), False
+            for chunk in r.iter_content(chunk_size=8192):
+                buf.extend(chunk)
+                if len(buf) > NAV_FAVICON_MAX_BYTES:
+                    too_big = True
+                    break
+        if too_big or not buf:
+            return None, '空图或超过 %d 字节' % NAV_FAVICON_MAX_BYTES
+    except Exception as exc:
+        return None, str(exc)
+    name = 'fav_' + uuid.uuid4().hex + ext
+    try:
+        dest.mkdir(parents=True, exist_ok=True)
+        (dest / name).write_bytes(bytes(buf))
+    except OSError as exc:
+        return None, '落盘失败: ' + str(exc)
+    return '/nav-fav/' + name, None
 
 
 @require_POST
@@ -25,7 +56,11 @@ def api_nav_favicon_localize(request):
     """一键图标本地化:把全站热链图标下载到本机(默认不本地化,此按钮手动触发)。
     失败/超时/超大的保持热链;已是本地路径或 data: 的跳过;上限 200 个、单张 ≤512KB、
     相同图标 URL 只下载一次;支持代理(与测活同一出口,被墙站图标才能抓到)。
-    没有显式 favicon 的站点也把 favicon.im 兜底图抓回本机,否则页面仍会反复打外网。"""
+
+    2026-12-02:先按图标 URL 去重，再用 8 路线程池并发下载（原来 200 张串行，
+    单张 6 秒超时叠起来能拖到几十分钟）。下载线程只读网络/写文件，不碰 ORM；
+    回主线程后按本地路径批量更新站点 favicon。
+    """
     from pathlib import Path
     data, err = _json_body(request)
     if err:
@@ -40,8 +75,9 @@ def api_nav_favicon_localize(request):
                 .exclude(favicon__startswith='data:')
                 .values('id', 'url', 'favicon')[:200])
     dest = Path(settings.MEDIA_ROOT) / 'nav_favicons'
-    local_by_url = {}   # 相同图标 URL 只下载一次,结果复用
-    proxies = {'http': proxy, 'https': proxy} if proxy else None
+
+    # 同一图标 URL 只下载一次；同一 URL 的多个站点共享结果
+    url_jobs = {}
     for row in rows:
         raw_fav = (row['favicon'] or '').strip()
         if raw_fav.startswith(('http://', 'https://')):
@@ -50,11 +86,11 @@ def api_nav_favicon_localize(request):
             skipped += 1
             continue
         else:
-            # 空 favicon 的站点卡片走 favicon.im 兜底,不抓回本机就会每次开页都打外网
             host = urlparse(row['url'] or '').hostname
             if not host:
                 skipped += 1
                 continue
+            # 空 favicon 的站点卡片走 favicon.im 兜底,不抓回本机就会每次开页都打外网
             url = 'https://favicon.im/' + host
         try:
             _guard_public_url(url)   # 图标地址来自站点数据,同样可能指向内网(SSRF)
@@ -62,47 +98,27 @@ def api_nav_favicon_localize(request):
             logger.debug('图标本地化跳过(地址被拒) %s:%s', url, exc)
             failed += 1
             continue
-        if url in local_by_url:
-            NavSite.objects.filter(id=row['id']).update(favicon=local_by_url[url])
-            done += 1
-            continue
-        try:
-            # _safe_get:图标地址 302 到内网时,在跳转那一层就被拦住
-            with _safe_get(url, timeout=6, headers={'User-Agent': _NAV_META_UA},
-                           stream=True, proxies=proxies) as r:
-                if r.status_code != 200:
-                    failed += 1
+        url_jobs.setdefault(url, []).append(row['id'])
+
+    by_path = {}
+    if url_jobs:
+        with ThreadPoolExecutor(max_workers=min(8, len(url_jobs))) as pool:
+            futures = {pool.submit(_localize_one_favicon, url, proxy, ext_map, dest): (url, ids)
+                       for url, ids in url_jobs.items()}
+            for fut in as_completed(futures):
+                url, ids = futures[fut]
+                try:
+                    local_path, _err = fut.result()
+                except Exception as exc:
+                    logger.debug('图标本地化异常 %s:%s', url, exc)
+                    local_path = None
+                if not local_path:
+                    failed += len(ids)
                     continue
-                ctype = (r.headers.get('Content-Type') or '').split(';')[0].strip().lower()
-                if not ctype.startswith('image/'):
-                    failed += 1
-                    continue
-                ext = ext_map.get(ctype, '.png')
-                buf, too_big = bytearray(), False
-                for chunk in r.iter_content(chunk_size=8192):
-                    buf.extend(chunk)
-                    if len(buf) > NAV_FAVICON_MAX_BYTES:
-                        too_big = True
-                        break
-            if too_big or not buf:
-                failed += 1
-                continue
-        except Exception as exc:   # 单个图标抓不到只记一笔 failed,不影响整批本地化
-            logger.debug('图标本地化失败 %s:%s', url, exc)
-            failed += 1
-            continue
-        name = 'fav_' + uuid.uuid4().hex + ext
-        try:
-            dest.mkdir(parents=True, exist_ok=True)
-            (dest / name).write_bytes(bytes(buf))
-        except OSError as exc:
-            # 只读部署 / 磁盘满:算「这张本地化失败」,不能让整批变 500(2026-11-24 复核)
-            logger.debug('图标落盘失败 %s:%s', name, exc)
-            failed += 1
-            continue
-        local_by_url[url] = '/nav-fav/' + name
-        NavSite.objects.filter(id=row['id']).update(favicon=local_by_url[url])
-        done += 1
+                done += len(ids)
+                by_path.setdefault(local_path, []).extend(ids)
+    for path, ids in by_path.items():
+        NavSite.objects.filter(id__in=ids).update(favicon=path)
     return JsonResponse({'status': 'ok', 'done': done, 'failed': failed, 'skipped': skipped,
                          'remaining': NavSite.objects.exclude(favicon__startswith='/nav-fav/')
                          .exclude(favicon__startswith='data:').count()})
