@@ -2049,19 +2049,12 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
     content-visibility: auto;
     contain-intrinsic-size: auto 92px;
 }
-/* 分类块整体也做离屏跳过:卡片多时只渲染靠近视口的一两个分类。
-   分栏布局不用 —— CSS columns 的分片边距和 containment 一起会打乱列高。 */
-.nav-hub:not(.lyr-cols) .nav-cat {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 420px;
-}
-/* 二级/三级分组也做滚动窗口化:分类已进入视口、但下面一组还在屏外时,
-   这一组连同卡片一起跳过布局。仍不搬 DOM —— 拖拽、多选、筛选索引、锚点都照旧。 */
-.nav-hub:not(.lyr-cols) .nav-sub,
-.nav-hub:not(.lyr-cols) .nav-sub2 {
-    content-visibility: auto;
-    contain-intrinsic-size: auto 240px;
-}
+/* 分类/二级分组不做整体离屏跳过(2026-12-02 实测修正):
+   固定 420px/240px 的回填高度在 200 站的大分类里会严重低估真实高度,
+   滚动条初始只有真实页面的 1/5(手机端约 1/14),拖到底会直接跳过中间分类。
+   只保留每个 .site-card-box 的 content-visibility —— 它的 92px 回填随单列/
+   双列/四列自动接近真实卡片高度,2000 站桌面与手机的初始 scrollHeight 都与
+   完全关闭离屏时一致;分组容器仍按真实子项高度撑开,锚点与滚动条不再跳。 */
 .nav-hub.lyr-list .site-card-box { contain-intrinsic-size: auto 60px; }   /* 媒体行:40 封面 + 上下 8 */
 .nav-hub.lyr-icon .site-card-box { contain-intrinsic-size: auto 118px; }
 /* 按钮改成绝对定位的兄弟节点后,链接区要自己让出右上角,否则星标压在标题上 */
