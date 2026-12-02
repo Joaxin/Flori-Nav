@@ -10,6 +10,10 @@ jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
     const SF_URLS = JSON.parse(document.getElementById('navStarsUrls').textContent);
+    // 一次页面生命周期内记下加载失败的 favicon;星标/最近每次重绘先查这里,
+    // 不再对同一个坏地址反复发请求、反复走 onerror。
+    const navFavBad = Object.create(null);
+    window.navFavIsFailed = function(url) { return !!navFavBad[String(url || '')]; };
     // ===== 星标 / 最近使用 / 键盘导航 / 拖拽排序 =====
     // 星标和最近全部只存本机 localStorage;只有"卡片顺序"提交服务端(NavSite.order)
     function navLsGet(k) { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
@@ -37,17 +41,28 @@ jQuery(function ($) {
         $row.empty();
         if (!items.length) { $sec.addClass('d-none'); return; }
         $sec.removeClass('d-none');
+        // 先在离屏 fragment 里拼好,最后只写一次 DOM;逐条 appendTo 活节点会让每张 chip 都触发一次布局。
+        const frag = document.createDocumentFragment();
         items.forEach(function(en) {
             const $a = $('<a class="nav-chip">').attr('href', en.url)
                 .attr('target', '_blank').attr('rel', 'noopener noreferrer').attr('title', en.url);
-            if (en.fav) $('<img>').attr('src', en.fav).attr('loading', 'lazy').attr('alt', '').appendTo($a);
-            else $(en.url.indexOf('/nav/tools/') === 0 ? '<i class="fas fa-wrench acc-ico"></i>' : '<i class="fas fa-globe"></i>').appendTo($a);
+            if (en.fav && !window.navFavIsFailed(en.fav)) {
+                $('<img>').attr('src', en.fav).attr('loading', 'lazy').attr('alt', '')
+                    .attr('data-name', en.name)
+                    .on('error', function() {
+                        if (window.navFavFail) window.navFavFail(this); else this.remove();
+                    })
+                    .appendTo($a);
+            } else {
+                $(en.url.indexOf('/nav/tools/') === 0 ? '<i class="fas fa-wrench acc-ico"></i>' : '<i class="fas fa-globe"></i>').appendTo($a);
+            }
             $('<span class="chip-name">').text(en.name).appendTo($a);
             $('<button type="button" class="chip-x">×</button>')
                 .attr('title', kind === 'star' ? '取消星标' : '从列表移除')
                 .attr('data-kind', kind).attr('data-url', en.url).appendTo($a);
-            $row.append($a);
+            frag.appendChild($a[0]);
         });
+        $row.append(frag);
     }
     function renderNavStars() { navRenderMini($('#navStarSec'), $('#navStarRow'), navLsGet('navStars'), 'star'); }
     window.navCardInfo = navCardInfo; window.renderNavStars = renderNavStars; window.navTouchRecent = navTouchRecent;   // pet.js 取用
@@ -795,9 +810,17 @@ jQuery(function ($) {
         setTimeout(() => el.classList.remove('flash-target'), 2400);
     })();
 
-    // favicon 两个源(favicon.im → Google s2)都失败:换成首字母色块,不留白
+    // favicon 两个源(favicon.im → Google s2)都失败:换成首字母色块,不留白。
+    // 坏地址记进 navFavBad,后续星标/最近重绘直接跳过,不再重复请求。
     window.navFavFail = function(el) {
-        const name = String($(el).closest('[data-site-item]').data('name') || '?').trim();
+        const src = String(el.getAttribute('src') || '');
+        const alt = String(el.getAttribute('data-alt') || '');
+        const orig = String(el.getAttribute('data-fav-orig') || '');
+        if (src) navFavBad[src] = 1;
+        if (alt) navFavBad[alt] = 1;
+        if (orig) navFavBad[orig] = 1;
+        const name = String($(el).closest('[data-site-item]').data('name')
+            || el.getAttribute('data-name') || el.getAttribute('alt') || '?').trim();
         let h = 0;
         for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
         const span = document.createElement('span');

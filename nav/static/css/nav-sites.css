@@ -2049,6 +2049,12 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
     content-visibility: auto;
     contain-intrinsic-size: auto 92px;
 }
+/* 分类块整体也做离屏跳过:卡片多时只渲染靠近视口的一两个分类。
+   分栏布局不用 —— CSS columns 的分片边距和 containment 一起会打乱列高。 */
+.nav-hub:not(.lyr-cols) .nav-cat {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 420px;
+}
 .nav-hub.lyr-list .site-card-box { contain-intrinsic-size: auto 60px; }   /* 媒体行:40 封面 + 上下 8 */
 .nav-hub.lyr-icon .site-card-box { contain-intrinsic-size: auto 118px; }
 /* 按钮改成绝对定位的兄弟节点后,链接区要自己让出右上角,否则星标压在标题上 */
