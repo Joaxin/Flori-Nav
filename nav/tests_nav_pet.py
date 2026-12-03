@@ -1071,9 +1071,10 @@ class PetSettingsGeometryTests(SimpleTestCase):
         # 不能再把 max-width 置 none,否则拖拽/缩放会重新铺满。
         self.assertNotIn("dialog.style.maxWidth = 'none'", self.js)
 
-    def test_resize_is_width_only_and_clamped(self):
+    def test_resize_is_none_and_clamped(self):
+        # 2026-12-03 远程改动：桌宠设置窗取消横向手拉缩放，保留标题栏拖动与 clamp。
         for frag in ('function dialogCap()', 'function clampDialog()',
-                     "dialog.style.resize = 'horizontal'",
+                     "dialog.style.resize = 'none'",
                      'petSetModal.addEventListener(\'shown.bs.modal\', clampDialog)',
                      'window.addEventListener(\'resize\', clampDialog'):
             self.assertIn(frag, self.js)

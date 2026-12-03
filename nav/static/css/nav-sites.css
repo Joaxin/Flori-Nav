@@ -2028,6 +2028,7 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
 .nav-topbar { font-size: calc(.8rem * var(--nav-fs, 1)); }
 
 /* 布局预设与卡片布局网格化：消除 420px 抽屉内的折行拥挤 */
+.nav-btn-grid,
 #navPresetGroup.nav-preset-grid,
 #navLayoutGroup.nav-layout-grid {
     display: grid !important;

@@ -2307,7 +2307,9 @@ $(function() {
                 }
             });
 
-            // 2. 收集全页面新的 DOM 顺序并提交落库（或访客端保存）
+            // 2. 只提交当前分类的 id。后端按 category 做局部重排，不再靠
+            // 「全页面 DOM 里没有的 id 就清空」——懒加载分类不在这份 DOM 里，
+            // 旧写法会在维护面板保存一次就把它们已有顺序全抹掉。
             if (window.NAV_GUEST_MODE) {
                 if (window.navGuestSnapshot && typeof window.navGuestSnapshot.saveOrder === 'function') {
                     window.navGuestSnapshot.saveOrder();
@@ -2315,17 +2317,12 @@ $(function() {
                 showToast('站点排序已在本机生效');
                 $saveBtn.prop('disabled', true);
             } else {
-                const allIds = [];
-                $('.nav-hub [data-site-item][data-id]').each(function() {
-                    const n = parseInt($(this).data('id'), 10);
-                    if (n && allIds.indexOf(n) < 0) allIds.push(n);
-                });
                 $saveBtn.prop('disabled', true).text('保存中…');
                 $.ajax({
                     url: '/api/nav/site-order/',
                     type: 'POST',
                     contentType: 'application/json',
-                    data: JSON.stringify({ order: allIds }),
+                    data: JSON.stringify({ category: cat, order: catSiteIds }),
                     beforeSend: function(xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
                     success: function(res) {
                         $saveBtn.text('保存站点排序');
@@ -2338,7 +2335,8 @@ $(function() {
                     },
                     error: function(xhr) {
                         $saveBtn.prop('disabled', false).text('保存站点排序');
-                        showToast('保存站点排序失败，请重试');
+                        const msg = xhr.responseJSON && xhr.responseJSON.message;
+                        showToast(msg || '保存站点排序失败，请重试');
                     }
                 });
             }

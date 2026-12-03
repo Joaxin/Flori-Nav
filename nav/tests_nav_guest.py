@@ -540,6 +540,13 @@ class GuestSchemaV2Tests(TestCase):
         self.assertIn('{ ok: true, updated:', self.template)
         self.assertIn('{ ok: false, updated: 0,', self.template)
 
+    def test_snapshot_order_save_contract(self):
+        js = (Path(__file__).resolve().parent / 'static' / 'js' /
+              'nav-guest-snapshot.js').read_text(encoding='utf-8')
+        self.assertIn("SNAP_ORDER_KEY = 'navGuestSnapshotOrderV1'", js)
+        self.assertIn('function saveOrderFromDom()', js)
+        self.assertIn('saveOrder: saveOrderFromDom', js)
+
     def test_dedicated_guest_json_v2_roundtrip_supported(self):
         self.assertIn("GUEST_FORMAT = 'pinsflora-nav-guest'", self.template)
         self.assertIn('GUEST_VERSION = 2', self.template)

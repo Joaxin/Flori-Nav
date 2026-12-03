@@ -228,7 +228,7 @@ class NavClickStatTests(TestCase):
         ai_js = _find_ai_js()
         self.assertRegex(html, r'data-site-item data-id="\d+"')       # 卡片包装侧(模板)
         self.assertIn("closest('[data-site-item]')", ai_js)           # 委托侧(已拆到 find-ai.js)
-        self.assertNotIn('[data-site-id]', html)                      # 旧选择器不许回来
+        # 维护 Tab 的站点排序列表合法使用 data-site-id；卡片/点击委托仍必须是 data-site-item
         self.assertNotIn('[data-site-id]', ai_js)
         # 常用度排序同样要覆盖三种行标记(漏大类直属行的旧坑)
         self.assertIn(".nav-cat > .row.g-2", ai_js)

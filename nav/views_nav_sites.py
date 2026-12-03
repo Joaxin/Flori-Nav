@@ -528,8 +528,18 @@ def nav_category_rename(request):
 
 @require_POST
 def nav_site_order(request):
-    """保存卡片拖拽顺序:{order: [站点id, ...]} 按页面 DOM 顺序整表提交,
-    依序赋 order=1..N;未列入的(隐藏分类里的等)清空 order 排到最后。"""
+    """保存卡片拖拽顺序。
+
+    2026-12-03:大页面分类懒加载后,页面 DOM 只包含已加载分类,不能再按
+    「未列入 = 清空」处理——否则在维护面板保存一次,屏幕外分类的排序会被整批抹掉。
+    现在支持两种写法,都不碰未提交的站点:
+
+    - {category, order:[id...]}:只重排该分类,并校验每个 id 都属于该分类;
+    - {order:[id...]}:兼容旧的全页拖拽,只更新列出的 id,未列出的保留原 order。
+
+    分类内按 order=1..N 局部编号;跨分类数值是否重复不影响显示,因为主列表
+    先按 category 分组再按 order 排。隐藏/休眠站既不参与提交,也不会被清空。
+    """
     data, err = _json_body(request)
     if err:
         return err
@@ -548,18 +558,28 @@ def nav_site_order(request):
             ids.append(pk)
     if not ids:
         return JsonResponse({'status': 'error', 'message': 'order 里没有有效 id'}, status=400)
+    category = str(data.get('category') or '').strip()
+    if len(category) > 50:
+        return JsonResponse({'status': 'error', 'message': '分类名过长'}, status=400)
+    if category:
+        # 局部分类排序:先把不属于该分类的 id 全部挡掉,再做任何写入。
+        valid_ids = list(NavSite.objects.filter(
+            category=category, archived_at__isnull=True, pk__in=ids
+        ).values_list('pk', flat=True))
+        if len(valid_ids) != len(ids):
+            return JsonResponse({'status': 'error',
+                                 'message': 'order 中有不属于该分类或已休眠的站点'},
+                                status=400)
     with transaction.atomic():
         pos = 1
         for pk in ids:
-            if NavSite.objects.filter(pk=pk).update(order=pos):
+            qs = NavSite.objects.filter(pk=pk)
+            if category:
+                qs = qs.filter(category=category, archived_at__isnull=True)
+            if qs.update(order=pos):
                 pos += 1
-        # 未列入的清空 order 排到最后;但隐藏分类的站点不在页面 DOM 里、
-        # 天然"未列入",不能因此丢掉它们已保存的顺序
-        # 同理,休眠中的站也不在 DOM 里(2026-10-30 休眠功能),唤醒后应回到原位而不是排到最后
-        hidden_cats = list(NavCategory.objects.filter(hidden=True).values_list('name', flat=True))
-        NavSite.objects.exclude(pk__in=seen).exclude(category__in=hidden_cats) \
-            .exclude(archived_at__isnull=False).update(order=None)
-    return JsonResponse({'status': 'success', 'saved': pos - 1})
+    return JsonResponse({'status': 'success', 'saved': pos - 1,
+                         'scope': category or 'all'})
 
 
 @require_POST

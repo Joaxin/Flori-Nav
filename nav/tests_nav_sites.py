@@ -4,6 +4,7 @@
 只跑本域:`python manage.py test nav.tests_nav_sites`;公共底座见 `tests_nav_common.py`。
 """
 from django.test import override_settings
+from django.utils import timezone
 from .tests_nav_common import (
     NavCategory,
     NavSite,
@@ -499,12 +500,58 @@ class NavSiteOrderTests(TestCase):
         self.assertEqual([1, 2, 3], [c.order, a.order, b.order])
         self.assertEqual(['S3', 'S1', 'S2'], self._page_order())
 
-    def test_unlisted_sites_reset_to_null_and_sort_last(self):
+    def test_unlisted_sites_keep_their_existing_order(self):
+        """2026-12-03:懒加载后页面只含已加载分类，未列入的站点不能清空。"""
         a, b, c = self.sites
+        a.order = 99
+        a.save(update_fields=['order'])
         self._post_json('nav_site_order', {'order': [b.id, c.id]})  # a 未列入
-        a.refresh_from_db()
-        self.assertIsNone(a.order)
+        a.refresh_from_db(); b.refresh_from_db(); c.refresh_from_db()
+        self.assertEqual(99, a.order)
+        self.assertEqual([1, 2], [b.order, c.order])
         self.assertEqual(['S2', 'S3', 'S1'], self._page_order())
+
+    def test_category_scope_only_touches_selected_category(self):
+        alpha = [NavSite.objects.create(name=f'A{i}', url=f'https://a{i}.example',
+                                        category='Alpha', order=i) for i in range(1, 3)]
+        beta = [NavSite.objects.create(name=f'B{i}', url=f'https://b{i}.example',
+                                       category='Beta', order=i) for i in range(1, 3)]
+        self._post_json('nav_site_order', {'category': 'Alpha',
+                                           'order': [alpha[1].id, alpha[0].id]})
+        alpha[0].refresh_from_db(); alpha[1].refresh_from_db()
+        beta[0].refresh_from_db(); beta[1].refresh_from_db()
+        self.assertEqual([2, 1], [alpha[0].order, alpha[1].order])
+        self.assertEqual([1, 2], [beta[0].order, beta[1].order])
+        page = self.client.get(reverse('nav_sites'))
+        group = next(g for g in page.context['groups'] if g['category'] == 'Alpha')
+        self.assertEqual(['A2', 'A1'], [s.name for _, sites in group['items'] for s in sites])
+
+    @override_settings(NAV_LAZY_MIN_SITES=2, NAV_LAZY_INITIAL_SITES=1)
+    def test_lazy_unrendered_category_keeps_order_after_scoped_save(self):
+        alpha = [NavSite.objects.create(name=f'A{i}', url=f'https://a{i}.example',
+                                        category='Alpha', order=i) for i in range(1, 3)]
+        beta = [NavSite.objects.create(name=f'B{i}', url=f'https://b{i}.example',
+                                       category='Beta', order=i * 10) for i in range(1, 3)]
+        page = self.client.get(reverse('nav_sites'))
+        self.assertIn('data-lazy-cat="Beta"', page.content.decode('utf-8'))
+        self._post_json('nav_site_order', {'category': 'Alpha',
+                                           'order': [alpha[1].id, alpha[0].id]})
+        beta[0].refresh_from_db(); beta[1].refresh_from_db()
+        self.assertEqual([10, 20], [beta[0].order, beta[1].order])
+
+    def test_category_scope_rejects_foreign_or_archived_ids(self):
+        alpha = NavSite.objects.create(name='A', url='https://a.example', category='Alpha')
+        beta = NavSite.objects.create(name='B', url='https://b.example', category='Beta')
+        archived = NavSite.objects.create(name='C', url='https://c.example',
+                                          category='Alpha', archived_at=timezone.now())
+        resp = self._post_json('nav_site_order', {'category': 'Alpha',
+                                                  'order': [alpha.id, beta.id]})
+        self.assertEqual(400, resp.status_code)
+        alpha.refresh_from_db(); beta.refresh_from_db()
+        self.assertIsNone(alpha.order)
+        self.assertIsNone(beta.order)
+        self.assertEqual(400, self._post_json('nav_site_order', {
+            'category': 'Alpha', 'order': [alpha.id, archived.id]}).status_code)
 
     def test_invalid_input_400(self):
         for bad in ({'order': 'x'}, {'order': []}, {'order': ['a', None]}, {}):
@@ -1628,6 +1675,11 @@ class NavDragAutoSaveContractTests(TestCase):
         js = static_text('js/stars-filter.js')
         self.assertIn('navApplyOrderIds(opts.snapshot)', js)
         self.assertIn('顺序已恢复', js)
+
+    def test_site_order_panel_submits_category_scope(self):
+        js = static_text('js/nav-sites.js')
+        self.assertIn("data: JSON.stringify({ category: cat, order: catSiteIds })", js)
+        self.assertNotIn('data: JSON.stringify({ order: allIds })', js)
 
 
 
