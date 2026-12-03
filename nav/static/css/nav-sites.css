@@ -2027,6 +2027,104 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
 #navSettingsMenu .nav-set-h { font-size: calc(.84rem * var(--nav-fs)); font-weight: 600; }
 .nav-topbar { font-size: calc(.8rem * var(--nav-fs, 1)); }
 
+/* 布局预设与卡片布局网格化：消除 420px 抽屉内的折行拥挤 */
+#navPresetGroup.nav-preset-grid,
+#navLayoutGroup.nav-layout-grid {
+    display: grid !important;
+    gap: 6px;
+    width: 100%;
+}
+#navPresetGroup.nav-preset-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#navLayoutGroup.nav-layout-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+#navPresetGroup.nav-preset-grid .btn,
+#navLayoutGroup.nav-layout-grid .btn {
+    border-radius: var(--nav-r-sm, 6px) !important;
+    margin: 0 !important;
+    padding: 6px 4px;
+    font-size: calc(.76rem * var(--nav-fs, 1));
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    overflow: hidden;
+    text-align: center;
+}
+
+/* 站点单列拖拽排序 */
+#siteOrderList li {
+    background: var(--bs-body-bg);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--nav-r-sm, 6px);
+    margin-bottom: 4px;
+    padding: 4px 8px;
+    transition: background-color .15s, border-color .15s;
+    user-select: none;
+}
+#siteOrderList li:hover {
+    border-color: var(--nav-accent, #635bff);
+}
+#siteOrderList li.site-dragging {
+    opacity: .4;
+    background: color-mix(in srgb, var(--accent) 15%, var(--bs-body-bg));
+    border-style: dashed;
+}
+#siteOrderList .cat-order-handle {
+    cursor: grab;
+    color: var(--bs-secondary-color);
+    padding: 2px 4px;
+}
+#siteOrderList .cat-order-handle:active {
+    cursor: grabbing;
+}
+
+/* 设置面板卡片化容器 */
+.nav-set-card {
+    background: var(--bs-tertiary-bg, rgba(125, 125, 125, .04));
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--nav-r-md, 10px);
+    padding: 12px 14px;
+    margin-bottom: 12px;
+}
+.nav-set-card .nav-set-h {
+    margin-top: 0;
+    margin-bottom: 8px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid color-mix(in srgb, var(--bs-border-color) 60%, transparent);
+}
+
+/* 居中模式下的双栏卡片网格支持 */
+#navSettingsMenu.nav-set-center .tab-pane {
+    max-width: 920px;
+    margin-left: auto;
+    margin-right: auto;
+}
+#navSettingsMenu.nav-set-center .nav-set-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    align-items: start;
+}
+#navSettingsMenu:not(.nav-set-center) .nav-set-grid {
+    display: block;
+}
+
+/* 优化分类排序列表中的按钮排版 */
+#catOrderList li {
+    padding: 3px 6px;
+    border-radius: var(--nav-r-sm, 6px);
+    transition: background-color .15s;
+}
+#catOrderList li:hover {
+    background: var(--bs-tertiary-bg, rgba(125, 125, 125, .06));
+}
+#catOrderList .cat-order-handle {
+    cursor: grab;
+    padding: 2px 4px;
+    color: var(--bs-secondary-color);
+}
+
 /* ==========================================================================
    卡片结构(2026-11-12):星标 / 编辑 / 删除按钮移出卡片 <a>
    <a> 里放 <button> 是非法 HTML(浏览器会把 <a> 拆开,按钮实际点到的是链接),

@@ -413,8 +413,20 @@
         var top = document.getElementById('navBulkToggle');
         if (top) top.classList.toggle('active', bulkOn);
     }
+    function saveOrderFromDom() {
+        var root = document.getElementById('navGroups');
+        if (!root) return;
+        var parents = [];
+        root.querySelectorAll('[data-site-item]').forEach(function (col) {
+            if (col.closest('#navGuestImports')) return;
+            var p = col.parentElement;
+            if (p && parents.indexOf(p) < 0) parents.push(p);
+        });
+        parents.forEach(function (p) { saveParentOrder(p); });
+    }
     window.navGuestSnapshot = { toggleBulk: toggleBulk, editSite: editSnapshot, hideSite: hideSnapshot,
                                 reorder: reorderSnapshot, applyOrder: applySnapshotOrder,
+                                saveOrder: saveOrderFromDom,
                                 renderHiddenBar: renderHiddenBar };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applySnapshotOrder);
     else setTimeout(applySnapshotOrder, 0);

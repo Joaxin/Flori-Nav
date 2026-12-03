@@ -2133,6 +2133,217 @@ $(function() {
             save: function () { $('#catOrderSave').trigger('click'); }
         };
     })();
+
+    // ===== 维护 Tab: 站点排序方案 A（分类单列拖拽排序） =====
+    (function initSiteOrder() {
+        const $catSel = $('#siteOrderCatSelect');
+        const $list = $('#siteOrderList');
+        const $saveBtn = $('#siteOrderSave');
+        const $resetBtn = $('#siteOrderReset');
+        if (!$catSel.length || !$list.length) return;
+
+        let dragSrc = null;
+
+        function escHtml(str) {
+            return String(str == null ? '' : str).replace(/[&<>"']/g, function(c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+
+        function markDirty() {
+            $saveBtn.prop('disabled', false);
+            $resetBtn.prop('disabled', false);
+        }
+
+        function renderSites(catName) {
+            $list.empty();
+            const items = [];
+            $('.nav-hub [data-site-item][data-id]').each(function() {
+                const $item = $(this);
+                const c = String($item.data('cat') || $item.attr('data-cat') || '');
+                if (c === catName) {
+                    const id = $item.data('id') || $item.attr('data-id');
+                    const name = $item.data('name') || $item.find('.site-name').text().trim() || ('站点 #' + id);
+                    const subWrapper = $item.closest('.nav-sub, .nav-sub2')[0];
+                    const subcat = subWrapper ? String(subWrapper.getAttribute('data-collapse-id') || '').split('/').slice(1).join('/') : '';
+                    items.push({ id: id, name: name, subcat: subcat });
+                }
+            });
+
+            if (!items.length) {
+                $list.html('<li class="text-muted small text-center py-2">该分类下暂无站点</li>');
+                $saveBtn.prop('disabled', true);
+                $resetBtn.prop('disabled', true);
+                return;
+            }
+
+            items.forEach(function(site) {
+                const subBadge = site.subcat
+                    ? '<span class="badge bg-secondary-subtle text-secondary me-1 py-0 px-1" style="font-size:10px;">' + escHtml(site.subcat) + '</span>'
+                    : '';
+                const $li = $(
+                    '<li class="d-flex align-items-center justify-content-between gap-2 py-1 px-1 border-bottom border-light" data-site-id="' + escHtml(site.id) + '" draggable="true">' +
+                        '<span class="d-flex align-items-center gap-1 min-w-0">' +
+                            '<span class="cat-order-handle" aria-hidden="true" title="拖拽排序"><i class="fas fa-grip-vertical"></i></span>' +
+                            subBadge +
+                            '<span class="small text-truncate" title="' + escHtml(site.name) + '">' + escHtml(site.name) + '</span>' +
+                        '</span>' +
+                        '<span class="d-flex gap-1 flex-shrink-0">' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-top" title="置顶"><i class="fas fa-angle-double-up"></i></button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-up" title="上移"><i class="fas fa-arrow-up"></i></button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-down" title="下移"><i class="fas fa-arrow-down"></i></button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-bottom" title="置底"><i class="fas fa-angle-double-down"></i></button>' +
+                        '</span>' +
+                    '</li>'
+                );
+                $list.append($li);
+            });
+
+            $saveBtn.prop('disabled', true);
+            $resetBtn.prop('disabled', true);
+        }
+
+        function loadSitesForCategory(catName) {
+            $list.empty();
+            if (!catName) {
+                $list.html('<li class="text-muted small text-center py-2" id="siteOrderEmpty">请先在上方选择分类</li>');
+                $saveBtn.prop('disabled', true);
+                $resetBtn.prop('disabled', true);
+                return;
+            }
+
+            // 检查该分类是否为未加载的懒加载分类
+            const catEl = document.querySelector('.nav-cat[data-collapse-id="' + catName + '"], .nav-cat[data-lazy-cat="' + catName + '"]');
+            if (catEl && catEl.getAttribute('data-lazy-cat') && window.navLazy && typeof window.navLazy.loadCategory === 'function') {
+                $list.html('<li class="text-muted small text-center py-2"><span class="spinner-border spinner-border-sm me-1"></span>正在加载分类站点…</li>');
+                window.navLazy.loadCategory(catEl).then(function() {
+                    renderSites(catName);
+                }).catch(function() {
+                    $list.html('<li class="text-danger small text-center py-2">分类内容加载失败，请重试</li>');
+                });
+                return;
+            }
+
+            renderSites(catName);
+        }
+
+        $catSel.on('change', function() {
+            loadSitesForCategory($(this).val());
+        });
+
+        // 拖拽事件监听
+        $list.on('dragstart', 'li[data-site-id]', function(e) {
+            dragSrc = this;
+            $(this).addClass('site-dragging');
+            e.originalEvent.effectAllowed = 'move';
+            try { e.originalEvent.dataTransfer.setData('text/plain', String($(this).data('site-id') || '')); } catch (err) {}
+        });
+
+        $list.on('dragover', function(e) {
+            if (!dragSrc) return;
+            const li = $(e.target).closest('li[data-site-id]')[0];
+            if (!li || li === dragSrc) return;
+            e.preventDefault();
+            const rect = li.getBoundingClientRect();
+            if (e.originalEvent.clientY < rect.top + rect.height / 2) $(li).before(dragSrc);
+            else $(li).after(dragSrc);
+        });
+
+        $list.on('drop', function(e) {
+            if (!dragSrc) return;
+            e.preventDefault();
+            dragSrc = null;
+            markDirty();
+        });
+
+        $list.on('dragend', 'li[data-site-id]', function() {
+            dragSrc = null;
+            $list.find('li').removeClass('site-dragging');
+        });
+
+        // 按钮快捷移动
+        $list.on('click', '.site-order-move-top', function() {
+            const $li = $(this).closest('li');
+            $li.prependTo($list);
+            markDirty();
+        });
+        $list.on('click', '.site-order-move-up', function() {
+            const $li = $(this).closest('li');
+            const $prev = $li.prev();
+            if ($prev.length) $prev.before($li);
+            markDirty();
+        });
+        $list.on('click', '.site-order-move-down', function() {
+            const $li = $(this).closest('li');
+            const $next = $li.next();
+            if ($next.length) $next.after($li);
+            markDirty();
+        });
+        $list.on('click', '.site-order-move-bottom', function() {
+            const $li = $(this).closest('li');
+            $li.appendTo($list);
+            markDirty();
+        });
+
+        $resetBtn.on('click', function() {
+            loadSitesForCategory($catSel.val());
+        });
+
+        $saveBtn.on('click', function() {
+            const cat = $catSel.val();
+            if (!cat) return;
+            const catSiteIds = $list.find('li[data-site-id]').map(function() {
+                return parseInt($(this).data('site-id'), 10);
+            }).get();
+
+            if (!catSiteIds.length) return;
+
+            // 1. 同步更新当前分类下主页面 DOM 中的站点节点顺序
+            catSiteIds.forEach(function(sid) {
+                const $cardCol = $('.nav-hub [data-site-item][data-id="' + sid + '"]');
+                if ($cardCol.length) {
+                    const $parent = $cardCol.parent();
+                    $cardCol.appendTo($parent);
+                }
+            });
+
+            // 2. 收集全页面新的 DOM 顺序并提交落库（或访客端保存）
+            if (window.NAV_GUEST_MODE) {
+                if (window.navGuestSnapshot && typeof window.navGuestSnapshot.saveOrder === 'function') {
+                    window.navGuestSnapshot.saveOrder();
+                }
+                showToast('站点排序已在本机生效');
+                $saveBtn.prop('disabled', true);
+            } else {
+                const allIds = [];
+                $('.nav-hub [data-site-item][data-id]').each(function() {
+                    const n = parseInt($(this).data('id'), 10);
+                    if (n && allIds.indexOf(n) < 0) allIds.push(n);
+                });
+                $saveBtn.prop('disabled', true).text('保存中…');
+                $.ajax({
+                    url: '/api/nav/site-order/',
+                    type: 'POST',
+                    contentType: 'application/json',
+                    data: JSON.stringify({ order: allIds }),
+                    beforeSend: function(xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
+                    success: function(res) {
+                        $saveBtn.text('保存站点排序');
+                        if (res && res.status === 'success') {
+                            showToast('站点排序已保存');
+                        } else {
+                            $saveBtn.prop('disabled', false);
+                            showToast((res && res.message) || '保存失败');
+                        }
+                    },
+                    error: function(xhr) {
+                        $saveBtn.prop('disabled', false).text('保存站点排序');
+                        showToast('保存站点排序失败，请重试');
+                    }
+                });
+            }
+        });
+    })();
     // 空态「显示这些站点」:只取消隐藏,不动分类表其余记录(见 api_nav_category_unhide)。
     $('#navEmptyUnhide').on('click', function() {
         const $btn = $(this).prop('disabled', true);

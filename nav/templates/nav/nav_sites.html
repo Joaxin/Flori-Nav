@@ -818,145 +818,116 @@ document.documentElement.classList.add('nav-guest-mode');
             <div class="tab-content">
                 <div class="tab-pane fade show active" id="setTabView" role="tabpanel">
                     <div class="form-text small mb-2">以下项目全部只存本机浏览器，不影响其他设备、不进导出文件。</div>
-                    {# 2026-11-23 多语言:语言存 cookie nav_lang,后端 gettext 与前端词条表共用这一份状态 #}
-                    <div class="nav-set-h">语言</div>
-                    <div class="d-flex align-items-center gap-2 mb-3 flex-wrap" id="navLangGroup" role="group" aria-label="界面语言">
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-lang="zh">中文</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-lang="en">English</button>
-                        <span class="form-text small">切换后整页刷新，只影响这台设备</span>
-                    </div>
-                    <div class="nav-set-h">配色</div>
-                    <div class="d-flex align-items-center gap-2 mb-3 flex-wrap" id="navAccentRow">
-                        <span class="form-text small text-nowrap me-1">主题色</span>
-                        <button type="button" class="nav-swatch" data-accent="" title="跟随主题(默认)" style="background:conic-gradient(from 180deg,#f8b4b4,#ffe9a8,#a8e6a8,#a8c8ff,#e0a8ff,#f8b4b4)"></button>
-                        <button type="button" class="nav-swatch" data-accent="#5850ec" data-accent-dark="#8b84f5" title="靛蓝" style="background:#5850ec"></button>
-                        <button type="button" class="nav-swatch" data-accent="#0284c7" data-accent-dark="#38bdf8" title="天蓝" style="background:#0284c7"></button>
-                        <button type="button" class="nav-swatch" data-accent="#059669" data-accent-dark="#34d399" title="翠绿" style="background:#059669"></button>
-                        <button type="button" class="nav-swatch" data-accent="#d97706" data-accent-dark="#fbbf24" title="琥珀" style="background:#d97706"></button>
-                        <button type="button" class="nav-swatch" data-accent="#dc2626" data-accent-dark="#f87171" title="赤红" style="background:#dc2626"></button>
-                        <button type="button" class="nav-swatch" data-accent="#7c3aed" data-accent-dark="#a78bfa" title="紫罗兰" style="background:#7c3aed"></button>
-                        <input type="color" class="form-control form-control-color form-control-sm py-0 ms-1" id="navAccentCustom" style="height:22px;width:36px" title="自定义主题色">
-                        <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="navWallPaletteBtn" title="从当前壁纸提取 5 个主色；点下面的色块应用为主题色"><i class="fas fa-palette me-1"></i>从壁纸取色</button>
-                        <span id="navWallSwatches" class="align-items-center gap-1" style="display:none"></span>
-                    </div>
-                    <div class="form-check form-switch mb-3" style="margin-top:-.5rem">
-                        <input class="form-check-input" type="checkbox" id="navWallAccentAuto">
-                        <label class="form-check-label small" for="navWallAccentAuto">壁纸换色 → 主题色自动跟随</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="开启后，换壁纸（上传、随机、必应）时会自动把壁纸的主色用到主题色上；关掉后，只有点「从壁纸取色」才会取色。" aria-label="说明"></i>
-                    </div>
-                    {# 2026-11-23:六档布局回迁,分栏的列数 / 每栏条目 / 齐列控件一并恢复。 #}
-                    <div id="setIconBlock">
-                    <div class="form-text small mb-1 mt-2">布局细节(对「大图标」布局生效)</div>
-                    <div class="row g-2 mb-2">
-                        <div class="col-6">
-                            <label class="form-label small mb-0" for="setIconCols">每行最多</label>
-                            <select class="form-select form-select-sm" id="setIconCols">
-                                <option value="auto">自动(随宽度)</option>
-                                <option value="4">4 个</option><option value="6">6 个</option>
-                                <option value="8">8 个</option><option value="10">10 个</option>
-                                <option value="12">12 个</option>
-                            </select>
+                    <div class="nav-set-grid">
+                        <div class="nav-set-card">
+                            {# 2026-11-23 多语言:语言存 cookie nav_lang,后端 gettext 与前端词条表共用这一份状态 #}
+                            <div class="nav-set-h">语言</div>
+                            <div class="d-flex align-items-center gap-2 mb-3 flex-wrap" id="navLangGroup" role="group" aria-label="界面语言">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-lang="zh">中文</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-lang="en">English</button>
+                                <span class="form-text small">切换后整页刷新，只影响这台设备</span>
+                            </div>
+                            <div class="nav-set-h">配色</div>
+                            <div class="d-flex align-items-center gap-2 mb-3 flex-wrap" id="navAccentRow">
+                                <span class="form-text small text-nowrap me-1">主题色</span>
+                                <button type="button" class="nav-swatch" data-accent="" title="跟随主题(默认)" style="background:conic-gradient(from 180deg,#f8b4b4,#ffe9a8,#a8e6a8,#a8c8ff,#e0a8ff,#f8b4b4)"></button>
+                                <button type="button" class="nav-swatch" data-accent="#5850ec" data-accent-dark="#8b84f5" title="靛蓝" style="background:#5850ec"></button>
+                                <button type="button" class="nav-swatch" data-accent="#0284c7" data-accent-dark="#38bdf8" title="天蓝" style="background:#0284c7"></button>
+                                <button type="button" class="nav-swatch" data-accent="#059669" data-accent-dark="#34d399" title="翠绿" style="background:#059669"></button>
+                                <button type="button" class="nav-swatch" data-accent="#d97706" data-accent-dark="#fbbf24" title="琥珀" style="background:#d97706"></button>
+                                <button type="button" class="nav-swatch" data-accent="#dc2626" data-accent-dark="#f87171" title="赤红" style="background:#dc2626"></button>
+                                <button type="button" class="nav-swatch" data-accent="#7c3aed" data-accent-dark="#a78bfa" title="紫罗兰" style="background:#7c3aed"></button>
+                                <input type="color" class="form-control form-control-color form-control-sm py-0 ms-1" id="navAccentCustom" style="height:22px;width:36px" title="自定义主题色">
+                                <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap" id="navWallPaletteBtn" title="从当前壁纸提取 5 个主色；点下面的色块应用为主题色"><i class="fas fa-palette me-1"></i>从壁纸取色</button>
+                                <span id="navWallSwatches" class="align-items-center gap-1" style="display:none"></span>
+                            </div>
+                            <div class="form-check form-switch mb-3" style="margin-top:-.5rem">
+                                <input class="form-check-input" type="checkbox" id="navWallAccentAuto">
+                                <label class="form-check-label small" for="navWallAccentAuto">壁纸换色 → 主题色自动跟随</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="开启后，换壁纸（上传、随机、必应）时会自动把壁纸的主色用到主题色上；关掉后，只有点「从壁纸取色」才会取色。" aria-label="说明"></i>
+                            </div>
+                            <div class="nav-set-h">主题皮肤</div>
+                            <div class="form-text small mb-1">整页外观，差异明显</div>
+                            {# 7 个皮肤拆成可换行的独立小胶囊(btn-group 会把它们粘成一条，选中态看不出来) #}
+                            <div class="nav-skin-pick mb-2" role="group" id="navThemeGroup">
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="default" title="跟随站点明暗设置">默认</button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="aurora" title="暗色极光流动背景">极光</button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="paper" title="护眼米白纸感">纸质</button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="ink" title="宣纸为底，浓淡墨晕，印章红点睛">水墨</button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="study" title="墨绿书房：沉稳不冷淡，黄铜点缀">书房</button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="custom" title="自定义主色/页面底/卡片底/文字色/圆角，还能写一段 CSS">自定义</button>
+                            </div>
+                            <div class="d-none mb-2" id="navCustomSkinBox">
+                                <div class="form-text small mb-1">颜色与 CSS 都只存这台浏览器；切到「自定义」才生效</div>
+                                <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
+                                    <label class="small mb-0">主色 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="accent" value="#635bff" aria-label="自定义主色"></label>
+                                    <label class="small mb-0">页面底 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="bg" value="#f4f6fb" aria-label="自定义页面背景"></label>
+                                    <label class="small mb-0">卡片底 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="card" value="#ffffff" aria-label="自定义卡片背景"></label>
+                                    <label class="small mb-0">文字 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="text" value="#23272f" aria-label="自定义文字颜色"></label>
+                                    <label class="small mb-0 d-flex align-items-center gap-1">圆角 <input type="number" class="form-control form-control-sm" style="width:62px" min="0" max="30" step="1" data-skin-field="radius" value="14" aria-label="自定义圆角"> px</label>
+                                </div>
+                                <label class="small mb-1" for="navCustomSkinCssInput">自定义 CSS</label>
+                                <textarea class="form-control form-control-sm font-monospace" id="navCustomSkinCssInput" rows="4" spellcheck="false" data-skin-field="css" placeholder=".site-card { box-shadow: none }"></textarea>
+                                <div class="form-text small">留空即不用；只在这台浏览器生效，不写服务器</div>
+                            </div>
+                            <div class="form-text small text-muted d-none" id="navWallLockHintFull">壁纸模式：背景特效暂不可调（会和壁纸叠在一起）；明暗与皮肤照常可切。</div>
                         </div>
-                        <div class="col-6">
-                            <label class="form-label small mb-0" for="setIconAlign">对齐方式</label>
-                            <select class="form-select form-select-sm" id="setIconAlign">
-                                <option value="start">左对齐(铺满)</option>
-                                <option value="center">居中分段</option>
-                                <option value="between">两端对齐(中间等距)</option>
-                                <option value="evenly">等距分布</option>
-                            </select>
+                        {# 壁纸并入「外观」页签(2026-11-18):壁纸是外观核心,原来挤在「显示内容」底部 #}
+                        <div class="nav-set-card">
+                            <div class="nav-set-h">壁纸</div>
+                            <div class="nav-wall-source">
+                                <div class="position-relative mb-2" id="navWallPreviewBox" style="min-height:100px;border-radius:10px;border:1px dashed var(--bs-border-color);display:flex;align-items:center;justify-content:center;background:var(--bs-tertiary-bg);overflow:hidden;">
+                                    <img id="navWallPreview" alt="当前壁纸预览" style="width:100%;height:120px;object-fit:cover;border-radius:10px;display:none;">
+                                    <span id="navWallPreviewEmpty" class="small text-muted" style="display:none">未设置壁纸</span>
+                                </div>
+                                <div class="d-flex gap-1 mb-2 flex-wrap">
+                                    <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="navWallChangeBtn"><i class="fas fa-image me-1"></i>更换壁纸</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="navBgClear" title="清除壁纸，恢复主题默认背景">清除壁纸</button>
+                                    <a class="btn btn-sm btn-outline-secondary" id="navWallDownload" target="_blank" rel="noopener" title="打开原图，可另存"><i class="fas fa-download"></i></a>
+                                </div>
+                                <input type="file" id="navBgUpload" accept="image/*" class="d-none" title="上传图片做整页背景(存本机)">
+                                <div class="d-flex gap-1 mb-2 flex-wrap">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgRandom" title="随机图片(picsum 公开图库，免 key,每次刷新换一张)">🎲 随机</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgBing" title="微软必应今日壁纸(需联网)">必应今日</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgNone" title="无图片背景，恢复主题纯色">无背景</button>
+                                </div>
+                                <div class="form-text small mb-2" id="navBgSourceHint"></div>
+                                <label class="form-label d-flex justify-content-between small mb-0" for="navWallMaskR">遮罩浓度 <span id="navWallMaskV"></span></label>
+                                <input type="range" class="form-range" id="navWallMaskR" min="0" max="90" step="5">
+                                <div class="form-text small mb-2">往主题底色方向压一层，提高壁纸上文字的可读性</div>
+                                <label class="form-label d-flex justify-content-between small mb-0" for="navWallBlurR">模糊度 <span id="navWallBlurV"></span></label>
+                                <input type="range" class="form-range" id="navWallBlurR" min="0" max="30" step="1">
+                                <div class="form-text small">高斯模糊壁纸本身；顶栏/卡片不受影响</div>
+                            </div>
                         </div>
-                        <div class="col-6">
-                            <label class="form-label small mb-0" for="setIconSize">图标大小</label>
-                            <select class="form-select form-select-sm" id="setIconSize">
-                                <option value="28">小 28</option><option value="34">标准 34</option>
-                                <option value="44">大 44</option><option value="56">特大 56</option>
-                            </select>
-                        </div>
-                        <div class="col-6">
-                            <label class="form-label small mb-0" for="setIconGap">图标间距</label>
-                            <select class="form-select form-select-sm" id="setIconGap">
-                                <option value="tight">紧凑</option><option value="normal">标准</option>
-                                <option value="wide">宽松</option>
-                            </select>
-                        </div>
-                    </div>
-                    </div>
-                    <div class="nav-set-h">主题皮肤</div>
-                    <div class="form-text small mb-1">整页外观，差异明显</div>
-                    {# 7 个皮肤拆成可换行的独立小胶囊(btn-group 会把它们粘成一条，选中态看不出来) #}
-                    <div class="nav-skin-pick mb-2" role="group" id="navThemeGroup">
-                        <button type="button" class="btn btn-outline-secondary" data-nav-theme="default" title="跟随站点明暗设置">默认</button>
-                        <button type="button" class="btn btn-outline-secondary" data-nav-theme="aurora" title="暗色极光流动背景">极光</button>
-                        <button type="button" class="btn btn-outline-secondary" data-nav-theme="paper" title="护眼米白纸感">纸质</button>
-                        <button type="button" class="btn btn-outline-secondary" data-nav-theme="ink" title="宣纸为底，浓淡墨晕，印章红点睛">水墨</button>
-                        <button type="button" class="btn btn-outline-secondary" data-nav-theme="study" title="墨绿书房：沉稳不冷淡，黄铜点缀">书房</button>
-                        <button type="button" class="btn btn-outline-secondary" data-nav-theme="custom" title="自定义主色/页面底/卡片底/文字色/圆角，还能写一段 CSS">自定义</button>
-                    </div>
-                    <div class="d-none mb-2" id="navCustomSkinBox">
-                        <div class="form-text small mb-1">颜色与 CSS 都只存这台浏览器；切到「自定义」才生效</div>
-                        <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-                            <label class="small mb-0">主色 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="accent" value="#635bff" aria-label="自定义主色"></label>
-                            <label class="small mb-0">页面底 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="bg" value="#f4f6fb" aria-label="自定义页面背景"></label>
-                            <label class="small mb-0">卡片底 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="card" value="#ffffff" aria-label="自定义卡片背景"></label>
-                            <label class="small mb-0">文字 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="text" value="#23272f" aria-label="自定义文字颜色"></label>
-                            <label class="small mb-0 d-flex align-items-center gap-1">圆角 <input type="number" class="form-control form-control-sm" style="width:62px" min="0" max="30" step="1" data-skin-field="radius" value="14" aria-label="自定义圆角"> px</label>
-                        </div>
-                        <label class="small mb-1" for="navCustomSkinCssInput">自定义 CSS</label>
-                        <textarea class="form-control form-control-sm font-monospace" id="navCustomSkinCssInput" rows="4" spellcheck="false" data-skin-field="css" placeholder=".site-card { box-shadow: none }"></textarea>
-                        <div class="form-text small">留空即不用；只在这台浏览器生效，不写服务器</div>
-                    </div>
-                    <div class="form-text small text-muted d-none" id="navWallLockHintFull">壁纸模式：背景特效暂不可调（会和壁纸叠在一起）；明暗与皮肤照常可切。</div>
-{# 壁纸并入「外观」页签(2026-11-18):壁纸是外观核心,原来挤在「显示内容」底部 #}
-                    <div class="nav-set-h">壁纸</div>
-                    <div class="nav-wall-source">
-                        <div class="position-relative mb-2" id="navWallPreviewBox" style="min-height:100px;border-radius:10px;border:1px dashed var(--bs-border-color);display:flex;align-items:center;justify-content:center;background:var(--bs-tertiary-bg);overflow:hidden;">
-                            <img id="navWallPreview" alt="当前壁纸预览" style="width:100%;height:120px;object-fit:cover;border-radius:10px;display:none;">
-                            <span id="navWallPreviewEmpty" class="small text-muted" style="display:none">未设置壁纸</span>
-                        </div>
-                        <div class="d-flex gap-1 mb-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="navWallChangeBtn"><i class="fas fa-image me-1"></i>更换壁纸</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" id="navBgClear" title="清除壁纸，恢复主题默认背景">清除壁纸</button>
-                            <a class="btn btn-sm btn-outline-secondary" id="navWallDownload" target="_blank" rel="noopener" title="打开原图，可另存"><i class="fas fa-download"></i></a>
-                        </div>
-                        <input type="file" id="navBgUpload" accept="image/*" class="d-none" title="上传图片做整页背景(存本机)">
-                        <div class="d-flex gap-1 mb-2 flex-wrap">
-                            <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgRandom" title="随机图片(picsum 公开图库，免 key,每次刷新换一张)">🎲 随机</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgBing" title="微软必应今日壁纸(需联网)">必应今日</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgNone" title="无图片背景，恢复主题纯色">无背景</button>
-                        </div>
-                        <div class="form-text small mb-2" id="navBgSourceHint"></div>
-                        <label class="form-label d-flex justify-content-between small mb-0" for="navWallMaskR">遮罩浓度 <span id="navWallMaskV"></span></label>
-                        <input type="range" class="form-range" id="navWallMaskR" min="0" max="90" step="5">
-                        <div class="form-text small mb-2">往主题底色方向压一层，提高壁纸上文字的可读性</div>
-                        <label class="form-label d-flex justify-content-between small mb-0" for="navWallBlurR">模糊度 <span id="navWallBlurV"></span></label>
-                        <input type="range" class="form-range" id="navWallBlurR" min="0" max="30" step="1">
-                        <div class="form-text small">高斯模糊壁纸本身；顶栏/卡片不受影响</div>
                     </div>
                 </div>
+                </div>
                 <div class="tab-pane fade" id="setTabFx" role="tabpanel">
-                    <div class="nav-set-h">页面效果</div>
-                    <div class="form-check form-switch mb-1">
-                        <input class="form-check-input" type="checkbox" id="setNavFx">
-                        <label class="form-check-label small" for="setNavFx">背景特效</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每个主题都带一点轻微动态，比如光斑漂移、极光扫过、网格纹理；关掉不影响任何内容，只是页面不再动。" aria-label="说明"></i>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">页面效果</div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="setNavFx">
+                            <label class="form-check-label small" for="setNavFx">背景特效</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每个主题都带一点轻微动态，比如光斑漂移、极光扫过、网格纹理；关掉不影响任何内容，只是页面不再动。" aria-label="说明"></i>
+                        </div>
+                        <div class="nav-fx-strength-box mb-2" style="margin-left: 1.5rem;">
+                            <label class="form-label d-flex justify-content-between small mb-0" for="navFxStrengthR">背景强度 <span id="navFxStrengthV"></span></label>
+                            <input type="range" class="form-range" id="navFxStrengthR" min="0" max="100" step="5">
+                            <div class="form-text small">只调背景特效层的浓度，文字、卡片、目录不受影响</div>
+                        </div>
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="setNavRipple">
+                            <label class="form-check-label small" for="setNavRipple">点击波纹</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每次点击都会在落点画一圈波纹，只是装饰，不会挡住点击；系统开启「减少动态效果」时会自动关掉。" aria-label="说明"></i>
+                        </div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="setPetOn">
+                            <label class="form-check-label small" for="setPetOn">桌宠物(小鲸鱼)</label>
+                        </div>
+                        <div class="form-text small mb-1">页面上一只小鲸鱼：点击说话、拖拽挪窝。</div>
                     </div>
-                    <div class="nav-fx-strength-box mb-2" style="margin-left: 1.5rem;">
-                        <label class="form-label d-flex justify-content-between small mb-0" for="navFxStrengthR">背景强度 <span id="navFxStrengthV"></span></label>
-                        <input type="range" class="form-range" id="navFxStrengthR" min="0" max="100" step="5">
-                        <div class="form-text small">只调背景特效层的浓度，文字、卡片、目录不受影响</div>
-                    </div>
-                    <div class="form-check form-switch mb-1">
-                        <input class="form-check-input" type="checkbox" id="setNavRipple">
-                        <label class="form-check-label small" for="setNavRipple">点击波纹</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每次点击都会在落点画一圈波纹，只是装饰，不会挡住点击；系统开启「减少动态效果」时会自动关掉。" aria-label="说明"></i>
-                    </div>
-                    <div class="form-check form-switch mb-1">
-                        <input class="form-check-input" type="checkbox" id="setPetOn">
-                        <label class="form-check-label small" for="setPetOn">桌宠物(小鲸鱼)</label>
-                    </div>
-                    <div class="form-text small mb-3">页面上一只小鲸鱼：点击说话、拖拽挪窝。</div>
-                                    </div>
+                </div>
                 <div class="tab-pane fade" id="setTabContent" role="tabpanel">
                     <div class="form-text small mb-1 text-muted">布局预设</div>
-                    <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="navPresetGroup" aria-label="布局预设">
+                    <div class="btn-group btn-group-sm w-100 mb-2 nav-btn-grid nav-preset-grid" role="group" id="navPresetGroup" aria-label="布局预设">
                         <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="classic" aria-pressed="false" title="分类深、桌面主导的常规浏览">经典目录</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="compact" aria-pressed="false" title="一屏更多的高频工具型浏览">紧凑效率</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="portal" aria-pressed="false" title="分类行标签 + 多列密排，参考 0x3 门户">门户密度</button>
@@ -964,7 +935,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="app-first" aria-pressed="false" title="手机端为主、两层导航分离">移动优先</button>
                     </div>
                     <div class="nav-set-h">卡片布局</div>
-                    <div class="btn-group btn-group-sm w-100 mb-2 flex-wrap" role="group" id="navLayoutGroup">
+                    <div class="btn-group btn-group-sm w-100 mb-2 flex-wrap nav-btn-grid nav-layout-grid" role="group" id="navLayoutGroup">
                         <button type="button" class="btn btn-outline-secondary" data-layout="card" title="三列卡片 + 简介(默认)">卡片</button>
                         <button type="button" class="btn btn-outline-secondary" data-layout="icon" title="无边框大图标，悬停浮起(类 Flame)">大图标</button>
                         <button type="button" class="btn btn-outline-secondary" data-layout="list" title="左图标 + 站名/简介两行(类音乐播放器列表)">媒体行</button>
@@ -999,6 +970,44 @@ document.documentElement.classList.add('nav-guest-mode');
                         </div>
                         <div class="form-text small mb-2">分栏里每条只有「图标 + 站名」一行，简介、标签、网址都不显示。</div>
                     </div>
+                    {# 大图标细节归位到「卡片布局」组,选「大图标」时才出现 #}
+                    <div id="setIconBlock" class="d-none">
+                        <div class="form-text small mb-1 mt-2">布局细节(选了「大图标」才生效)</div>
+                        <div class="row g-2 mb-2">
+                            <div class="col-6">
+                                <label class="form-label small mb-0" for="setIconCols">每行最多</label>
+                                <select class="form-select form-select-sm" id="setIconCols">
+                                    <option value="auto">自动(随宽度)</option>
+                                    <option value="4">4 个</option><option value="6">6 个</option>
+                                    <option value="8">8 个</option><option value="10">10 个</option>
+                                    <option value="12">12 个</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small mb-0" for="setIconAlign">对齐方式</label>
+                                <select class="form-select form-select-sm" id="setIconAlign">
+                                    <option value="start">左对齐(铺满)</option>
+                                    <option value="center">居中分段</option>
+                                    <option value="between">两端对齐(中间等距)</option>
+                                    <option value="evenly">等距分布</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small mb-0" for="setIconSize">图标大小</label>
+                                <select class="form-select form-select-sm" id="setIconSize">
+                                    <option value="28">小 28</option><option value="34">标准 34</option>
+                                    <option value="44">大 44</option><option value="56">特大 56</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label small mb-0" for="setIconGap">图标间距</label>
+                                <select class="form-select form-select-sm" id="setIconGap">
+                                    <option value="tight">紧凑</option><option value="normal">标准</option>
+                                    <option value="wide">宽松</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
                     <div class="nav-set-h">卡片密度</div>
                     <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="navDensityGroup">
                         <button type="button" class="btn btn-outline-secondary" data-density="compact" title="缩小间距与内边距，一屏看更多">紧凑</button>
@@ -1010,6 +1019,13 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-outline-secondary" data-desc-lines="1" title="简介只保留一行">一行</button>
                         <button type="button" class="btn btn-outline-secondary" data-desc-lines="2" title="简介保留两行(默认)">两行</button>
                         <button type="button" class="btn btn-outline-secondary" data-desc-lines="3" title="简介保留三行">三行</button>
+                    </div>
+                    <div class="form-text small mb-1">字号 <span class="text-muted">(只放大文字，不改卡片列数)</span></div>
+                    <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="navFontScaleGroup" aria-label="字号">
+                        <button type="button" class="btn btn-outline-secondary" data-nav-fs="sm" title="小">小</button>
+                        <button type="button" class="btn btn-outline-secondary" data-nav-fs="md" title="标准">标准</button>
+                        <button type="button" class="btn btn-outline-secondary" data-nav-fs="lg" title="大，适合 2K 屏">大</button>
+                        <button type="button" class="btn btn-outline-secondary" data-nav-fs="xl" title="特大，适合 4K 屏">特大</button>
                     </div>
                     <div class="nav-set-h">卡片排序</div>
                     <div class="d-flex align-items-center gap-2 mb-2">
@@ -1034,7 +1050,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         <label class="form-check-label small" for="setShowBuiltinCat">显示「内置网站」分类</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="内置站点那一组（ChatGPT、Claude 等）。关掉后首页、左侧目录、分类条都不再出现；站点本身仍在库里，随时可以再打开。" aria-label="说明"></i>
                     </div>
                     <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
-                        <button type="button" class="btn btn-sm btn-link nav-fine-link p-0 text-decoration-none small" id="setFineTuneToggle" title="展开逐个调整这些显隐开关"><i class="fas fa-chevron-right me-1" style="font-size:.65em"></i>逐项微调<span class="text-muted ms-1">(9 项)</span></button>
+                        <button type="button" class="btn btn-sm btn-link nav-fine-link p-0 text-decoration-none small" id="setFineTuneToggle" title="展开逐个调整这些显隐开关"><i class="fas fa-chevron-right me-1" style="font-size:.65em"></i>逐项微调<span class="text-muted ms-1">(显隐微调)</span></button>
                         <span class="form-text small" id="navUiModeNow"></span>
                     </div>
                     <div class="d-none" id="setFineTune">
@@ -1050,13 +1066,6 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <input class="form-control form-control-sm" id="navCdDate" type="date" aria-label="倒计时日期">
                                 <button class="btn btn-outline-secondary" type="button" id="navCdAdd" title="添加倒计时"><i class="fas fa-plus"></i></button>
                             </div>
-                        </div>
-                        <div class="form-text small mb-1">字号 <span class="text-muted">(只放大文字，不改卡片列数)</span></div>
-                        <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="navFontScaleGroup" aria-label="字号">
-                            <button type="button" class="btn btn-outline-secondary" data-nav-fs="sm" title="小">小</button>
-                            <button type="button" class="btn btn-outline-secondary" data-nav-fs="md" title="标准">标准</button>
-                            <button type="button" class="btn btn-outline-secondary" data-nav-fs="lg" title="大，适合 2K 屏">大</button>
-                            <button type="button" class="btn btn-outline-secondary" data-nav-fs="xl" title="特大，适合 4K 屏">特大</button>
                         </div>
                         <div class="form-text small mb-2 text-muted">左侧目录的显隐、样式和层级，都在本页「目录与页面」里设置；快捷设置的「显隐」里也有一个开关。</div>
 
@@ -1203,6 +1212,24 @@ document.documentElement.classList.add('nav-guest-mode');
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="catOrderSave" disabled>保存排序</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="catOrderReset" title="清掉自定义顺序与显隐，恢复内置排序">恢复默认</button>
+                    </div>
+
+                    <div class="nav-set-partition mt-3">站点排序</div>
+                    <div class="form-text small mb-2" style="margin-left:0">单列拖拽：选择一个分类，即可直接上下拖拽卡片调整顺序，零误触且所有布局通用。</div>
+                    <div class="mb-2">
+                        <select class="form-select form-select-sm" id="siteOrderCatSelect" aria-label="选择要排序的分类">
+                            <option value="">-- 选择分类以排列站点 --</option>
+                            {% for c, is_hidden in cat_items %}
+                            <option value="{{ c }}">{{ c }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <ul class="list-unstyled mb-2" id="siteOrderList" style="max-height: 240px; overflow: auto; min-height: 44px; border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-sm); padding: 4px;">
+                        <li class="text-muted small text-center py-2" id="siteOrderEmpty">请先在上方选择分类</li>
+                    </ul>
+                    <div class="d-flex gap-2 mb-3">
+                        <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="siteOrderSave" disabled>保存站点排序</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="siteOrderReset" title="重新从页面加载当前顺序" disabled>重置</button>
                     </div>
 
                     {% if nav_guest_mode %}
