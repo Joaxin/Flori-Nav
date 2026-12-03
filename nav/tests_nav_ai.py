@@ -232,6 +232,18 @@ class NavAiConfigApiTests(TestCase):
         self.assertEqual(NavAiConfig.get_solo().api_key, 'sk-1')
         self.assertEqual(NavAiConfig.get_solo().model, 'm2')
 
+    def test_post_truncates_overlong_config_fields(self):
+        """Postgres 的 varchar 是有长度约束的;超长 base_url/model 不能变成 500。"""
+        long_base = 'https://' + ('a' * 400)
+        long_model = 'm' * 150
+        resp = self.client.post(reverse('api_nav_ai_config'),
+                                data=_json.dumps({'base_url': long_base, 'model': long_model}),
+                                content_type='application/json')
+        self.assertEqual(200, resp.status_code)
+        cfg = NavAiConfig.get_solo()
+        self.assertEqual(300, len(cfg.base_url))
+        self.assertEqual(100, len(cfg.model))
+
 
 class NavAiEndpointProfileTests(TestCase):
     """接口档案(2026-12-02):成功保存过的接口记下来,下次从下拉直接选。

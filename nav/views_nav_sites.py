@@ -4,7 +4,7 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import NAV_SITE_ORDER_MAX, _NAV_META_UA, _clean_icon_color, _clean_nav_children, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
+from .views_nav_base import NAV_SITE_ORDER_MAX, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_children, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_base import NAV_SEARCH_ENGINES
@@ -646,11 +646,15 @@ def nav_add(request):
     children = _clean_nav_children(data.get('children'))
     alternates = _clean_nav_children(data.get('alternates'))
     tags = _clean_nav_tags(data.get('tags'))
-    obj = NavSite.objects.create(name=name, url=url, category=category, subcat=subcat,
-                                 description=description, site_title=site_title,
-                                 favicon=favicon, icon_text=icon_text, icon_color=icon_color,
-                                 icon_size=icon_size, children=children, alternates=alternates,
-                                 tags=tags)
+    try:
+        obj = NavSite.objects.create(name=name, url=url, category=category, subcat=subcat,
+                                     description=description, site_title=site_title,
+                                     favicon=favicon, icon_text=icon_text, icon_color=icon_color,
+                                     icon_size=icon_size, children=children, alternates=alternates,
+                                     tags=tags)
+    except IntegrityError:
+        # exists() 与 create() 之间仍可能被并发请求插入同 URL;唯一约束兜底,别把 500 抛给前端
+        return JsonResponse({'status': 'error', 'message': '该网址已在导航中'}, status=400)
     return JsonResponse({'status': 'success', 'id': obj.id})
 
 
@@ -688,8 +692,11 @@ def nav_restore(request):
         return JsonResponse({'status': 'error', 'message': '名称和网址不能为空'}, status=400)
     if NavSite.objects.filter(url=url).exists():
         return JsonResponse({'status': 'error', 'message': '该网址已重新添加,无需恢复'}, status=400)
-    obj = NavSite.objects.create(url=url, is_builtin=bool(item.get('is_builtin')),
-                                 **_site_defaults(item))
+    try:
+        obj = NavSite.objects.create(url=url, is_builtin=bool(item.get('is_builtin')),
+                                     **_site_defaults(item))
+    except IntegrityError:
+        return JsonResponse({'status': 'error', 'message': '该网址已重新添加,无需恢复'}, status=400)
     return JsonResponse({'status': 'success', 'id': obj.id})
 
 
@@ -730,9 +737,13 @@ def nav_edit(request):
     obj.tags = _clean_nav_tags(data.get('tags'))
     # 显式列字段,别把 click_count 整行写回去:点卡片走的是 update(click_count=F(...)+1),
     # 全行 save 会用编辑前读到的旧计数盖掉并发的那几次点击
-    obj.save(update_fields=['name', 'url', 'category', 'subcat', 'description', 'site_title',
-                            'favicon', 'icon_text', 'icon_color', 'icon_size',
-                            'children', 'alternates', 'tags'])
+    try:
+        obj.save(update_fields=['name', 'url', 'category', 'subcat', 'description', 'site_title',
+                                'favicon', 'icon_text', 'icon_color', 'icon_size',
+                                'children', 'alternates', 'tags'])
+    except IntegrityError:
+        # 同上:唯一 URL 在并发编辑时由数据库兜底
+        return JsonResponse({'status': 'error', 'message': '该网址已在导航中'}, status=400)
     return JsonResponse({'status': 'success', 'id': obj.id})
 
 
@@ -850,7 +861,7 @@ def api_nav_batch(request):
     if not sites:
         return JsonResponse({'status': 'error', 'message': '条目未找到'}, status=404)
     if action == 'category':
-        category = str(data.get('category') or '').strip()[:100]
+        category = str(data.get('category') or '').strip()[:50]
         subcat = _compose_nav_subcat(data.get('subcat'), data.get('subcat2'))
         if not category:
             return JsonResponse({'status': 'error', 'message': '目标大类不能为空'}, status=400)
@@ -917,6 +928,7 @@ def _hygiene_url(url):
 
 
 @require_http_methods(['GET', 'POST'])
+@owner_only
 def api_nav_hygiene(request):
     """GET:扫描全库可清理项(跟踪参数/尾斜杠/大写 host);POST {items:[{id, from}]} 应用。
     冲突保护:清理后的 URL 若与其他站点重复,该条跳过(去重合并是另一件事,不混进来)。"""
@@ -947,7 +959,11 @@ def api_nav_hygiene(request):
         for it in items[:500]:
             if not isinstance(it, dict):
                 continue
-            s = NavSite.objects.filter(id=int(it.get('id') or 0)).first()
+            try:
+                sid = int(it.get('id') or 0)
+            except (TypeError, ValueError):
+                continue
+            s = NavSite.objects.filter(id=sid).first()
             if not s or s.url != it.get('from'):
                 continue   # 页面打开期间数据变过,跳过防误改
             cleaned = _hygiene_url(s.url)
@@ -1019,7 +1035,7 @@ def nav_site_pin(request):
     # 反复置顶会把 order 推到很大的负数(置底同理),长期用下来数值区间会失控。
     # 越过阈值就把整组按当前显示顺序重编成 1000 步长 —— 只在这一种情况下才写多行。
     if abs(site.order) > NAV_ORDER_LIMIT:
-        rest = [pk for pk, _ in _nav_order_rows(site)]
+        rest = [pk for pk, _ in _nav_order_rows(site) if pk != site.pk]
         seq = ([site.pk] + rest) if where == 'top' else (rest + [site.pk])
         with transaction.atomic():
             NavSite.objects.bulk_update(

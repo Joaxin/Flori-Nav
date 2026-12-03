@@ -281,6 +281,19 @@ class NavPetAiTests(TestCase):
         self.assertEqual(C.get_solo().api_key, 'k')
         self.assertEqual(C.get_solo().model, 'm2')
 
+    def test_config_post_truncates_overlong_fields(self):
+        resp = self.client.post(reverse('api_nav_pet_ai_config'),
+                                data=json.dumps({'base_url': 'https://' + ('a' * 400),
+                                                 'api_key': 'k' * 350,
+                                                 'model': 'm' * 150}),
+                                content_type='application/json')
+        self.assertEqual(200, resp.status_code)
+        from .models import NavAiConfig as C
+        cfg = C.get_solo()
+        self.assertEqual(300, len(cfg.base_url))
+        self.assertEqual(300, len(cfg.api_key))
+        self.assertEqual(100, len(cfg.model))
+
     def test_config_post_persona_only_keeps_interface(self):
         """2026-11-19:人设搬到宠物设置后,保存只提交 persona/memory_rounds。
 

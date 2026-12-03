@@ -131,6 +131,7 @@ def _pet_ai_status():
 
 
 @require_http_methods(['GET', 'POST'])
+@owner_only
 def api_nav_pet_ai_config(request):
     """桌宠 AI 配置:GET 脱敏状态(persona/记忆轮数原文返回,非敏感);POST 保存。"""
     if request.method == 'GET':
@@ -143,11 +144,11 @@ def api_nav_pet_ai_config(request):
     # 那个保存按钮只提交 persona/memory_rounds —— 再按老写法无条件写 base_url/model
     # 会把接口地址和模型清空,桌宠与找网站一起失联。
     if 'base_url' in data:
-        cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')
+        cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')[:300]
     if str(data.get('api_key') or '').strip():
-        cfg.api_key = str(data.get('api_key')).strip()
+        cfg.api_key = str(data.get('api_key')).strip()[:300]
     if 'model' in data:
-        cfg.model = str(data.get('model') or '').strip()
+        cfg.model = str(data.get('model') or '').strip()[:100]
     if 'model_classify' in data:
         cfg.model_classify = str(data.get('model_classify') or '').strip()[:100]
     if 'model_pet' in data:

@@ -486,6 +486,25 @@ class NavBatchHygieneOldestTests(TestCase):
                                     data=json.dumps(payload), content_type='application/json')
             self.assertEqual(400, resp.status_code, payload)
 
+    def test_batch_category_truncates_to_model_limit(self):
+        """NavSite.category 只有 50;批量接口不能把 51-100 字直接交给 Postgres。"""
+        ids = self._ids('clean.example')
+        category = '长' * 80
+        r = self.client.post(reverse('api_nav_batch'),
+                             data=json.dumps({'action': 'category', 'ids': ids, 'category': category}),
+                             content_type='application/json').json()
+        self.assertEqual(1, r['updated'])
+        self.assertEqual(50, len(NavSite.objects.get(id=ids[0]).category))
+
+    def test_hygiene_apply_ignores_malformed_id(self):
+        """页面不会发坏 id;直接构造请求时,坏 id 应跳过而不是把整批打成 500。"""
+        r = self.client.post(reverse('api_nav_hygiene'),
+                             data=json.dumps({'items': [{'id': 'not-a-number',
+                                                          'from': 'https://x.example'}]}),
+                             content_type='application/json')
+        self.assertEqual(200, r.status_code)
+        self.assertEqual(0, r.json()['applied'])
+
     def test_hygiene_scan_and_apply(self):
         r = self.client.get(reverse('api_nav_hygiene')).json()
         item = next(i for i in r['items'] if i['name'] == '脏站')

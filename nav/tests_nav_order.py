@@ -68,6 +68,16 @@ class SparseOrderTests(TestCase):
         resp = self._post('nav_site_pin', {'id': 999999, 'where': 'top'})
         self.assertEqual(404, resp.status_code)
 
+    def test_pin_renumber_does_not_duplicate_self(self):
+        """阈值归一化时，seq 里不能再放一次当前站点，否则「置顶」会落到第二位。"""
+        NavSite.objects.filter(category=self.cat).exclude(pk=self.sites[-1].pk).update(
+            order=-1_000_000)
+        resp = self._post('nav_site_pin', {'id': self.sites[-1].pk, 'where': 'top'})
+        self.assertEqual(200, resp.status_code)
+        self.assertTrue(resp.json()['renumbered'])
+        self.assertEqual(['S3', 'S0', 'S1', 'S2'], [n for n, _ in self._orders()])
+        self.assertEqual(4, len(set(o for _, o in self._orders())))
+
     def test_full_reorder_is_capped(self):
         """整表重排接口只服务小库;超过 500 条必须拒绝,逼前端走菜单。"""
         from .views_nav_base import NAV_SITE_ORDER_MAX

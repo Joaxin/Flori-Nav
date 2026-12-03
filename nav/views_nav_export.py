@@ -81,6 +81,7 @@ def _render_subtree(subs, lines):
 
 
 @require_http_methods(["GET"])
+@owner_only
 def nav_export_bookmark(request):
     """导出为浏览器书签(Netscape Bookmark 格式):大类 → 文件夹、小分类 → 子文件夹,
     Chrome/Edge/Firefox 的「导入收藏夹」可直接读回。站点范围与 JSON 导出一致

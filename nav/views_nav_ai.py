@@ -100,6 +100,8 @@ def _nav_ai_config_payload(cfg):
             **_nav_ai_last_check(cfg)}
 
 
+@require_http_methods(['GET', 'POST'])
+@owner_only
 def api_nav_ai_config(request):
     """导航 AI 配置:GET 返回脱敏状态,POST 保存(只覆盖真的带了的字段)。"""
     if request.method == 'GET':
@@ -109,13 +111,13 @@ def api_nav_ai_config(request):
         return err
     cfg = NavAiConfig.get_solo()
     if 'base_url' in data:
-        cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')
+        cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')[:300]
     if 'api_key' in data:
         # 留空 = 沿用同地址档案里的 Key;换地址时不再借用旧接口的 Key。
         cfg.api_key = _nav_ai_key_for(cfg.base_url, data.get('api_key'),
                                       data.get('endpoint_id'))[:300]
     if 'model' in data:
-        cfg.model = str(data.get('model') or '').strip()
+        cfg.model = str(data.get('model') or '').strip()[:100]
     # 只有前端真的带了这些字段才覆盖:局部保存(例如只改分类模型)不该清空别的
     if 'model_classify' in data:
         cfg.model_classify = str(data.get('model_classify') or '').strip()[:100]
@@ -129,6 +131,7 @@ def api_nav_ai_config(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_endpoint_delete(request):
     """删掉一条接口档案(不影响当前生效配置,只影响下拉里的存档)。"""
     data, err = _json_body(request)
@@ -160,6 +163,7 @@ def api_nav_ai_logs(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_models(request):
     """探测 OpenAI 兼容接口的模型列表(GET {base_url}/models)。
 
@@ -239,6 +243,7 @@ def _nav_ai_save_check(model, ok, latency_ms, message='', http_status=None):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_model_test(request):
     """单模型探活:真发一次极小 chat 请求,判断这个模型到底能不能用。
 

@@ -219,6 +219,40 @@ class NavWriteTokenTests(TestCase):
             self.assertEqual(200, self._add('https://sec-unset.example').status_code)
 
 
+class NavOwnerOnlyEndpointTests(TestCase):
+    """配置/导出/卫生这类主人数据端点:答题门 ≠ 主人鉴权,必须再过 owner_only。"""
+
+    TOKEN = 'owner-only-token'
+
+    def setUp(self):
+        self._env = mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': self.TOKEN})
+        self._env.start()
+        self.addCleanup(self._env.stop)
+
+    def test_get_endpoints_require_owner(self):
+        for name in ('api_nav_ai_config', 'api_nav_pet_ai_config',
+                     'api_nav_hygiene', 'api_nav_export_bookmark'):
+            with self.subTest(name=name):
+                resp = self.client.get(reverse(name))
+                self.assertEqual(403, resp.status_code)
+                self.assertEqual('owner_only', resp.json()['code'])
+
+    def test_get_endpoints_accept_owner(self):
+        for name in ('api_nav_ai_config', 'api_nav_pet_ai_config',
+                     'api_nav_hygiene', 'api_nav_export_bookmark'):
+            with self.subTest(name=name):
+                resp = self.client.get(reverse(name), HTTP_X_NAV_WRITE_TOKEN=self.TOKEN)
+                self.assertEqual(200, resp.status_code)
+
+    def test_ai_write_endpoints_require_owner(self):
+        for name in ('api_nav_ai_config', 'api_nav_ai_models',
+                     'api_nav_ai_model_test', 'api_nav_ai_endpoint_delete'):
+            with self.subTest(name=name):
+                resp = self.client.post(reverse(name), data='{}',
+                                        content_type='application/json')
+                self.assertEqual(403, resp.status_code)
+
+
 class NavDeployHardeningTests(TestCase):
     """只读文件系统(Serverless)与测活入口硬化:失败要降级提示,不能 500。"""
 
