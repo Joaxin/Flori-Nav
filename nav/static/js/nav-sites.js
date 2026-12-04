@@ -1560,6 +1560,8 @@ $(function() {
         + '<div class="col-4"><label class="form-label small mb-1">简介 <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label><input class="form-control form-control-sm f-desc" maxlength="200" placeholder="一句话说明用途"></div>'
         + '</div>'
         + '<div class="mb-2"><label class="form-label small mb-1">标签 <span class="text-muted">(可选,逗号分隔,最多 8 个;点卡片上的标签可按标签筛选)</span></label><input class="form-control form-control-sm f-tags" maxlength="120" placeholder=\"如:免费,常用,推理\"></div>'
+        /* 备注(2026-12-04):主人私用的一句话,如「3 个号:主号 Plus 到 12/20」。不进游客快照。 */
+        + '<div class="mb-2"><label class="form-label small mb-1">备注 <span class="text-muted">(仅自己可见,如账号、额度状态;卡片上显示一行)</span></label><input class="form-control form-control-sm f-note" maxlength="200" placeholder="如:3 个号,主号 Plus 到 12/20,备号A 已欠额度"></div>'
         /* 高级选项折叠(2026-11-18):子网页/备用网址低频,首屏只留 名称/网址/分类/简介/标签,
            降低「打开弹窗就被一堆字段吓退」的摩擦;编辑已有子页/备用时自动展开 */
         + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>'
@@ -1666,6 +1668,7 @@ $(function() {
             $form.find('.f-subcat').val(subParts[0]);
             $form.find('.f-subcat2').val(subParts[1]);
             $form.find('.f-desc').val(prefill.description);
+            $form.find('.f-note').val(prefill.note || '');
             $form.find('.f-tags').val((prefill.tags || []).join(', '));
             sfRefreshSubcats($form);
             $form.data({origTitle: prefill.site_title || '', origFavicon: prefill.favicon || ''});
@@ -2817,6 +2820,7 @@ $(function() {
         sfAddForm({name: String(d.name || ''), url: String(d.url || ''),
                    category: String(d.category || ''), subcat: String(d.subcat || ''),
                    description: String(d.desc || ''), site_title: String(d.title || ''),
+                   note: String(d.note || ''),
                    tags: String(d.tags || '').split(',').map(s=>s.trim()).filter(Boolean),
                    favicon: String(d.favicon || ''), children: subs, alternates: alts,
                    iconText: String(d.iconText || ''), iconColor: String(d.iconColor || ''), iconSize: d.iconSize || 0});
@@ -2868,6 +2872,7 @@ $(function() {
                          return c ? (p ? p + ' / ' + c : c) : p;
                      })(),
                     description: $form.find('.f-desc').val().trim(),
+                    note: $form.find('.f-note').val().trim(),
                     site_title: meta.title || String($form.data('origTitle') || ''),
                     favicon: pick.mode === 'url' ? pick.url : (meta.favicon || String($form.data('origFavicon') || '')),
                     icon_text: pick.mode === 'text' ? String(pick.text || '') : '',

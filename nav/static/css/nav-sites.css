@@ -281,6 +281,9 @@
     .ip-online img { width: 40px; height: 40px; object-fit: contain; }
     .ip-online.active { border-color: var(--nav-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--nav-accent) 35%, transparent); }
     .site-card .site-desc { color: var(--bs-secondary-color); font-size: .76rem; line-height: 1.45; margin-top: 2px; }
+    /* 备注(2026-12-04):主人私用,单行省略,悬停看全文;图标/纯图标布局下不占位 */
+    .site-card .site-note { color: var(--bs-tertiary-color, var(--bs-secondary-color)); opacity: .85; font-size: .72rem; line-height: 1.4; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .nav-hub.lyr-icon .site-card .site-note { display: none; }
     /* 编辑/删除按钮默认隐藏:悬停卡片才出现;「常显卡片操作按钮」(.show-actions)下常驻 */
     .site-card .site-del, .site-card .tool-del, .site-card .site-edit, .site-card .tool-edit { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: var(--bs-secondary-color); display: none; padding: 2px 6px; }
     .site-card .site-edit, .site-card .tool-edit { right: 30px; }
@@ -488,7 +491,7 @@
     .nav-hub.lyr-list .site-card .site-text { display: block; flex: 1 1 auto; min-width: 0; }
     .nav-hub.lyr-list .site-card .site-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 600; line-height: 1.35; }
     .nav-hub.lyr-list .site-card .site-meta { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; font-weight: 400; line-height: 1.35; color: var(--bs-secondary-color); }
-    .nav-hub.lyr-list .site-card .site-desc { display: none; }
+    .nav-hub.lyr-list .site-card .site-desc, .nav-hub.lyr-list .site-card .site-note { display: none; }
     /* 媒体行的宽度预算很紧(376px 里:图标 40 + 右侧按钮 70 + 内边距 20),
        标签云在卡片布局里是加分项,到这里就是抢站名空间的噪声 —— 收掉。
        角标保留(它告诉你点开会弹子页选择),但必须 nowrap + flex:none,

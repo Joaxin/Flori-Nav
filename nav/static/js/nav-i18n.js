@@ -405,6 +405,8 @@
         '导出 JSON': 'Export JSON',
         '工具名称': 'Tool name',
         '简介': 'Description',
+        '备注': 'Note',
+        '备注 · ': 'Note · ',
         '标准': 'Standard',
         '大类': 'Category',
         '条数': 'Items',

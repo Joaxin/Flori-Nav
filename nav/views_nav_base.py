@@ -224,6 +224,15 @@ def _clean_nav_children(raw):
     return cleaned
 
 
+def _clean_nav_note(raw):
+    """备注清洗:压成单行、去首尾空白、限 200 字(CharField 上限)。
+
+    换行会让卡片上的单行省略显示变糊,顺手把连续空白压成一个空格。
+    """
+    text = re.sub(r'\s+', ' ', str(raw or ''))
+    return text.strip()[:200]
+
+
 def _save_category_order(pairs):
     """整体替换分类排序表。pairs 为 [(分类名, 是否隐藏), ...]。"""
     with transaction.atomic():   # delete 与 bulk_create 之间崩溃会清空排序表
@@ -257,6 +266,9 @@ def _builtin_customized(site, seed):
         return True
     if (site.children != _clean_nav_children(seed.get('children'))
             or site.alternates != _clean_nav_children(seed.get('alternates'))):
+        return True
+    if site.note:
+        # 备注只可能是主人手写的,内置站点有了备注也算「改过」,否则换机时随内置一起被跳过
         return True
     # 种子不含这些字段,凡非空必是用户设置(抓取的标题/图标、自定义字母图标)
     return bool(site.favicon or site.site_title or site.icon_text
@@ -308,6 +320,7 @@ def _site_row(s):
     """站点 → JSON 行(导出与"删除后可恢复"共用一套键,别漂成两个形状)。"""
     return {'name': s.name, 'url': s.url, 'category': s.category,
             'subcat': s.subcat, 'description': s.description,
+            'note': s.note or '',
             'site_title': s.site_title, 'favicon': s.favicon,
             'icon_text': s.icon_text, 'icon_color': s.icon_color,
             'icon_size': s.icon_size,
@@ -349,6 +362,8 @@ def _site_defaults(item):
             defaults['icon_size'] = 0
     if 'tags' in item:   # v9 新增键:缺键时不写进 defaults,免得旧文件把本机标签抹掉
         defaults['tags'] = _clean_nav_tags(item.get('tags'))
+    if 'note' in item:   # v11 新增键:缺键时不写进 defaults,免得旧文件把本机备注抹掉
+        defaults['note'] = _clean_nav_note(item.get('note'))
     if 'archived' in item:   # v10 新增键:缺键(v9 及更早)时保持本机休眠状态不变
         raw = item.get('archived')
         if raw in (None, '', False):
@@ -394,7 +409,7 @@ def _nav_payload():
                       'favicon': t.favicon,
                       'original_filename': t.original_filename,
                       'html_b64': base64.b64encode(raw).decode('ascii')})
-    return {'format': 'pinsflora-nav', 'version': 10,
+    return {'format': 'pinsflora-nav', 'version': 11,
             'exportedAt': timezone.now().isoformat(),
             'category_order': [{'name': r.name, 'hidden': r.hidden}
                                for r in NavCategory.objects.order_by('order', 'name')],

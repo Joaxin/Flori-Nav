@@ -12,6 +12,10 @@ class NavSite(models.Model):
     category = models.CharField(max_length=50, db_index=True, verbose_name=_("分类"))
     subcat = models.CharField(max_length=50, blank=True, db_index=True, verbose_name=_("小分类"))
     description = models.CharField(max_length=200, blank=True, verbose_name=_("简介"))
+    # 备注(2026-12-04):主人私用的随手记,例如「3 个号:主号 Plus 到 12/20,备号A 已欠额度」。
+    # 只主人端显示与编辑,不进游客公开快照(export_nav_public 的 PUBLIC_SITE_KEYS 不含本字段),
+    # 也随 JSON 导出走,换机不丢。
+    note = models.CharField(max_length=200, blank=True, default='', verbose_name=_("备注"))
     site_title = models.CharField(max_length=200, blank=True, verbose_name=_("页面标题"))
     favicon = models.URLField(max_length=300, blank=True, verbose_name=_("站点图标"))
     icon_text = models.CharField(max_length=8, blank=True, verbose_name=_("自定义图标文字"))

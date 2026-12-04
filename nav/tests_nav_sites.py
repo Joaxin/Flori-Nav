@@ -443,7 +443,7 @@ class NavCategoryOrderTests(TestCase):
         from .models import NavCategory
         self._post_json('nav_category_order', {'order': ['我的收藏', '内置网站']})
         payload = json.loads(self.client.get(reverse('nav_export')).content)
-        self.assertEqual(10, payload['version'])
+        self.assertEqual(11, payload['version'])
         self.assertEqual([{'name': '我的收藏', 'hidden': False}, {'name': '内置网站', 'hidden': False}],
                          payload['category_order'])
         NavCategory.objects.all().delete()
@@ -591,7 +591,7 @@ class NavSiteOrderTests(TestCase):
         a, b, c = self.sites
         self._post_json('nav_site_order', {'order': [c.id, b.id, a.id]})
         payload = json.loads(self.client.get(reverse('nav_export')).content)
-        self.assertEqual(10, payload['version'])
+        self.assertEqual(11, payload['version'])
         orders = {s['url']: s.get('order') for s in payload['sites']}
         self.assertEqual([1, 2, 3], [orders['https://s3.example'], orders['https://s2.example'],
                                      orders['https://s1.example']])
@@ -1055,6 +1055,46 @@ class NavEditTests(TestCase):
         self.assertEqual(404, self._post_json('nav_edit', {'id': 999999, 'name': 'N', 'url': 'https://v.example'}).status_code)
 
 
+class NavNoteTests(TestCase):
+    """备注(2026-12-04):主人私用、单行清洗、随导出走、不进游客快照。"""
+
+    def _post_json(self, url_name, payload):
+        return self.client.post(reverse(url_name), data=_json.dumps(payload),
+                                content_type='application/json')
+
+    def test_edit_and_create_keep_note(self):
+        site = NavSite.objects.create(name='AI', url='https://ai.example', category='AI')
+        self.assertEqual(200, self._post_json('nav_edit', {
+            'id': site.id, 'name': 'AI', 'url': 'https://ai.example',
+            'note': '  3 个号\n主号 Plus 到 12/20  '}).status_code)
+        site.refresh_from_db()
+        self.assertEqual('3 个号 主号 Plus 到 12/20', site.note)   # 换行/多空白压成单行
+        self.assertEqual(200, self._post_json('nav_add', {
+            'name': 'AI2', 'url': 'https://ai2.example', 'note': '备号A 已欠额度'}).status_code)
+        self.assertEqual('备号A 已欠额度', NavSite.objects.get(url='https://ai2.example').note)
+
+    def test_note_exported_but_not_public(self):
+        from .views_nav_base import _nav_payload, _site_row
+        from .management.commands.export_nav_public import public_payload
+        NavSite.objects.create(name='豆包', url='https://doubao.com', category='AI 工具',
+                               description='公开简介', note='主号到期 12/20')
+        self.assertEqual('主号到期 12/20', _site_row(NavSite.objects.get())['note'])
+        exported = [s for s in _nav_payload()['sites'] if s['url'] == 'https://doubao.com']
+        self.assertIn('note', exported[0])     # 自己的导出文件要带上,换机不丢
+        public = [s for s in public_payload('public')['sites'] if s['url'] == 'https://doubao.com']
+        self.assertIn('description', public[0])
+        self.assertNotIn('note', public[0])    # 游客快照绝不带备注
+
+    def test_owner_card_shows_note_guest_page_does_not(self):
+        NavSite.objects.create(name='豆包', url='https://doubao-note.example',
+                               category='AI 工具', note='3 个号,主号 Plus 到 12/20')
+        html = self.client.get(reverse('nav_sites')).content.decode()
+        self.assertIn('备注 · 3 个号', html)          # 主人端卡片一行灰字
+        self.assertIn('data-note="3 个号', html)       # 编辑弹窗预填
+        guest = self.client.get(reverse('nav_guest')).content.decode()
+        self.assertNotIn('3 个号,主号', guest)        # 访客态同一模板也不该渲染
+
+
 class NavMoveTests(TestCase):
     """拖拽卡片到目录换分类:独立接口只改大类/小分类,其余字段不动。"""
 
@@ -1206,7 +1246,7 @@ class NavTagsTests(TestCase):
         payload = json.loads(self.client.get(reverse('nav_export')).content)
         item = next(s for s in payload['sites'] if s['url'] == 'https://r.example')
         self.assertEqual(['设计素材', '免费'], item['tags'])
-        self.assertEqual(10, payload['version'])
+        self.assertEqual(11, payload['version'])
         NavSite.objects.filter(url='https://r.example').delete()
         upload = SimpleUploadedFile('nav.json', json.dumps(payload, ensure_ascii=False).encode('utf-8'),
                                     content_type='application/json')

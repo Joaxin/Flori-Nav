@@ -4,7 +4,7 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import NAV_SITE_ORDER_MAX, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_children, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
+from .views_nav_base import NAV_SITE_ORDER_MAX, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_children, _clean_nav_note, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_base import NAV_SEARCH_ENGINES
@@ -735,6 +735,7 @@ def nav_add(request):
     category = (data.get('category') or '').strip()[:50] or '自定义'
     subcat = _compose_nav_subcat(data.get('subcat'), data.get('subcat2'))
     description = (data.get('description') or '').strip()[:200]
+    note = _clean_nav_note(data.get('note'))
     site_title = (data.get('site_title') or '').strip()[:200]
     favicon = (data.get('favicon') or '').strip()[:300]
     icon_text = (data.get('icon_text') or '').strip()[:8]
@@ -752,7 +753,8 @@ def nav_add(request):
     tags = _clean_nav_tags(data.get('tags'))
     try:
         obj = NavSite.objects.create(name=name, url=url, category=category, subcat=subcat,
-                                     description=description, site_title=site_title,
+                                     description=description, note=note,
+                                     site_title=site_title,
                                      favicon=favicon, icon_text=icon_text, icon_color=icon_color,
                                      icon_size=icon_size, children=children, alternates=alternates,
                                      tags=tags)
@@ -828,6 +830,7 @@ def nav_edit(request):
     obj.category = (data.get('category') or '').strip()[:50] or '自定义'
     obj.subcat = _compose_nav_subcat(data.get('subcat'), data.get('subcat2'))
     obj.description = (data.get('description') or '').strip()[:200]
+    obj.note = _clean_nav_note(data.get('note'))
     obj.site_title = (data.get('site_title') or '').strip()[:200]
     obj.favicon = (data.get('favicon') or '').strip()[:300]
     obj.icon_text = (data.get('icon_text') or '').strip()[:8]
@@ -842,7 +845,8 @@ def nav_edit(request):
     # 显式列字段,别把 click_count 整行写回去:点卡片走的是 update(click_count=F(...)+1),
     # 全行 save 会用编辑前读到的旧计数盖掉并发的那几次点击
     try:
-        obj.save(update_fields=['name', 'url', 'category', 'subcat', 'description', 'site_title',
+        obj.save(update_fields=['name', 'url', 'category', 'subcat', 'description', 'note',
+                                'site_title',
                                 'favicon', 'icon_text', 'icon_color', 'icon_size',
                                 'children', 'alternates', 'tags'])
     except IntegrityError:

@@ -154,7 +154,7 @@ class NavToolTests(TestCase):
         self._upload(fname='rate.html', name='汇率小工具', category='换算')
         response = self.client.get(reverse('nav_export'))
         payload = json.loads(response.content)
-        self.assertEqual(10, payload['version'])
+        self.assertEqual(11, payload['version'])
         self.assertEqual(1, len(payload['tools']))
         self.assertEqual('汇率小工具', payload['tools'][0]['name'])
         self.assertEqual(self.HTML, base64.b64decode(payload['tools'][0]['html_b64']))
