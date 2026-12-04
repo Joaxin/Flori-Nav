@@ -45,6 +45,7 @@ urlpatterns = [
     path('api/nav/site-order/pin/', views.nav_site_pin, name='nav_site_pin'),
     path('api/nav/site-order/swap/', views.nav_site_swap, name='nav_site_swap'),
     path('api/nav/category-body/', views.api_nav_category_body, name='nav_category_body'),
+    path('api/nav/site-tree/', views.api_nav_site_tree, name='nav_site_tree'),
     path('api/nav/category-rename/', views.nav_category_rename, name='nav_category_rename'),
     path('api/nav/subcat-rename/', views.nav_subcat_rename, name='nav_subcat_rename'),
     path('api/nav/guest-scope/', views.api_nav_guest_scope, name='api_nav_guest_scope'),

@@ -91,6 +91,21 @@ def _build_subcat_tree(subs, group_index):
     return tree
 
 
+def _nav_category_names(by_cat):
+    """按页面显示顺序返回有站点的分类名与 NavCategory 行。
+
+    主页面、全量站点树接口共用同一口径：保存过分类顺序的按 order 排，
+    其余按内置顺序，再按名称补齐；隐藏分类也在列表里，由调用方决定是否排除。
+    """
+    rows = {r.name: r for r in NavCategory.objects.all()}
+    saved_order = [r.name for r in NavCategory.objects.order_by('order', 'name')]
+    builtin_order = list(dict.fromkeys(item['category'] for item in DEFAULT_SITES))
+    base = saved_order or builtin_order
+    categories = [c for c in base if c in by_cat] + \
+                 sorted(c for c in by_cat if c not in base)
+    return categories, rows
+
+
 def _nav_make_group(category, subs, no):
     """把一个分类的站点字典整理成模板 group；主页面和懒加载接口共用同一套字段。"""
     items = [('', subs.get('', []))] + \
@@ -154,12 +169,7 @@ def nav_sites(request):
     by_cat, cat_urls, cat_child_urls, cat_subs, site_map = _collect_site_index(
         NavSite.objects.filter(archived_at__isnull=True).order_by(
             F('order').asc(nulls_last=True), 'category', 'name'))
-    rows = {r.name: r for r in NavCategory.objects.all()}
-    saved_order = [r.name for r in NavCategory.objects.order_by('order', 'name')]
-    builtin_order = list(dict.fromkeys(item['category'] for item in DEFAULT_SITES))
-    base = saved_order or builtin_order
-    categories = [c for c in base if c in by_cat] + \
-                 sorted(c for c in by_cat if c not in base)
+    categories, rows = _nav_category_names(by_cat)
     cat_items = [(c, rows[c].hidden if c in rows else False) for c in categories]
     groups = []
     hidden_cats = []
@@ -238,6 +248,8 @@ def nav_sites(request):
     # 2026-11-07 脚本外置:模板里的 {% url %} 在这里统一算好,交给 #navSiteUrls 配置块
     context['nav_site_urls'] = {
         'categoryBody': reverse('nav_category_body'),
+        'siteTree': reverse('nav_site_tree'),
+        'siteOrder': reverse('nav_site_order'),
         'fetchMeta': reverse('nav_fetch_meta'),
         'iconUpload': reverse('api_nav_icon_upload'),
         'add': reverse('nav_add'),
@@ -287,6 +299,71 @@ def api_nav_category_body(request):
                             {'group': group, 'cat_no': no}, request=request)
     return JsonResponse({'status': 'ok', 'category': category,
                          'count': group['count'], 'html': html})
+
+
+@require_http_methods(["GET"])
+@owner_only
+def api_nav_site_tree(request):
+    """返回全量分类→分组→站点树，供维护面板集中三级排序（2026-12-04 阶段三）。
+
+    与主页面不同，这里不依赖页面 DOM，也不看分类是否隐藏：维护面板需要整理
+    隐藏分类和懒加载分类，所以只要分类下还有未休眠站点就返回。分组字段说明：
+
+    - subcat：提交给 `nav_site_order` 的精确值（大类直属为空字符串）；
+    - level2 / level3：级联选择器用的二级父组、三级叶子（两级分类的 level3 为空）；
+    - count / sites：该显示分组内的站点数与有序站点。
+
+    分类顺序沿用 `_nav_category_names`，与主页面一致；站点顺序沿用 order 非空在前、
+    再按分类+名称的既有口径。
+    """
+    sites = list(NavSite.objects.filter(archived_at__isnull=True).order_by(
+        F('order').asc(nulls_last=True), 'category', 'name'))
+    by_cat = {}
+    for site in sites:
+        by_cat.setdefault(site.category, {}).setdefault(site.subcat, []).append(site)
+    categories, rows = _nav_category_names(by_cat)
+    payload = []
+    for category in categories:
+        group = _nav_make_group(category, by_cat[category], 0)
+        groups = []
+        if group['tree'] is not None:
+            # 三级展示树：父级本身可能有直属站点（leaf 为空），也可能是纯父节点。
+            for node in group['tree']:
+                for leaf in node['leaves']:
+                    if not leaf['sites']:
+                        continue
+                    groups.append({
+                        'subcat': leaf['full'],
+                        'level2': node['parent'],
+                        'level3': leaf['leaf'],
+                        'count': len(leaf['sites']),
+                        'sites': [{'id': s.pk, 'name': s.name, 'url': s.url}
+                                  for s in leaf['sites']],
+                    })
+        else:
+            # 两级展示：subcat 即二级分组，没有三级叶子。
+            for subcat, group_sites in group['items']:
+                if not group_sites:
+                    continue
+                groups.append({
+                    'subcat': subcat,
+                    'level2': subcat,
+                    'level3': '',
+                    'count': len(group_sites),
+                    'sites': [{'id': s.pk, 'name': s.name, 'url': s.url}
+                              for s in group_sites],
+                })
+        if not groups:
+            continue
+        row = rows.get(category)
+        payload.append({
+            'name': category,
+            'hidden': bool(row.hidden) if row else False,
+            'builtin': category == NAV_BUILTIN_CATEGORY,
+            'count': group['count'],
+            'groups': groups,
+        })
+    return JsonResponse({'status': 'ok', 'categories': payload, 'total': len(sites)})
 
 
 @require_POST
@@ -532,13 +609,17 @@ def nav_site_order(request):
 
     2026-12-03:大页面分类懒加载后,页面 DOM 只包含已加载分类,不能再按
     「未列入 = 清空」处理——否则在维护面板保存一次,屏幕外分类的排序会被整批抹掉。
-    现在支持两种写法,都不碰未提交的站点:
+    现在支持三种写法,都不碰未提交的站点:
 
+    - {category, subcat, order:[id...]}:只重排该分类的某一个显示分组
+      (大类直属用 subcat:""),并校验每个 id 都属于这一组;
     - {category, order:[id...]}:只重排该分类,并校验每个 id 都属于该分类;
     - {order:[id...]}:兼容旧的全页拖拽,只更新列出的 id,未列出的保留原 order。
 
-    分类内按 order=1..N 局部编号;跨分类数值是否重复不影响显示,因为主列表
-    先按 category 分组再按 order 排。隐藏/休眠站既不参与提交,也不会被清空。
+    2026-12-04 阶段二新增 subcat 作用域:主页面「就地组内排序」只提交当前
+    二级/三级分组,后端也在同一组内校验,避免跨组 id 混入。分类内按 order=1..N
+    局部编号;跨分类/跨组数值是否重复不影响显示,因为主列表先分组再按 order 排。
+    隐藏/休眠站既不参与提交,也不会被清空。
     """
     data, err = _json_body(request)
     if err:
@@ -561,14 +642,33 @@ def nav_site_order(request):
     category = str(data.get('category') or '').strip()
     if len(category) > 50:
         return JsonResponse({'status': 'error', 'message': '分类名过长'}, status=400)
-    if category:
-        # 局部分类排序:先把不属于该分类的 id 全部挡掉,再做任何写入。
-        valid_ids = list(NavSite.objects.filter(
-            category=category, archived_at__isnull=True, pk__in=ids
-        ).values_list('pk', flat=True))
-        if len(valid_ids) != len(ids):
+    # 可选组作用域:区分「没有传 subcat」和「传了空字符串」。
+    # 空字符串是合法的大类直属组,不能当成"没传"退回分类级。
+    group_scope = 'subcat' in data
+    subcat = ''
+    if group_scope:
+        raw_subcat = data.get('subcat')
+        if raw_subcat is None:
+            raw_subcat = ''
+        if not isinstance(raw_subcat, str):
+            return JsonResponse({'status': 'error', 'message': 'subcat 须为字符串'}, status=400)
+        subcat = raw_subcat.strip()
+        if len(subcat) > 50:
+            return JsonResponse({'status': 'error', 'message': '子分类名过长'}, status=400)
+        if not category:
             return JsonResponse({'status': 'error',
-                                 'message': 'order 中有不属于该分类或已休眠的站点'},
+                                 'message': 'subcat 作用域必须同时提供 category'}, status=400)
+    if category:
+        # 局部排序:先把不属于该分类(及该组)的 id 全部挡掉,再做任何写入。
+        scoped = NavSite.objects.filter(
+            category=category, archived_at__isnull=True, pk__in=ids)
+        if group_scope:
+            scoped = scoped.filter(subcat=subcat)
+        valid_ids = list(scoped.values_list('pk', flat=True))
+        if len(valid_ids) != len(ids):
+            where = f'分类「{category}」' + (f' / 「{subcat}」分组' if group_scope else '')
+            return JsonResponse({'status': 'error',
+                                 'message': f'order 中有不属于{where}或已休眠的站点'},
                                 status=400)
     with transaction.atomic():
         pos = 1
@@ -576,10 +676,14 @@ def nav_site_order(request):
             qs = NavSite.objects.filter(pk=pk)
             if category:
                 qs = qs.filter(category=category, archived_at__isnull=True)
+                if group_scope:
+                    qs = qs.filter(subcat=subcat)
             if qs.update(order=pos):
                 pos += 1
-    return JsonResponse({'status': 'success', 'saved': pos - 1,
-                         'scope': category or 'all'})
+    result = {'status': 'success', 'saved': pos - 1, 'scope': category or 'all'}
+    if group_scope:
+        result['subcat'] = subcat
+    return JsonResponse(result)
 
 
 @require_POST

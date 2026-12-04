@@ -1174,6 +1174,14 @@
         background: var(--nav-accent); border-color: var(--nav-accent); color: #fff;
     }
     #navPetSettingsModal .nav-pet-set-pane { max-height: 50vh; overflow-y: auto; padding-right: 2px; }
+    /* 2026-12-04 阶段四:6 页签合并为 3 组,组内用分隔标题区分原子项 */
+    #navPetSettingsModal .nav-pet-set-sub {
+        margin: 0 0 .55rem; padding-bottom: .3rem;
+        border-bottom: 1px solid var(--bs-border-color);
+        font-size: calc(.78rem * var(--pet-ui-scale)); font-weight: 600;
+        color: var(--bs-body-color);
+    }
+    #navPetSettingsModal .nav-pet-set-sub:not(:first-child) { margin-top: .9rem; }
     /* 设置弹窗跟着界面字号放大:原来固定 320px + 12px 小字,4K 上没法看 */
     #navPetSettingsModal .modal-dialog {
         /* 2026-11-28:默认宽度收到 640px 档,并给拖拽/缩放留 720px 档上限;
@@ -2089,11 +2097,20 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
     margin-bottom: 12px;
 }
 .nav-set-card .nav-set-h {
-    margin-top: 0;
+    margin-top: 14px;
     margin-bottom: 8px;
     padding-bottom: 6px;
     border-bottom: 1px solid color-mix(in srgb, var(--bs-border-color) 60%, transparent);
 }
+.nav-set-card .nav-set-h:first-child { margin-top: 0; }
+.nav-set-card-h {
+    margin: 0 0 8px; padding-bottom: 6px;
+    border-bottom: 1px solid color-mix(in srgb, var(--bs-border-color) 60%, transparent);
+    font-size: calc(.84rem * var(--nav-fs, 1)); font-weight: 600;
+    letter-spacing: .02em; color: var(--bs-body-color);
+}
+/* 网格自己用 gap 控制间距,卡片不再各带 12px 下边距 */
+.nav-set-grid > .nav-set-card { margin-bottom: 0; }
 
 /* 居中模式下的双栏卡片网格支持 */
 #navSettingsMenu.nav-set-center .tab-pane {
@@ -2107,8 +2124,16 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
     gap: 12px;
     align-items: start;
 }
+@media (max-width: 720px) {
+    /* 手机上居中面板只有 ~350px,两栏会把每个控件压到 160px 以下 */
+    #navSettingsMenu.nav-set-center .nav-set-grid { grid-template-columns: 1fr; }
+}
 #navSettingsMenu:not(.nav-set-center) .nav-set-grid {
     display: block;
+}
+/* 单列时网格 gap 不生效,把卡片间距还回来 */
+#navSettingsMenu:not(.nav-set-center) .nav-set-grid > .nav-set-card {
+    margin-bottom: 12px;
 }
 
 /* 优化分类排序列表中的按钮排版 */
@@ -4455,3 +4480,81 @@ body > .dropdown-menu.nav-menu-portal {
 
 .nav-lazy-preview { position: relative; }
 .nav-lazy-more { margin: 8px 2px 10px; color: var(--bs-secondary-color); font-size: .82rem; }
+
+/* 2026-12-04 阶段二：分类就地组内排序。
+   只染当前分类，不把整页切成拖拽态；工具条放在分类标题下面，避免设置抽屉来回跳。 */
+.nav-site-sortbar {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px 10px;
+    margin: 0 0 10px;
+    padding: 8px 10px;
+    border: 1px dashed color-mix(in srgb, var(--nav-accent, #635bff) 55%, var(--bs-border-color));
+    border-radius: var(--nav-r-md, 10px);
+    background: color-mix(in srgb, var(--nav-accent, #635bff) 7%, var(--bs-body-bg));
+    font-size: .82rem;
+}
+.nav-site-sortbar-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    flex: 0 0 auto;
+    font-weight: 600;
+    color: var(--bs-body-color);
+}
+.nav-site-sortbar-label i { color: var(--nav-accent, #635bff); }
+.nav-site-sortbar-hint {
+    flex: 1 1 16rem;
+    min-width: 0;
+    color: var(--bs-secondary-color);
+}
+.nav-site-sort-status {
+    flex: 0 0 auto;
+    min-width: 3.4em;
+    color: var(--bs-secondary-color);
+    font-variant-numeric: tabular-nums;
+}
+.nav-site-sort-done { flex: 0 0 auto; }
+
+.nav-cat.site-sort-on {
+    position: relative;
+    border-radius: var(--nav-r-md, 10px);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--nav-accent, #635bff) 35%, transparent);
+}
+.site-sort-on .site-card-box { cursor: grab; }
+.site-sort-on .site-card-box:active { cursor: grabbing; }
+.site-sort-on .site-card-box > a.site-card { cursor: grab; }
+.site-sort-on [data-site-item] { transition: opacity .12s ease, transform .12s ease; }
+.site-sort-on [data-site-item].site-sort-dragging { opacity: .38; }
+.site-sort-on .site-card-box.site-sort-dragging { opacity: .38; }
+.site-sort-on [data-site-item].site-sort-drop-before .site-card-box {
+    box-shadow: inset 3px 0 0 var(--nav-accent, #635bff), 0 0 0 1px color-mix(in srgb, var(--nav-accent, #635bff) 50%, transparent);
+}
+.site-sort-on [data-site-item].site-sort-drop-after .site-card-box {
+    box-shadow: inset -3px 0 0 var(--nav-accent, #635bff), 0 0 0 1px color-mix(in srgb, var(--nav-accent, #635bff) 50%, transparent);
+}
+.site-sort-on .site-card-box .site-star,
+.site-sort-on .site-card-box .site-edit,
+.site-sort-on .site-card-box .site-del {
+    opacity: 0;
+    pointer-events: none;
+}
+.site-sort-grip {
+    position: absolute;
+    top: -6px;
+    left: -6px;
+    z-index: 4;
+    width: 20px;
+    height: 20px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: var(--nav-accent, #635bff);
+    color: #fff;
+    font-size: .62rem;
+    line-height: 1;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, .22);
+    pointer-events: none;
+}

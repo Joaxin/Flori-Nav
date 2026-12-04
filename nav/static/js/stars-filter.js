@@ -338,22 +338,6 @@ jQuery(function ($) {
         $(this).find('> i').toggleClass('fa-eye fa-eye-slash');
         markCatDirty();
     });
-    $('#catOrderList').on('click', '.cat-move-top', function() {
-        const $li = $(this).closest('li');
-        if (!$li.parent().children().first().is($li)) { $li.parent().prepend($li); markCatDirty(); }
-    });
-    $('#catOrderList').on('click', '.cat-move-up', function() {
-        const $li = $(this).closest('li'), $prev = $li.prev('li');
-        if ($prev.length) { $li.insertBefore($prev); markCatDirty(); }
-    });
-    $('#catOrderList').on('click', '.cat-move-down', function() {
-        const $li = $(this).closest('li'), $next = $li.next('li');
-        if ($next.length) { $li.insertAfter($next); markCatDirty(); }
-    });
-    $('#catOrderList').on('click', '.cat-move-bottom', function() {
-        const $li = $(this).closest('li');
-        if (!$li.parent().children().last().is($li)) { $li.parent().append($li); markCatDirty(); }
-    });
     $catSave.on('click', function() {
         const order = $('#catOrderList li').map(function() {
             return {name: String($(this).data('cat')), hidden: $(this).hasClass('cat-hidden')};

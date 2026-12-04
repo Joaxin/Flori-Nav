@@ -347,7 +347,7 @@ class UsedClassCoverageTests(TestCase):
     # 纯行为钩子:JS 用来取数/找节点,或者本身是 d-none 的数据容器,样式来自同元素上的
     # btn / basket-row 等类,不需要自己再有一条规则。
     HOOKS = {
-        'cat-toggle', 'cat-move-top', 'cat-move-up', 'cat-move-down', 'cat-move-bottom', 'cat-rename',
+        'cat-toggle', 'cat-rename',
         'site-subs', 'site-sub', 'site-alts', 'site-alt',
         'arch-row', 'arch-wake', 'nav-container',
     }
@@ -896,13 +896,15 @@ class NavCatDragOrderTests(TestCase):
         refreshed = self._categories()
         self.assertEqual(swapped, refreshed)
 
-    def test_template_keeps_drag_handle_and_arrows(self):
+    def test_template_keeps_drag_handle_and_compact_ops(self):
         tpl = tpl_text('nav/nav_sites.html')
         # 主人端排序行 + 访客本机排序行各一个手柄
         self.assertGreaterEqual(tpl.count('cat-order-handle'), 2)
-        # #7 箭头兜底保留,不许删
+        # 阶段四 4.1:四个箭头已下线,每行只留 显隐 + 重命名
         for cls in ('cat-move-top', 'cat-move-up', 'cat-move-down', 'cat-move-bottom'):
-            self.assertIn(cls, tpl)
+            self.assertNotIn(cls, tpl)
+        self.assertIn('cat-toggle', tpl)
+        self.assertIn('cat-rename', tpl)
         js = static_text('js/nav-sites.js')
         self.assertIn('initCatOrderDrag', js)
         self.assertIn('navCatOrder', js)

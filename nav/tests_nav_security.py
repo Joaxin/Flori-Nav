@@ -231,7 +231,7 @@ class NavOwnerOnlyEndpointTests(TestCase):
 
     def test_get_endpoints_require_owner(self):
         for name in ('api_nav_ai_config', 'api_nav_pet_ai_config',
-                     'api_nav_hygiene', 'api_nav_export_bookmark'):
+                     'api_nav_hygiene', 'api_nav_export_bookmark', 'nav_site_tree'):
             with self.subTest(name=name):
                 resp = self.client.get(reverse(name))
                 self.assertEqual(403, resp.status_code)
@@ -239,7 +239,7 @@ class NavOwnerOnlyEndpointTests(TestCase):
 
     def test_get_endpoints_accept_owner(self):
         for name in ('api_nav_ai_config', 'api_nav_pet_ai_config',
-                     'api_nav_hygiene', 'api_nav_export_bookmark'):
+                     'api_nav_hygiene', 'api_nav_export_bookmark', 'nav_site_tree'):
             with self.subTest(name=name):
                 resp = self.client.get(reverse(name), HTTP_X_NAV_WRITE_TOKEN=self.TOKEN)
                 self.assertEqual(200, resp.status_code)

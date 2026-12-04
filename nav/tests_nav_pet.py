@@ -548,6 +548,19 @@ class PetChatThinkTests(SimpleTestCase):
         # 旧写法(任何弹窗都永久 close)不能回潮
         self.assertNotIn("if (ev.target && ev.target.id === 'navPetSettingsModal') return;\n        petChatWindowClose();", js)
 
+    def test_settings_tabs_merged_to_three_groups(self):
+        """阶段四 4.2:6 个页签合成 3 组;原 6 个 pane ID 保留为组内容器,控件契约不变。"""
+        js = _pet_js()
+        for target in ('#petPaneStyle', '#petPaneChatAll', '#petPaneInfo'):
+            self.assertIn('data-bs-target="%s"' % target, js)
+        self.assertEqual(3, js.count('data-bs-target="#petPane'))
+        for pane in ('petPaneLook', 'petPaneAct', 'petPaneChat', 'petPaneSnd', 'petPaneRem', 'petPaneWx'):
+            self.assertIn('id="%s"' % pane, js)
+            self.assertNotIn('id="%s" role="tabpanel"' % pane, js)
+        self.assertEqual(6, js.count('class="nav-pet-set-sub"'))
+        css = static_text('css/nav-sites.css')
+        self.assertIn('#navPetSettingsModal .nav-pet-set-sub', css)
+
     def test_persona_memory_moved_into_pet_settings(self):
         """2026-11-19 用户要求:桌宠人设/记忆轮数/碎碎念走 AI 从 AI 接口弹窗搬到宠物设置。
 

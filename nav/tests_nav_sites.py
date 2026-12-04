@@ -75,6 +75,22 @@ class NavSiteTests(TestCase):
             self.assertIn('class="nav-set-h">' + label, html)
         self.assertEqual(17, html.count('class="nav-set-h"'))
 
+    def test_settings_tabs_use_card_grid(self):
+        """阶段四 4.1:四个设置页都走卡片网格;居中双栏,抽屉单列。"""
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        boundaries = [('setTabView', 'setTabFx'), ('setTabFx', 'setTabContent'),
+                      ('setTabContent', 'setTabSort'), ('setTabSort', None)]
+        for start, end in boundaries:
+            segment = html.split('id="%s"' % start, 1)[1]
+            if end:
+                segment = segment.split('id="%s"' % end, 1)[0]
+            self.assertIn('nav-set-grid', segment)
+            self.assertGreaterEqual(segment.count('nav-set-card'), 2)
+        css = static_text('css/nav-sites.css')
+        self.assertIn('#navSettingsMenu.nav-set-center .nav-set-grid', css)
+        self.assertIn('grid-template-columns: repeat(2, minmax(0, 1fr))', css)
+        self.assertIn('#navSettingsMenu:not(.nav-set-center) .nav-set-grid > .nav-set-card', css)
+
     def test_pinyin_initial_is_server_rendered_with_toggle(self):
         """首字母不再依赖手动刷新静态表:服务端随卡片渲染写 data-initial;前端可开关且 ≥3 个字母才参与。"""
         from .pinyin import name_initial
@@ -223,9 +239,11 @@ class NavSiteTests(TestCase):
         self.assertContains(response, 'href="#navCat1"')
         self.assertContains(response, 'id="navCat1"')
         self.assertIn('setShowToc', page)
-        # 排序面板含最上/最下两端按钮
-        self.assertContains(response, 'cat-move-top')
-        self.assertContains(response, 'cat-move-bottom')
+        # 排序行用拖拽手柄 + 显隐/重命名,不再有上下移动箭头
+        self.assertContains(response, 'cat-order-handle')
+        self.assertContains(response, 'cat-toggle')
+        self.assertNotContains(response, 'cat-move-top')
+        self.assertNotContains(response, 'cat-move-bottom')
         # 显示 tab:全部展开/折叠、网址与编辑开关;链接测活弹窗 + 卡片编辑按钮
         self.assertIn('navExpandAll', page)
         self.assertIn('navCollapseAll', page)
@@ -582,6 +600,169 @@ class NavSiteOrderTests(TestCase):
                                     content_type='application/json')
         self.assertEqual(200, self.client.post(reverse('nav_import'), {'nav_file': upload}).status_code)
         self.assertEqual(['S3', 'S2', 'S1'], self._page_order())
+
+
+class NavSiteGroupOrderTests(TestCase):
+    """阶段二:就地组内排序按 category + subcat 提交,不能把邻组 id 混进来。
+
+    显示层先按 subcat 分组、组内再按 order,所以组排序只改自己组最安全;
+    大类直属组用 subcat:"" 表示,必须和"没传 subcat"区分开。
+    """
+
+    def setUp(self):
+        self.direct = [
+            NavSite.objects.create(name=f'D{i}', url=f'https://d{i}.example',
+                                   category='分组排序', subcat='', order=i)
+            for i in range(1, 3)
+        ]
+        self.sub_a = [
+            NavSite.objects.create(name=f'A{i}', url=f'https://a{i}.example',
+                                   category='分组排序', subcat='子一', order=i + 2)
+            for i in range(1, 3)
+        ]
+        self.sub_b = [
+            NavSite.objects.create(name=f'B{i}', url=f'https://b{i}.example',
+                                   category='分组排序', subcat='子二', order=i + 4)
+            for i in range(1, 3)
+        ]
+
+    def _post_json(self, payload):
+        return self.client.post(reverse('nav_site_order'), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def _orders(self):
+        return list(NavSite.objects.filter(category='分组排序')
+                    .order_by('subcat', 'order').values_list('name', 'subcat', 'order'))
+
+    def test_subcat_scope_reorders_only_that_group(self):
+        before = self._orders()
+        resp = self._post_json({'category': '分组排序', 'subcat': '子一',
+                                'order': [self.sub_a[1].id, self.sub_a[0].id]})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('子一', resp.json()['subcat'])
+        after = self._orders()
+        self.assertEqual([1, 2], [o for n, s, o in after if n.startswith('D')])
+        self.assertEqual(['A2', 'A1'], [n for n, s, o in after if s == '子一'])
+        self.assertEqual([x for x in before if x[1] in ('', '子二')],
+                         [x for x in after if x[1] in ('', '子二')])
+
+    def test_empty_subcat_reorders_direct_group_only(self):
+        resp = self._post_json({'category': '分组排序', 'subcat': '',
+                                'order': [self.direct[1].id, self.direct[0].id]})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('', resp.json()['subcat'])
+        self.assertEqual(['D2', 'D1'], [n for n, s, o in self._orders() if s == ''])
+        self.assertEqual([3, 4], [o for n, s, o in self._orders() if s == '子一'])
+
+    def test_subcat_scope_rejects_foreign_group_id(self):
+        before = self._orders()
+        resp = self._post_json({'category': '分组排序', 'subcat': '子一',
+                                'order': [self.sub_a[0].id, self.sub_b[0].id]})
+        self.assertEqual(400, resp.status_code)
+        self.assertEqual(before, self._orders())
+
+    def test_subcat_scope_requires_category(self):
+        resp = self._post_json({'subcat': '子一',
+                                'order': [self.sub_a[0].id, self.sub_a[1].id]})
+        self.assertEqual(400, resp.status_code)
+
+    def test_subcat_scope_rejects_overlong_name(self):
+        resp = self._post_json({'category': '分组排序', 'subcat': 'x' * 51,
+                                'order': [self.sub_a[0].id]})
+        self.assertEqual(400, resp.status_code)
+
+
+class NavSiteTreeTests(TestCase):
+    """阶段三:维护面板全量分类/站点树接口。
+
+    维护面板不再依赖页面 DOM,所以隐藏分类、懒加载分类、两级/三级分组都必须
+    一次拿到；接口仅主人可用,访客不能借此读主人库。
+    """
+
+    def setUp(self):
+        NavCategory.objects.create(name='隐藏树', order=1, hidden=True)
+        NavCategory.objects.create(name='树排序', order=2)
+        self.direct = [
+            NavSite.objects.create(name=f'直{i}', url=f'https://tree-d{i}.example',
+                                   category='树排序', subcat='', order=i)
+            for i in (1, 2)
+        ]
+        self.sub = [
+            NavSite.objects.create(name=f'甲{i}', url=f'https://tree-a{i}.example',
+                                   category='树排序', subcat='甲', order=i + 2)
+            for i in (1, 2)
+        ]
+        self.leaf_a = [
+            NavSite.objects.create(name=f'A{i}', url=f'https://tree-leaf-a{i}.example',
+                                   category='树排序', subcat='父 / 子A', order=i + 4)
+            for i in (1, 2)
+        ]
+        self.leaf_b = NavSite.objects.create(
+            name='B1', url='https://tree-leaf-b1.example',
+            category='树排序', subcat='父 / 子B', order=7)
+        self.parent_direct = NavSite.objects.create(
+            name='父直', url='https://tree-parent.example',
+            category='树排序', subcat='父', order=8)
+        self.hidden = [
+            NavSite.objects.create(name=f'隐{i}', url=f'https://tree-h{i}.example',
+                                   category='隐藏树', subcat='', order=i)
+            for i in (1, 2)
+        ]
+        self.archived = NavSite.objects.create(
+            name='休眠', url='https://tree-archived.example',
+            category='树排序', subcat='', order=9, archived_at=timezone.now())
+
+    def test_tree_includes_hidden_and_groups_three_levels(self):
+        resp = self.client.get(reverse('nav_site_tree'))
+        self.assertEqual(200, resp.status_code)
+        data = resp.json()
+        self.assertEqual('ok', data['status'])
+        self.assertEqual(['隐藏树', '树排序'], [c['name'] for c in data['categories']])
+        self.assertEqual(10, data['total'])
+        # 休眠站不进树,隐藏分类标记仍在
+        self.assertTrue(data['categories'][0]['hidden'])
+        self.assertEqual(2, data['categories'][0]['count'])
+        visible = data['categories'][1]
+        self.assertFalse(visible['hidden'])
+        self.assertEqual(8, visible['count'])
+        groups = {g['subcat']: g for g in visible['groups']}
+        self.assertEqual({'', '甲', '父', '父 / 子A', '父 / 子B'}, set(groups))
+        self.assertEqual((2, '', ''), (groups['']['count'],
+                                       groups['']['level2'], groups['']['level3']))
+        # 两级子分类在三级模式里是「父级 + 本级直属」,不能丢
+        self.assertEqual((2, '甲', ''), (groups['甲']['count'],
+                                         groups['甲']['level2'], groups['甲']['level3']))
+        self.assertEqual((1, '父', ''), (groups['父']['count'],
+                                         groups['父']['level2'], groups['父']['level3']))
+        self.assertEqual((2, '父', '子A'), (groups['父 / 子A']['count'],
+                                           groups['父 / 子A']['level2'],
+                                           groups['父 / 子A']['level3']))
+        self.assertEqual([s.name for s in self.leaf_a],
+                         [s['name'] for s in groups['父 / 子A']['sites']])
+        all_ids = {s['id'] for c in data['categories'] for g in c['groups']
+                   for s in g['sites']}
+        self.assertNotIn(self.archived.id, all_ids)
+        self.assertIn(self.hidden[0].id, all_ids)
+
+    def test_tree_is_owner_only(self):
+        with mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': 'stage3-token'}, clear=False):
+            denied = self.client.get(reverse('nav_site_tree'))
+            self.assertEqual(403, denied.status_code)
+            self.assertEqual('owner_only', denied.json()['code'])
+            allowed = self.client.get(reverse('nav_site_tree'),
+                                      HTTP_X_NAV_WRITE_TOKEN='stage3-token')
+            self.assertEqual(200, allowed.status_code)
+
+    def test_tree_keeps_saved_site_order(self):
+        before = list(NavSite.objects.filter(category='树排序', subcat='')
+                      .order_by('order').values_list('id', flat=True))
+        NavSite.objects.filter(id=self.direct[0].id).update(order=99)
+        resp = self.client.get(reverse('nav_site_tree'))
+        direct = next(g for c in resp.json()['categories'] if c['name'] == '树排序'
+                      for g in c['groups'] if g['subcat'] == '')
+        self.assertEqual([self.direct[1].id, self.direct[0].id],
+                         [s['id'] for s in direct['sites']])
+        self.assertNotEqual(before, [s['id'] for s in direct['sites']])
 
 
 class NavChildrenTests(TestCase):
@@ -1657,6 +1838,68 @@ class NavStatusDotTests(TestCase):
         self.assertIn('site-check-bad', self._html())
 
 
+class NavInlineSiteSortContractTests(TestCase):
+    """阶段二:分类「···」 -> 就地组内排序，不打开设置抽屉，只提交当前显示组。"""
+
+    def setUp(self):
+        from .views import _seed_nav_sites
+        _seed_nav_sites()
+
+    def test_category_menu_has_sort_entry_and_script(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('data-cat-act="sort"', html)
+        self.assertIn('排序本分类站点', html)
+        self.assertIn('js/nav-site-sort.js', html)
+
+    def test_js_contract_is_group_scoped_and_lazy_aware(self):
+        js = static_text('js/nav-site-sort.js')
+        for frag in ('site-sort-on', 'function groupsIn',
+                     'function subcatOf', 'window.navLazy.loadCategory',
+                     'data: JSON.stringify({ category: cat, subcat: subcat, order: ids })',
+                     'ORDER_MAX = 500', 'site-sort-drop-before'):
+            self.assertIn(frag, js, frag)
+
+    def test_js_is_wired_from_category_menu(self):
+        js = static_text('js/nav-sites.js')
+        self.assertIn("if (act === 'sort')", js)
+        self.assertIn('window.navSiteSort.begin(cat)', js)
+
+    def test_css_has_sortbar_and_drag_affordance(self):
+        css = static_text('css/nav-sites.css')
+        for frag in ('.nav-site-sortbar', '.nav-cat.site-sort-on',
+                     '.site-sort-grip', 'site-sort-drop-before'):
+            self.assertIn(frag, css, frag)
+
+
+class NavMaintenanceSiteTreeContractTests(TestCase):
+    """阶段三:维护 Tab 站点排序从页面 DOM 改为全量树 + 三级级联。"""
+
+    def setUp(self):
+        from .views import _seed_nav_sites
+        _seed_nav_sites()
+
+    def test_owner_has_three_level_cascade_and_tree_config(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        for frag in ('id="siteOrderCatSelect"', 'id="siteOrderGroupSelect"',
+                     'id="siteOrderLeafSelect"', 'id="siteOrderScopeHint"',
+                     'id="siteOrderHiddenTip"', '/api/nav/site-tree/',
+                     'js/nav-sites.js'):
+            self.assertIn(frag, html, frag)
+        self.assertIn('siteTree', html)
+        self.assertIn('"siteOrder"', html)
+
+    def test_js_reads_tree_and_saves_exact_group_subcat(self):
+        js = static_text('js/nav-sites.js')
+        for frag in ('initSiteOrderTree', 'NAV_SITE_URLS.siteTree',
+                     'NAV_SITE_URLS.siteOrder', 'siteOrderGroupSelect',
+                     'siteOrderLeafSelect', 'subcat: group.subcat',
+                     'category: cat.name', 'buildGuestTree'):
+            self.assertIn(frag, js, frag)
+        # 双端同形：主人读全量树，访客用本机页面 DOM 重建同形状的树。
+        self.assertIn('const IS_GUEST = !!window.NAV_GUEST_MODE;', js)
+        self.assertIn('if (IS_GUEST) {', js)
+
+
 class NavDragAutoSaveContractTests(TestCase):
     """拖拽即存(2026-11-10):松手后自动保存,失败按拖前快照回滚。"""
 
@@ -1676,9 +1919,10 @@ class NavDragAutoSaveContractTests(TestCase):
         self.assertIn('navApplyOrderIds(opts.snapshot)', js)
         self.assertIn('顺序已恢复', js)
 
-    def test_site_order_panel_submits_category_scope(self):
+    def test_site_order_panel_submits_group_scope(self):
         js = static_text('js/nav-sites.js')
-        self.assertIn("data: JSON.stringify({ category: cat, order: catSiteIds })", js)
+        self.assertIn("data: JSON.stringify({ category: cat.name, subcat: group.subcat, order: ids })", js)
+        self.assertIn('initSiteOrderTree', js)
         self.assertNotIn('data: JSON.stringify({ order: allIds })', js)
 
 

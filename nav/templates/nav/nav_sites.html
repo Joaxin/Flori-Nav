@@ -432,11 +432,14 @@ document.documentElement.classList.add('nav-guest-mode');
             <button type="button" class="nav-cat-rename" data-cat-act="rename" data-cat="{{ group.category }}" data-tip="重命名分类" aria-label="重命名分类"><i class="fas fa-pen"></i></button>
             {# 分类就地操作：排序/显隐复用「全部设置 → 分类排序」的表单与接口，改名走 api/nav/category-rename/ #}
             <div class="dropdown nav-cat-menu">
-                <button type="button" class="nav-cat-more" data-bs-toggle="dropdown" data-bs-auto-close="true" data-tip="分类操作&#10;新建站点 / 重命名 / 隐藏 / 排序" aria-label="分类操作"><i class="fas fa-ellipsis"></i></button>
+                <button type="button" class="nav-cat-more" data-bs-toggle="dropdown" data-bs-auto-close="true" data-tip="分类操作&#10;新建站点 / 重命名 / 排序 / 隐藏" aria-label="分类操作"><i class="fas fa-ellipsis"></i></button>
                 <ul class="dropdown-menu dropdown-menu-end shadow-sm small">
                     <li><button class="dropdown-item" type="button" data-cat-act="add"><i class="fas fa-plus me-2"></i>在此分类新建站点</button></li>
                     <li><button class="dropdown-item" type="button" data-cat-act="rename"><i class="fas fa-pen me-2"></i>重命名分类</button></li>
                     <li><button class="dropdown-item" type="button" data-cat-act="hide"><i class="fas fa-eye-slash me-2"></i>隐藏这个分类</button></li>
+                    {% if not nav_guest_mode %}
+                    <li><button class="dropdown-item" type="button" data-cat-act="sort" data-cat="{{ group.category }}"><i class="fas fa-grip-vertical me-2"></i>排序本分类站点</button></li>
+                    {% endif %}
                     <li><hr class="dropdown-divider"></li>
                     <li><button class="dropdown-item" type="button" data-cat-act="up"><i class="fas fa-arrow-up me-2"></i>上移</button></li>
                     <li><button class="dropdown-item" type="button" data-cat-act="down"><i class="fas fa-arrow-down me-2"></i>下移</button></li>
@@ -726,6 +729,8 @@ document.documentElement.classList.add('nav-guest-mode');
     <script src="{% static 'js/stars-filter.js' %}?v={{ static_version }}"></script>
     {# 大页面分类级数据懒加载(2026-12-02):必须在 stars-filter 之后,过滤入口要读 window.navLazy #}
     <script src="{% static 'js/nav-lazy.js' %}?v={{ static_version }}"></script>
+    {# 阶段二 就地组内排序(2026-12-04):依赖 navLazy 与 navStarsUrls.siteOrder，必须在两者之后 #}
+    <script src="{% static 'js/nav-site-sort.js' %}?v={{ static_version }}"></script>
     {% comment %}
     超级搜索框(2026-11-13):站内匹配面板 + 键盘导航。必须在 stars-filter.js 之后 ——
     它把输入值镜像进 #navSearch 的过滤管道，并要从捕获阶段抢在「↑↓ 选卡」之前。
@@ -901,32 +906,39 @@ document.documentElement.classList.add('nav-guest-mode');
                         </div>
                     </div>
                 </div>
-                </div>
                 <div class="tab-pane fade" id="setTabFx" role="tabpanel">
-                    <div class="nav-set-card">
-                        <div class="nav-set-h">页面效果</div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setNavFx">
-                            <label class="form-check-label small" for="setNavFx">背景特效</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每个主题都带一点轻微动态，比如光斑漂移、极光扫过、网格纹理；关掉不影响任何内容，只是页面不再动。" aria-label="说明"></i>
+                    <div class="nav-set-grid">
+                        <div class="nav-set-card">
+                            <div class="nav-set-h">页面效果</div>
+                            <div class="form-check form-switch mb-1">
+                                <input class="form-check-input" type="checkbox" id="setNavFx">
+                                <label class="form-check-label small" for="setNavFx">背景特效</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每个主题都带一点轻微动态，比如光斑漂移、极光扫过、网格纹理；关掉不影响任何内容，只是页面不再动。" aria-label="说明"></i>
+                            </div>
+                            <div class="nav-fx-strength-box mb-2" style="margin-left: 1.5rem;">
+                                <label class="form-label d-flex justify-content-between small mb-0" for="navFxStrengthR">背景强度 <span id="navFxStrengthV"></span></label>
+                                <input type="range" class="form-range" id="navFxStrengthR" min="0" max="100" step="5">
+                                <div class="form-text small">只调背景特效层的浓度，文字、卡片、目录不受影响</div>
+                            </div>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="setNavRipple">
+                                <label class="form-check-label small" for="setNavRipple">点击波纹</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每次点击都会在落点画一圈波纹，只是装饰，不会挡住点击；系统开启「减少动态效果」时会自动关掉。" aria-label="说明"></i>
+                            </div>
                         </div>
-                        <div class="nav-fx-strength-box mb-2" style="margin-left: 1.5rem;">
-                            <label class="form-label d-flex justify-content-between small mb-0" for="navFxStrengthR">背景强度 <span id="navFxStrengthV"></span></label>
-                            <input type="range" class="form-range" id="navFxStrengthR" min="0" max="100" step="5">
-                            <div class="form-text small">只调背景特效层的浓度，文字、卡片、目录不受影响</div>
+                        <div class="nav-set-card">
+                            <div class="nav-set-card-h">桌宠物</div>
+                            <div class="form-check form-switch mb-1">
+                                <input class="form-check-input" type="checkbox" id="setPetOn">
+                                <label class="form-check-label small" for="setPetOn">桌宠物(小鲸鱼)</label>
+                            </div>
+                            <div class="form-text small mb-1">页面上一只小鲸鱼：点击说话、拖拽挪窝。</div>
                         </div>
-                        <div class="form-check form-switch mb-2">
-                            <input class="form-check-input" type="checkbox" id="setNavRipple">
-                            <label class="form-check-label small" for="setNavRipple">点击波纹</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每次点击都会在落点画一圈波纹，只是装饰，不会挡住点击；系统开启「减少动态效果」时会自动关掉。" aria-label="说明"></i>
-                        </div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setPetOn">
-                            <label class="form-check-label small" for="setPetOn">桌宠物(小鲸鱼)</label>
-                        </div>
-                        <div class="form-text small mb-1">页面上一只小鲸鱼：点击说话、拖拽挪窝。</div>
                     </div>
                 </div>
                 <div class="tab-pane fade" id="setTabContent" role="tabpanel">
-                    <div class="form-text small mb-1 text-muted">布局预设</div>
+                    <div class="nav-set-grid">
+                    <div class="nav-set-card">
+                        <div class="nav-set-card-h">布局预设与卡片</div>
+                        <div class="form-text small mb-1 text-muted">布局预设</div>
                     <div class="btn-group btn-group-sm w-100 mb-2 nav-btn-grid nav-preset-grid" role="group" id="navPresetGroup" aria-label="布局预设">
                         <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="classic" aria-pressed="false" title="分类深、桌面主导的常规浏览">经典目录</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="compact" aria-pressed="false" title="一屏更多的高频工具型浏览">紧凑效率</button>
@@ -1027,7 +1039,9 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-outline-secondary" data-nav-fs="lg" title="大，适合 2K 屏">大</button>
                         <button type="button" class="btn btn-outline-secondary" data-nav-fs="xl" title="特大，适合 4K 屏">特大</button>
                     </div>
-                    <div class="nav-set-h">卡片排序</div>
+                    </div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">卡片排序</div>
                     <div class="d-flex align-items-center gap-2 mb-2">
                         <label class="form-label small mb-0 text-nowrap" for="navSortMode">排序方式</label>
                         <select class="form-select form-select-sm" id="navSortMode">
@@ -1113,7 +1127,9 @@ document.documentElement.classList.add('nav-guest-mode');
                             <label class="form-check-label small" for="setShowHealth">显示体检状态</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="图标角上的绿/黄状态点和「打不开」标记；关掉只是不再显示，链接检测结果仍会照常记录。" aria-label="说明"></i>
                         </div>
                     </div>
-                    <div class="nav-set-h">目录与页面</div>
+                    </div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">目录与页面</div>
                     <div class="mb-1 d-flex align-items-center gap-2">
                         <label class="form-label small mb-0 text-nowrap" for="setPageWidth">页面宽度</label>
                         <select class="form-select form-select-sm" id="setPageWidth" style="max-width: 150px;">
@@ -1170,7 +1186,9 @@ document.documentElement.classList.add('nav-guest-mode');
                             <label class="form-check-label small" for="tocShowSub3">显示三级分类</label>
                     </div>
                     </div>
-                    <div class="nav-set-h">快捷工具条位置</div>
+                    </div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">快捷工具条位置</div>
                     <div class="btn-group btn-group-sm w-100 mb-1" role="group" id="navSettingsDockGroup" aria-label="快捷工具条位置">
                         <button type="button" class="btn btn-outline-secondary" data-settings-dock="top" title="横排贴右上，放在顶栏下方">顶部</button>
                         <button type="button" class="btn btn-outline-secondary" data-settings-dock="bottom-left" title="竖排贴左下角（默认）">左下角</button>
@@ -1182,13 +1200,16 @@ document.documentElement.classList.add('nav-guest-mode');
                     <div class="form-text small mb-2">勾选要在展开态显示的动作，至少保留一个；收起后只显示展开钮。</div>
                     <div class="nav-set-h">交互</div>
                     <div class="form-text small mb-1">卡片操作：右键(触屏长按)打开菜单，可编辑 / 置顶 / 上移下移 / 换分类 / 删除</div>
+                    </div>
+                    </div>
                 </div>
                 <div class="tab-pane fade" id="setTabSort" role="tabpanel">
+                    <div class="nav-set-grid">
+                    <div class="nav-set-card">
+                        <div class="nav-set-card-h">分类排序</div>
                     {% if nav_guest_mode %}
-                    <div class="nav-set-partition">本机偏好 · 分类排序</div>
                     <div class="form-text small mb-2" style="margin-left:0">只调整这台浏览器上的分组顺序与显隐，不写主人库；保存后刷新保持。</div>
                     {% else %}
-                    <div class="nav-set-partition">本机偏好 · 分类排序</div>
                     <div class="form-text small mb-2" style="margin-left:0">调顺序/显隐后点"保存排序"生效；隐藏的分类不在页面显示</div>
                     {% endif %}
                     <ul class="list-unstyled mb-2" id="catOrderList" style="max-height: 300px; overflow: auto;">
@@ -1199,12 +1220,8 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <span class="small text-truncate">{{ c }}</span>
                             </span>
                             <span class="d-flex gap-1 flex-shrink-0">
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="重命名分类"><i class="fas fa-pen"></i></button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle" title="显示/隐藏"><i class="fas {% if is_hidden %}fa-eye-slash{% else %}fa-eye{% endif %}"></i></button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-move-top" title="移动至最上方"><i class="fas fa-angle-double-up"></i></button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-move-up" title="上移"><i class="fas fa-arrow-up"></i></button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-move-down" title="下移"><i class="fas fa-arrow-down"></i></button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-move-bottom" title="移动至最下方"><i class="fas fa-angle-double-down"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle" title="显示/隐藏" aria-label="显示或隐藏 {{ c }}"><i class="fas {% if is_hidden %}fa-eye-slash{% else %}fa-eye{% endif %}"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="重命名分类" aria-label="重命名 {{ c }}"><i class="fas fa-pen"></i></button>
                             </span>
                         </li>
                         {% endfor %}
@@ -1213,30 +1230,56 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="catOrderSave" disabled>保存排序</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="catOrderReset" title="清掉自定义顺序与显隐，恢复内置排序">恢复默认</button>
                     </div>
-
-                    <div class="nav-set-partition mt-3">站点排序</div>
-                    <div class="form-text small mb-2" style="margin-left:0">单列拖拽：选择一个分类，即可直接上下拖拽卡片调整顺序，零误触且所有布局通用。</div>
+                    </div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-card-h">站点排序</div>
+                    {% if nav_guest_mode %}
+                    <div class="form-text small mb-2" style="margin-left:0">按「分类 → 二级分组 → 三级分组」逐级选择，只重排当前分组；保存只影响这台浏览器。</div>
+                    {% else %}
+                    <div class="form-text small mb-2" style="margin-left:0">按「一级分类 → 二级分组 → 三级分组」逐级选择，只重排当前显示分组内的站点；隐藏分类也能整理。</div>
+                    {% endif %}
                     <div class="mb-2">
+                        <label class="form-label small mb-1" for="siteOrderCatSelect">{% if nav_guest_mode %}分类{% else %}一级分类{% endif %}</label>
                         <select class="form-select form-select-sm" id="siteOrderCatSelect" aria-label="选择要排序的分类">
                             <option value="">-- 选择分类以排列站点 --</option>
                             {% for c, is_hidden in cat_items %}
-                            <option value="{{ c }}">{{ c }}</option>
+                            <option value="{{ c }}" data-hidden="{% if is_hidden %}1{% else %}0{% endif %}">{{ c }}{% if is_hidden %}（已隐藏）{% endif %}</option>
                             {% endfor %}
                         </select>
                     </div>
+                    <div class="row g-2 mb-2">
+                        <div class="col-6">
+                            <label class="form-label small mb-1" for="siteOrderGroupSelect">二级分组</label>
+                            <select class="form-select form-select-sm" id="siteOrderGroupSelect" aria-label="选择二级分组" disabled>
+                                <option value="">-- 先选{% if nav_guest_mode %}分类{% else %}一级分类{% endif %} --</option>
+                            </select>
+                        </div>
+                        <div class="col-6">
+                            <label class="form-label small mb-1" for="siteOrderLeafSelect">三级分组</label>
+                            <select class="form-select form-select-sm" id="siteOrderLeafSelect" aria-label="选择三级分组" disabled>
+                                <option value="">-- 无三级分组 --</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% if not nav_guest_mode %}
+                    <div class="alert alert-warning py-1 px-2 small mb-2 d-none" id="siteOrderHiddenTip">
+                        <i class="fas fa-eye-slash me-1"></i>该分类当前被隐藏：排序会保存，恢复显示后生效。
+                    </div>
+                    {% endif %}
+                    <div class="form-text small mb-2" id="siteOrderScopeHint">选择分组后显示站点</div>
                     <ul class="list-unstyled mb-2" id="siteOrderList" style="max-height: 240px; overflow: auto; min-height: 44px; border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-sm); padding: 4px;">
                         <li class="text-muted small text-center py-2" id="siteOrderEmpty">请先在上方选择分类</li>
                     </ul>
                     <div class="d-flex gap-2 mb-3">
-                        <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="siteOrderSave" disabled>保存站点排序</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary" id="siteOrderReset" title="重新从页面加载当前顺序" disabled>重置</button>
+                        <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="siteOrderSave" disabled>{% if nav_guest_mode %}保存本机排序{% else %}保存本组排序{% endif %}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="siteOrderReset" title="{% if nav_guest_mode %}回到当前分组的本机已保存顺序{% else %}回到当前分组的已保存顺序{% endif %}" disabled>重置</button>
                     </div>
-
+                    </div>
                     {% if nav_guest_mode %}
                     {% comment %}2026-11-27:访客第 4 个 tab 不再只剩一块排序。与主人「维护」同序列:
                        排序 → 图标资产 → 维护动作;主人那三段是服务端运维,访客这里换成等位的本机动作{% endcomment %}
-                    <div class="nav-set-partition">本机维护</div>
-                    <div class="nav-set-h">图标资产</div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-card-h">本机维护</div>
                     <div class="d-flex gap-2 align-items-center mb-3 flex-wrap">
                         <span class="form-text small text-nowrap me-1">图标本地化</span>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-localize-all title="把书签图标下载到本机缓存；受浏览器跨域限制，不能保证全部成功"><i class="fas fa-image me-1"></i>一键本地化</button>
@@ -1254,10 +1297,12 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-guest-hidden title="列出并恢复已隐藏的分组"><i class="fas fa-eye-slash me-1"></i>隐藏分组</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-guest-reset-order title="还原分组上下顺序与显隐"><i class="fas fa-rotate-left me-1"></i>恢复默认分组顺序</button>
                     </div>
+                    </div>
                     {% endif %}
 
                     {% if not nav_guest_mode %}
-                    <div class="nav-set-h">游客页内容</div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">游客页内容</div>
                     <div class="d-flex gap-2 align-items-center mb-2 flex-wrap">
                         <label class="form-label small mb-0 text-nowrap" for="navGuestScope">显示范围</label>
                         <select class="form-select form-select-sm" id="navGuestScope" style="max-width: 240px;">
@@ -1290,7 +1335,9 @@ document.documentElement.classList.add('nav-guest-mode');
                         <span class="form-text small" id="navQuizMsg"></span>
                     </div>
 
-                    <div class="nav-set-h">图标资产</div>
+                    </div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">图标资产</div>
                     <div class="d-flex gap-2 align-items-center mb-3 flex-wrap">
                         <span class="form-text small text-nowrap me-1">图标本地化</span>
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="navFavLocalBtn" title="把全站热链图标（含 favicon.im 兜底）下载到本机(默认不本地化；失败的保持热链)">一键本地化</button>
@@ -1299,7 +1346,9 @@ document.documentElement.classList.add('nav-guest-mode');
                     <div class="nav-set-h">内置站点</div>
                     <div class="form-text small mb-2" style="margin-left:0">把内置清单里新增的站点补进数据库，不影响你自定义的条目。</div>
                     <button type="button" class="btn btn-sm btn-outline-secondary w-100" id="navResetBtn"><i class="fas fa-rotate-left me-1"></i>恢复内置站点</button>
+                    </div>
                     {% endif %}
+                    </div>
                 </div>
             </div>
     </div>
@@ -3727,7 +3776,14 @@ document.documentElement.classList.add('nav-guest-mode');
         render: render
     };
 
-    loadAll().then(function () { applySnapshotOverrides(); render(); });
+    loadAll().then(function () {
+        applySnapshotOverrides();
+        render();
+        // 本机站点顺序也在这时补一次：初始 apply 早于异步渲染，重排会落空。
+        if (window.navGuestSnapshot && window.navGuestSnapshot.applyOrder) {
+            window.navGuestSnapshot.applyOrder();
+        }
+    });
 })();
 </script>
 <script src="{% static 'js/nav-guest-ai.js' %}?v={{ static_version }}"></script>
@@ -3837,12 +3893,8 @@ document.documentElement.classList.add('nav-guest-mode');
             left.appendChild(name);
             var ops = document.createElement('span');
             ops.className = 'd-flex gap-1 flex-shrink-0';
-            ops.appendChild(mkBtn('cat-rename', '重命名分类', 'fa-pen'));
             ops.appendChild(mkBtn('cat-toggle', '显示/隐藏', isHidden ? 'fa-eye-slash' : 'fa-eye'));
-            ops.appendChild(mkBtn('cat-move-top', '移动至最上方', 'fa-angle-double-up'));
-            ops.appendChild(mkBtn('cat-move-up', '上移', 'fa-arrow-up'));
-            ops.appendChild(mkBtn('cat-move-down', '下移', 'fa-arrow-down'));
-            ops.appendChild(mkBtn('cat-move-bottom', '移动至最下方', 'fa-angle-double-down'));
+            ops.appendChild(mkBtn('cat-rename', '重命名分类', 'fa-pen'));
             li.appendChild(left);
             li.appendChild(ops);
             list.appendChild(li);

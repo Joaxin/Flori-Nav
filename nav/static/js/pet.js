@@ -2104,21 +2104,21 @@ jQuery(function ($) {
         '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
         '<div class="modal-header"><h6 class="modal-title"><i class="fas fa-gear me-1"></i>宠物设置</h6>' +
         '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
-        // 单页长列表(要滚一屏半、找一项得翻半天)按用途拆成 5 个页签(2026-11-18)。
+        // 单页长列表(要滚一屏半、找一项得翻半天)按用途拆页签(2026-11-18);
+        // 2026-12-04 阶段四把 6 个页签合并成 3 组,组内仍保留 6 个原子 pane ID 与全部控件。
         // 切换交给垫片的 data-bs-toggle="tab" 委托(active / show 由它维护),这里不 new Tab 实例;
         // 页签不加 fade —— 兼容层的 .tab-content>.fade 是 opacity:0,漏个 show 就整页空白。
         '<div class="modal-body">' +
         '<div class="nav-pet-set-tabs" role="tablist">' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary active" data-bs-toggle="tab" data-bs-target="#petPaneLook" role="tab" aria-selected="true"><i class="fas fa-palette me-1"></i>外观</button>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneAct" role="tab" aria-selected="false"><i class="fas fa-hand-sparkles me-1"></i>互动</button>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneChat" role="tab" aria-selected="false" title="💬 聊天"><i class="fas fa-comment-dots me-1"></i>聊天</button>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneSnd" role="tab" aria-selected="false"><i class="fas fa-volume-high me-1"></i>声音</button>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneRem" role="tab" aria-selected="false"><i class="fas fa-bell me-1"></i>提醒</button>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneWx" role="tab" aria-selected="false"><i class="fas fa-cloud-sun me-1"></i>天气</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary active" data-bs-toggle="tab" data-bs-target="#petPaneStyle" role="tab" aria-selected="true"><i class="fas fa-palette me-1"></i>外观与互动</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneChatAll" role="tab" aria-selected="false" title="💬 聊天与声音"><i class="fas fa-comment-dots me-1"></i>聊天与声音</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneInfo" role="tab" aria-selected="false"><i class="fas fa-bell me-1"></i>提醒与天气</button>' +
         '</div>' +
         '<div class="tab-content">' +
         /* ① 外观:体型 / 透明度 / 气泡大小 —— 都是「看起来怎样」 */
-        '<div class="tab-pane nav-pet-set-pane active" id="petPaneLook" role="tabpanel">' +
+        '<div class="tab-pane nav-pet-set-pane active" id="petPaneStyle" role="tabpanel">' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-palette me-1"></i>外观</div>' +
+        '<div id="petPaneLook">' +
         '<label class="form-label d-flex justify-content-between">大小 <span id="navPetSizeV"></span></label>' +
         '<input type="range" class="form-range" id="navPetSizeR" min="64" max="448" step="8">' +
         '<label class="form-label d-flex justify-content-between">透明度 <span id="navPetOpacityV"></span></label>' +
@@ -2133,7 +2133,8 @@ jQuery(function ($) {
         '<input type="range" class="form-range" id="navPetSpeedR" min="50" max="200" step="10">' +
         '</div>' +
         /* ② 互动:说话频率 / 动作节奏 / 活动范围 —— 都是「它自己会干什么」 */
-        '<div class="tab-pane nav-pet-set-pane" id="petPaneAct" role="tabpanel">' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-hand-sparkles me-1"></i>互动</div>' +
+        '<div id="petPaneAct">' +
         '<label class="form-label" for="navPetToneSel"><i class="far fa-face-smile me-1"></i>语气程度</label>' +
         '<select class="form-select form-select-sm" id="navPetToneSel">' +
         '<option value="quiet">安静(少说话少动)</option><option value="std">标准</option>' +
@@ -2166,7 +2167,10 @@ jQuery(function ($) {
         // ③ 聊天:人设 / 记忆轮数 / 碎碎念走 AI(2026-11-19 从 AI 接口弹窗搬来)+ 聊天窗渲染开关
         //   人设与记忆存服务端(和接口配置同一张表),所以要一个明确的小保存按钮;
         //   碎碎念开关只是本机行为,勾选即生效。
-        '<div class="tab-pane nav-pet-set-pane" id="petPaneChat" role="tabpanel">' +
+        '</div>' +
+        '<div class="tab-pane nav-pet-set-pane" id="petPaneChatAll" role="tabpanel">' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-comment-dots me-1"></i>聊天</div>' +
+        '<div id="petPaneChat">' +
         '<div class="p-2 border rounded bg-light-subtle mb-3">' +
         '<div class="small fw-semibold text-secondary mb-2"><i class="fas fa-cloud me-1"></i>AI 设定（写入服务端）</div>' +
         '<label class="form-label" for="petAiPersona"><i class="fas fa-brain me-1"></i>桌宠人设</label>' +
@@ -2205,7 +2209,8 @@ jQuery(function ($) {
         '<span class="small text-muted" id="navPetChatClearHint" aria-live="polite"></span></div>' +
         '</div>' +
         /* ④ 声音:音效开关/音量/界面 whoosh/朗读 */
-        '<div class="tab-pane nav-pet-set-pane" id="petPaneSnd" role="tabpanel">' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-volume-high me-1"></i>声音</div>' +
+        '<div id="petPaneSnd">' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetSoundCk">' +
         '<label class="form-check-label" for="navPetSoundCk"><i class="fas fa-bell me-1"></i>8bit 音效</label></div>' +
@@ -2219,7 +2224,10 @@ jQuery(function ($) {
         '<label class="form-check-label" for="navPetSpeakCk"><i class="fas fa-volume-low me-1"></i>朗读气泡(浏览器语音,免 key)</label></div>' +
         '</div>' +
         /* ⑤ 提醒:加载问候 / 整点报时 / 任务完成通知 */
-        '<div class="tab-pane nav-pet-set-pane" id="petPaneRem" role="tabpanel">' +
+        '</div>' +
+        '<div class="tab-pane nav-pet-set-pane" id="petPaneInfo" role="tabpanel">' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-bell me-1"></i>提醒</div>' +
+        '<div id="petPaneRem">' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetGreetCk">' +
         '<label class="form-check-label" for="navPetGreetCk"><i class="far fa-hand me-1"></i>加载问候 + 每日推荐</label></div>' +
@@ -2231,7 +2239,8 @@ jQuery(function ($) {
         '<label class="form-check-label" for="navPetNotifyCk"><i class="fas fa-bell me-1"></i>任务完成系统通知</label></div>' +
         '</div>' +
         /* ⑥ 天气:省市两连选 + 手动输入 */
-        '<div class="tab-pane nav-pet-set-pane" id="petPaneWx" role="tabpanel">' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-cloud-sun me-1"></i>天气</div>' +
+        '<div id="petPaneWx">' +
         '<label class="form-label"><i class="fas fa-cloud-sun me-1"></i>天气城市(中国城市列表)</label>' +
         '<div class="d-flex gap-1 mb-1">' +
         '<select class="form-select form-select-sm" id="navPetProvSel" title="选省"></select>' +
@@ -2240,6 +2249,7 @@ jQuery(function ($) {
         '<label class="form-label" for="navPetCityIn">或手动输入(海外/列表外城市,走地名解析)</label>' +
         '<input type="text" class="form-control form-control-sm" id="navPetCityIn" placeholder="城市名,如 广州">' +
         '<div class="form-text">问天气用;数据来自中国气象局 weather.cma.cn(免 key,国内实测 0.2 秒),海外城市回落 Open-Meteo。重名/区县名会自动消歧,气泡里显示解析到哪(如「朝阳→朝阳区·北京市」)</div>' +
+        '</div>' +
         '</div>' +
         '</div>' +
         '</div>' +

@@ -56,6 +56,23 @@ class GuestPageTests(TestCase):
         self.assertIn("url.indexOf('api/nav/')", html)
         self.assertNotIn('window.confirm', html)
 
+    def test_guest_has_no_inline_category_sort_entry(self):
+        """就地排序只给主人：访客页同一套模板，但分类菜单里不能出现写库入口。"""
+        resp = self.client.get(reverse('nav_guest'))
+        html = resp.content.decode('utf-8')
+        self.assertNotIn('data-cat-act="sort"', html)
+        self.assertNotIn('排序本分类站点', html)
+
+    def test_guest_has_same_three_level_cascade_but_no_owner_hidden_tip(self):
+        """阶段三双端同形：访客也用分类→二级→三级级联，数据来自本机快照页面 DOM。"""
+        resp = self.client.get(reverse('nav_guest'))
+        html = resp.content.decode('utf-8')
+        for frag in ('id="siteOrderCatSelect"', 'id="siteOrderGroupSelect"',
+                     'id="siteOrderLeafSelect"', 'id="siteOrderScopeHint"'):
+            self.assertIn(frag, html, frag)
+        # 隐藏分类是主人库概念，访客不显示这条提示
+        self.assertNotIn('id="siteOrderHiddenTip"', html)
+
     def test_guest_local_features_kept_and_ai_gated(self):
         # 本机可持久化的项访客态放开(星标/桌宠外观/商店/签到);只依赖主人 AI 或写库的项收起。
         resp = self.client.get(reverse('nav_guest'))
