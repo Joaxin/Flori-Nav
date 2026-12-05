@@ -1019,6 +1019,16 @@ jQuery(function ($) {
         if (typeof navTouchRecent === 'function') navTouchRecent(url);   // 计入最近使用
         petScoreAdd(2);   // 通过宠物打开站点:积分
     }
+    // 最近/星标只存 url,对应卡片可能被懒加载藏起来、被筛掉或已删除;
+    // navCardInfo 这时返回 null,直接读 .name 就会念成「你常打开:undefined」(2026-12-05 用户反馈)。
+    // 统一用域名兜底,保证气泡里永远是人能看的名字。
+    function petUrlName(url) {
+        const raw = String(url || '');
+        try {
+            const host = new URL(raw, location.href).hostname.replace(/^www\./i, '');
+            return host || raw;
+        } catch (e) { return raw; }
+    }
     // 推荐:最近常打开的站(可一键重开)+ 随机一个没逛过的站(纯 DOM 构建,防注入)
     function petSuggest(greetPrefix) {
         const pet = document.getElementById('navPet');
@@ -1035,7 +1045,7 @@ jQuery(function ($) {
         const freshPool = all.filter(function(x) { return !seen.has(x.url); });
         const fresh = freshPool.length ? freshPool[Math.floor(Math.random() * freshPool.length)] : all[Math.floor(Math.random() * all.length)];
         const freq = recents.slice().sort(function(a, c) { return (c.n || 0) - (a.n || 0); })[0];
-        const freqInfo = freq ? (navCardInfo(freq.url) || freq) : null;
+        const freqInfo = freq ? (navCardInfo(freq.url) || { name: petUrlName(freq.url), url: freq.url }) : null;
         b.textContent = '';
         b.classList.remove('d-none');
         b.classList.add('nav-pet-bubble-card');
@@ -1056,14 +1066,14 @@ jQuery(function ($) {
         if (greetPrefix) b.appendChild(mkLabel('👋 ' + greetPrefix));
         if (freqInfo) {
             const row1 = document.createElement('div');
-            row1.appendChild(mkLabel('💡 你常打开:' + freqInfo.name + (freq.n > 1 ? '(去过 ' + freq.n + ' 次)' : '')));
+            row1.appendChild(mkLabel('💡 你常打开:' + (freqInfo.name || petUrlName(freqInfo.url)) + (freq.n > 1 ? '(去过 ' + freq.n + ' 次)' : '')));
             const open1 = mkBtn('🚀 帮我打开');
             open1.addEventListener('click', function() { petOpenUrl(freqInfo.url); petSay('这就帮你打开~', 1500); });
             row1.appendChild(open1);
             b.appendChild(row1);
         }
         const row2 = document.createElement('div');
-        row2.appendChild(mkLabel('🎁 试试没逛过的:' + fresh.name));
+        row2.appendChild(mkLabel('🎁 试试没逛过的:' + (fresh.name || petUrlName(fresh.url))));
         const open2 = mkBtn('🚀 去看看');
         open2.addEventListener('click', function() { petOpenUrl(fresh.url); petSay('新的世界~', 1500); });
         row2.appendChild(open2);
@@ -1077,7 +1087,7 @@ jQuery(function ($) {
             if (ts < coldTs) { coldTs = ts; cold = url; }
         });
         if (cold) {
-            const cInfo = navCardInfo(cold) || { name: cold, url: cold };
+            const cInfo = navCardInfo(cold) || { name: petUrlName(cold), url: cold };
             const row3 = document.createElement('div');
             row3.appendChild(mkLabel('🕰 星标里的 ' + cInfo.name + ' 好久没开了'));
             const open3 = mkBtn('🚀 再看看');

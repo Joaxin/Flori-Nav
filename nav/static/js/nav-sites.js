@@ -1559,9 +1559,12 @@ $(function() {
         + '<div class="col-2"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label><input class="form-control form-control-sm f-subcat2" maxlength="24" placeholder="如:图生视频"></div>'
         + '<div class="col-4"><label class="form-label small mb-1">简介 <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label><input class="form-control form-control-sm f-desc" maxlength="200" placeholder="一句话说明用途"></div>'
         + '</div>'
-        + '<div class="mb-2"><label class="form-label small mb-1">标签 <span class="text-muted">(可选,逗号分隔,最多 8 个;点卡片上的标签可按标签筛选)</span></label><input class="form-control form-control-sm f-tags" maxlength="120" placeholder=\"如:免费,常用,推理\"></div>'
-        /* 备注(2026-12-04):主人私用的一句话,如「3 个号:主号 Plus 到 12/20」。不进游客快照。 */
-        + '<div class="mb-2"><label class="form-label small mb-1">备注 <span class="text-muted">(仅自己可见,如账号、额度状态;卡片上显示一行)</span></label><input class="form-control form-control-sm f-note" maxlength="200" placeholder="如:3 个号,主号 Plus 到 12/20,备号A 已欠额度"></div>'
+        /* 标签与备注同一行(2026-12-05):备注不额外占一行,弹窗默认高度与访客端保持一致。
+           备注仅主人可见,不进游客快照。 */
+        + '<div class="row g-2 mb-2">'
+        + '<div class="col-7"><label class="form-label small mb-1">标签 <span class="text-muted">(可选,逗号分隔,最多 8 个)</span></label><input class="form-control form-control-sm f-tags" maxlength="120" placeholder=\"如:免费,常用,推理\"></div>'
+        + '<div class="col-5"><label class="form-label small mb-1">备注 <span class="text-muted">(仅自己可见)</span></label><input class="form-control form-control-sm f-note" maxlength="200" placeholder="如:3 个号,主号 Plus 到 12/20"></div>'
+        + '</div>'
         /* 高级选项折叠(2026-11-18):子网页/备用网址低频,首屏只留 名称/网址/分类/简介/标签,
            降低「打开弹窗就被一堆字段吓退」的摩擦;编辑已有子页/备用时自动展开 */
         + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>'
@@ -2028,11 +2031,65 @@ $(function() {
     });
 
     // 打开弹窗:非编辑入口一律重置为"添加模式 + 单个空表单"
+    // ===== 一键收藏(2026-12-05):书签栏小工具带 URL/标题/简介回来,直接开「添加站点」 =====
+    // 只认 http(s),`?add=1` 读完就 history.replaceState 抹掉,刷新不会再弹一次。
+    // 目标地址按当前部署取(location.origin + /nav/),不写死域名。
+    var navPrefill = (function () {
+        var q;
+        try { q = new URLSearchParams(location.search); } catch (e) { return null; }
+        if (q.get('add') !== '1') return null;
+        var url = (q.get('url') || '').trim();
+        if (!/^https?:\/\//i.test(url)) return null;
+        return {
+            url: url,
+            name: (q.get('name') || '').trim().slice(0, 120),
+            description: (q.get('desc') || '').trim().slice(0, 300),
+            category: '', subcat: '', tags: []
+        };
+    })();
+    if (navPrefill) {
+        try {   // 参数读完就从地址栏抹掉;其它查询参数(分类内新建等)原样保留
+            var u0 = new URL(location.href);
+            ['add', 'url', 'name', 'desc'].forEach(function (k) { u0.searchParams.delete(k); });
+            history.replaceState(null, '', u0.pathname + (u0.search || '') + u0.hash);
+        } catch (e) {}
+    }
+    function navBookmarkletHref() {
+        var base = location.origin + '/nav/';
+        // 目标页里只做三件事:取标题、取 description、带上当前地址开新页;不注入任何第三方代码
+        var js = '(function(){var d=document,m=d.querySelector(\'meta[name="description"]\')||'
+            + 'd.querySelector(\'meta[property="og:description"]\');'
+            + 'window.open(\'' + base + '?add=1&url=\'+encodeURIComponent(location.href)'
+            + '+\'&name=\'+encodeURIComponent((d.title||\'\').slice(0,120))'
+            + '+\'&desc=\'+encodeURIComponent(((m&&m.content)||\'\').slice(0,240)),\'_blank\');})();';
+        return 'javascript:' + js;
+    }
+    if (document.getElementById('navBookmarklet')) {
+        var bmHref = navBookmarkletHref();
+        $('#navBookmarklet').attr('href', bmHref);
+        $('#navBookmarkletCode').val(bmHref);
+        // 点一下别在当前页执行 javascript: 把页面刷成空白,直接复制代码提示用户走书签栏
+        $('#navBookmarkletCode').on('click', function () { this.select(); });
+    }
+
+    if ($('#siteFormPanes').length && navPrefill && !window.NAV_GUEST_MODE
+        && document.getElementById('addSiteModal')) {
+        setTimeout(function () {
+            bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).show();
+        }, 0);
+    }
+
     $('#addSiteModal').on('show.bs.modal', function() {
         if (editLock) { editLock = false; navPendingCat = ''; return; }
         editingId = null;
         sfReset();
-        sfAddForm();
+        var pre = navPrefill;
+        navPrefill = null;
+        sfAddForm(pre || undefined);
+        if (pre) {   // 标题/简介已由书签带来,只差图标和迁移检测,让服务端补一次
+            var $pf = $('#siteFormPanes .sf-form').last();
+            if ($pf.length) fetchMetaFor($pf, false);
+        }
         if (navPendingCat) {   // 分类内「新建站点」:预填大类并刷新小分类候选
             const $f = $('#siteFormPanes .sf-form').last();
             if ($f.length) { $f.find('.f-cat').val(navPendingCat); sfRefreshSubcats($f); }

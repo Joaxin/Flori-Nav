@@ -47,8 +47,9 @@ from .views_nav_base import (
     NAV_SEARCH_ENGINES,
 )  # noqa: F401
 from .views_nav_sites import (
-    _HYGIENE_TRACK_KEYS, _HYGIENE_TRACK_PREFIXES, _archive_flag, _hygiene_url,
-    api_nav_alt_swap, api_nav_archive, api_nav_batch, api_nav_click, api_nav_category_body, api_nav_guest_scope,
+    _HYGIENE_TRACK_KEYS, _HYGIENE_TRACK_PREFIXES, _archive_flag, _hygiene_url, _nav_dup_key,
+    api_nav_alt_swap, api_nav_archive, api_nav_batch, api_nav_click, api_nav_category_body,
+    api_nav_duplicates, api_nav_guest_scope,
     api_nav_hygiene, api_nav_category_unhide, api_nav_site_tree, nav_add,
     nav_category_order, nav_category_rename, nav_subcat_rename, nav_delete, nav_edit, nav_fetch_meta, nav_move,
     nav_restore, nav_site_order, nav_site_pin, nav_site_swap, nav_sites,

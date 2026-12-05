@@ -548,6 +548,17 @@ class PetChatThinkTests(SimpleTestCase):
         # 旧写法(任何弹窗都永久 close)不能回潮
         self.assertNotIn("if (ev.target && ev.target.id === 'navPetSettingsModal') return;\n        petChatWindowClose();", js)
 
+    def test_suggest_names_never_render_undefined(self):
+        """2026-12-05 用户反馈:气泡念成「你常打开:undefined」。
+        最近/星标只存 url,卡片可能已被懒加载藏起或删除,navCardInfo 返回 null 时
+        必须用域名兜底,不能直接把 undefined 拼进文案。"""
+        js = _pet_js()
+        self.assertIn('function petUrlName(url)', js)
+        self.assertIn("navCardInfo(freq.url) || { name: petUrlName(freq.url), url: freq.url }", js)
+        self.assertIn("(freqInfo.name || petUrlName(freqInfo.url))", js)
+        self.assertIn("(fresh.name || petUrlName(fresh.url))", js)
+        self.assertNotIn("(navCardInfo(freq.url) || freq)", js)
+
     def test_settings_tabs_merged_to_three_groups(self):
         """阶段四 4.2:6 个页签合成 3 组;原 6 个 pane ID 保留为组内容器,控件契约不变。"""
         js = _pet_js()
@@ -638,7 +649,9 @@ class NavPetAmbienceKbdTests(TestCase):
         self.assertIn("'1-1':", js)
         self.assertNotIn('2026-03-03', js)   # 旧的按年硬编码表不许回来
         html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
-        self.assertIn('js/calendar-converter.js', html)   # 库先于 pet.js 加载
+        # 2026-12-05 起三件套按需注入:页面里留下的是名字列表(顺序=加载顺序),硬标签不再有
+        self.assertIn("'calendar-converter', 'china-cities', 'pet'", html)
+        self.assertIn('window.navLoadPet', html)
 
     def test_shim_ui_sound_hooks(self):
         shim = open(os.path.join(os.path.dirname(os.path.abspath(__file__)),
@@ -658,10 +671,11 @@ class NavPetCityListTests(TestCase):
 
     def test_marks(self):
         html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
-        self.assertIn('js/china-cities.js', html)
+        # 2026-12-05 起三件套按需注入,页面留名字列表;顺序保证 cities 先于 pet.js
+        self.assertIn("'calendar-converter', 'china-cities', 'pet'", html)
         # 省市两个下拉在 pet.js 动态搭的设置弹窗里(服务端 HTML 里没有),
         # id 契约由下面的 test_pet_js_and_data_contract 盯
-        self.assertIn('js/pet.js', html)
+        self.assertIn('navLoadPet', html)
 
     def test_pet_js_and_data_contract(self):
         import os as _os

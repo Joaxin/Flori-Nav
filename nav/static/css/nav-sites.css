@@ -281,9 +281,12 @@
     .ip-online img { width: 40px; height: 40px; object-fit: contain; }
     .ip-online.active { border-color: var(--nav-accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--nav-accent) 35%, transparent); }
     .site-card .site-desc { color: var(--bs-secondary-color); font-size: .76rem; line-height: 1.45; margin-top: 2px; }
-    /* 备注(2026-12-04):主人私用,单行省略,悬停看全文;图标/纯图标布局下不占位 */
-    .site-card .site-note { color: var(--bs-tertiary-color, var(--bs-secondary-color)); opacity: .85; font-size: .72rem; line-height: 1.4; margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .nav-hub.lyr-icon .site-card .site-note { display: none; }
+    /* 备注(2026-12-05):只出现在子页弹窗底部,不占卡片高度 */
+    #subModalBody .sub-note {
+        margin-top: .15rem; padding: .5rem .7rem 0; border-top: 1px dashed var(--bs-border-color);
+        font-size: .72rem; line-height: 1.5; color: var(--bs-secondary-color);
+        white-space: pre-wrap; word-break: break-word;
+    }
     /* 编辑/删除按钮默认隐藏:悬停卡片才出现;「常显卡片操作按钮」(.show-actions)下常驻 */
     .site-card .site-del, .site-card .tool-del, .site-card .site-edit, .site-card .tool-edit { position: absolute; top: 6px; right: 8px; border: 0; background: transparent; color: var(--bs-secondary-color); display: none; padding: 2px 6px; }
     .site-card .site-edit, .site-card .tool-edit { right: 30px; }
@@ -491,7 +494,7 @@
     .nav-hub.lyr-list .site-card .site-text { display: block; flex: 1 1 auto; min-width: 0; }
     .nav-hub.lyr-list .site-card .site-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 600; line-height: 1.35; }
     .nav-hub.lyr-list .site-card .site-meta { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; font-weight: 400; line-height: 1.35; color: var(--bs-secondary-color); }
-    .nav-hub.lyr-list .site-card .site-desc, .nav-hub.lyr-list .site-card .site-note { display: none; }
+    .nav-hub.lyr-list .site-card .site-desc { display: none; }
     /* 媒体行的宽度预算很紧(376px 里:图标 40 + 右侧按钮 70 + 内边距 20),
        标签云在卡片布局里是加分项,到这里就是抢站名空间的噪声 —— 收掉。
        角标保留(它告诉你点开会弹子页选择),但必须 nowrap + flex:none,
@@ -2125,7 +2128,15 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-    align-items: start;
+    /* 2026-12-05:原来 align-items:start,同一行两卡差多少高,矮卡下面就空出多少
+       (布局页首行 493 vs 253,空 240px;维护页 353 vs 548,空 195px)。
+       改成等高后,空白被收进卡片边框里,不再是一块锯齿状的空地。 */
+    align-items: stretch;
+}
+/* 卡片数为奇数时,最后一张横跨两列 —— 否则右列会整块悬空(维护页「图标资产」)
+   手机上本来就是单列,这条不改变任何东西。 */
+#navSettingsMenu.nav-set-center .nav-set-grid > .nav-set-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
 }
 @media (max-width: 720px) {
     /* 手机上居中面板只有 ~350px,两栏会把每个控件压到 160px 以下 */
@@ -2137,6 +2148,29 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
 /* 单列时网格 gap 不生效,把卡片间距还回来 */
 #navSettingsMenu:not(.nav-set-center) .nav-set-grid > .nav-set-card {
     margin-bottom: 12px;
+}
+
+/* 2026-12-05:抽屉默认宽 420px,站点排序行里「置顶/置底/上移/下移」四个按钮
+   吃掉 100 多像素,站名被截到七八个字。抽屉里只留上移/下移(拖拽本身也能一步到位),
+   置顶/置底留给 920px 的居中面板。 */
+#navSettingsMenu:not(.nav-set-center) .site-order-move-top,
+#navSettingsMenu:not(.nav-set-center) .site-order-move-bottom {
+    display: none;
+}
+
+/* 重复站点列表:独立滚动区,十几组也不会把下面的「体检健康」「休眠中」顶出屏幕 */
+#navDupList {
+    max-height: 300px;
+    overflow: auto;
+    padding-right: 2px;
+}
+
+/* 2026-12-05:排序行左侧原来按内容收缩(名字短就只占 128px,剩下全变成中缝空白),
+   右边的按钮一多,能显示的字数就跟着少。让名字列吃掉整段剩余宽度,超长才走省略号。 */
+#catOrderList li > span:first-child,
+#siteOrderList li > span:first-child {
+    flex: 1 1 auto;
+    min-width: 0;
 }
 
 /* 优化分类排序列表中的按钮排版 */
@@ -4458,10 +4492,18 @@ body > .dropdown-menu.nav-menu-portal {
 .nav-lazy-body { min-height: 92px; }
 .nav-lazy-skeleton {
     display: flex; align-items: center; gap: .55rem;
-    min-height: 76px; padding: 14px 16px;
+    /* 2026-12-05:按本站点数估高。原来固定 76px,一屏内 IntersectionObserver 会同时
+       抓到后面 5~6 个分类(2200px 窗口 ÷ 76px),2000 站时首屏一次拉 1300+ 张卡、
+       DOM 涨到 4MB。按「4 列 × 100px/行」估算后,一屏只会预取 1~2 组。 */
+    min-height: max(76px, calc(var(--lazy-n, 8) * 25px));
+    padding: 14px 16px;
     border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-md);
     background: var(--bs-tertiary-bg); color: var(--bs-secondary-color);
     font-size: .86rem;
+}
+@media (max-width: 767.98px) {
+    /* 手机是单列,col-12 每卡约 136px(卡片 + gap) */
+    .nav-lazy-skeleton { min-height: max(76px, calc(var(--lazy-n, 8) * 136px)); }
 }
 .nav-lazy-spinner {
     width: 15px; height: 15px; flex: 0 0 auto; border-radius: 50%;

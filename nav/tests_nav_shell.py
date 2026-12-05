@@ -825,8 +825,80 @@ class NavStaticVersionTests(TestCase):
         # 注意:断言字符串里有 `{%` / `%}`,不能用 `%` 或 `.format()` 拼接(会把 `%}` 当格式符)
         with open(os.path.join(self.TEMPLATES, 'nav_sites.html'), encoding='utf-8') as fh:
             text = fh.read()
-        for ref in ('css/nav-sites.css', 'js/nav-sites.js', 'js/stars-filter.js', 'js/pet.js'):
+        for ref in ('css/nav-sites.css', 'js/nav-sites.js', 'js/stars-filter.js'):
             self.assertIn("{% static '" + ref + "' %}?v={{ static_version }}", text, ref)
+        # pet.js 2026-12-05 起改为按需注入:名字列表顺序即加载顺序,URL 由 base + v 拼,
+        # 版本串仍然带着(否则换版后旧桌宠代码会被浏览器缓存住)。
+        self.assertIn("['calendar-converter', 'china-cities', 'pet']", text)
+        self.assertIn("names[i] + '.js' + v", text)
+        self.assertIn("?v={{ static_version }}", text)
+
+    def test_vercel_sets_immutable_cache_on_static(self):
+        """静态资源靠 `?v=` 换号,所以可以长缓存:复访直接读本地,不再发 61 个请求。
+        换了文件名却不换 v 的场景不存在(static_version 取 nav/static 最新 mtime)。"""
+        import json
+        with open(os.path.join(settings.BASE_DIR, 'vercel.json'), encoding='utf-8') as fh:
+            cfg = json.load(fh)
+        rules = {h['source']: h['headers'] for h in cfg.get('headers', [])}
+        self.assertIn('/static/(.*)', rules)
+        cache = [h for h in rules['/static/(.*)'] if h['key'] == 'Cache-Control']
+        self.assertTrue(cache, '静态资源缺 Cache-Control')
+        self.assertIn('immutable', cache[0]['value'])
+        self.assertIn('max-age=31536000', cache[0]['value'])
+
+    def test_vercel_builds_tailwind_before_collectstatic(self):
+        """产物是提交进仓库的,但改了模板忘了重编译时,新加的原子类在页面上就没有样式。
+
+        2026-12-05: 把编译放进 Vercel 构建阶段兜住这件事。顺序不能反 ——
+        先 build:css 再 collectstatic,collectstatic 才会收进新产物。
+        """
+        import json
+        with open(os.path.join(settings.BASE_DIR, 'vercel.json'), encoding='utf-8') as fh:
+            cfg = json.load(fh)
+        self.assertEqual('bash scripts/vercel_build.sh', cfg.get('buildCommand'))
+
+        path = os.path.join(settings.BASE_DIR, 'scripts', 'vercel_build.sh')
+        self.assertTrue(os.path.exists(path), '构建脚本不存在')
+        with open(path, encoding='utf-8') as fh:
+            script = fh.read()
+        self.assertIn('run build:css', script)
+        self.assertIn('install --frozen-lockfile', script)
+        self.assertLess(
+            script.index('run build:css'),
+            script.index('collectstatic'),
+            'build:css 必须排在 collectstatic 之前',
+        )
+
+
+class NavSettingsLayoutCssTests(TestCase):
+    """设置面板排版契约(2026-12-05):双栏等高、落单通栏、抽屉少两按钮、重复列表限高。"""
+
+    def test_center_grid_is_equal_height_and_odd_last_spans(self):
+        css = _css('css/nav-sites.css')
+        seg = css[css.index('#navSettingsMenu.nav-set-center .nav-set-grid'):][:400]
+        self.assertIn('align-items: stretch', seg)     # 等高:矮卡下方不再拉出锯齿空白
+        self.assertIn(':last-child:nth-child(odd)', css)
+        self.assertIn('grid-column: 1 / -1', css)      # 奇数张时最后一张占满两列
+
+    def test_drawer_hides_pin_to_top_bottom(self):
+        css = _css('css/nav-sites.css')
+        for sel in ('#navSettingsMenu:not(.nav-set-center) .site-order-move-top',
+                    '#navSettingsMenu:not(.nav-set-center) .site-order-move-bottom'):
+            self.assertIn(sel, css)
+        self.assertIn('display: none', css[css.index('.site-order-move-bottom'):][:200])
+
+    def test_order_rows_give_name_column_the_rest(self):
+        css = _css('css/nav-sites.css')
+        seg = css[css.index('#catOrderList li > span:first-child'):][:200]
+        self.assertIn('flex: 1 1 auto', seg)
+
+    def test_dup_list_scrolls_independently(self):
+        css = _css('css/nav-sites.css')
+        seg = css[css.index('#navDupList'):][:200]
+        self.assertIn('max-height: 300px', seg)
+        self.assertIn('overflow: auto', seg)
+        js = (pathlib.Path(settings.BASE_DIR) / 'nav' / 'static' / 'js' / 'health.js').read_text(encoding='utf-8')
+        self.assertIn("'<div id=\"navDupList\">'", js)
 
 
 import pathlib

@@ -242,13 +242,17 @@ class UrlDisplayAndImportDescTests(TestCase):
     def test_bookmark_import_reads_dd_description(self):
         js = static_text('js/import-export.js')
         self.assertIn("holder.textContent", js)
-        self.assertIn('description: desc', js)
+        self.assertIn('description: desc,', js)
         self.assertIn("description: it.description || ''", js)
 
 class BookmarkFallbackDescTests(TestCase):
-    def test_chrome_export_gets_folder_fallback(self):
+    def test_chrome_export_no_longer_writes_folder_fallback(self):
+        """2026-12-05:导入不再把「书签分类:xxx」写进简介(卡片会多一行废话)。
+        前缀常量仍保留,只用于把旧数据认成"没有真简介"。"""
         js = static_text('js/import-export.js')
-        self.assertIn("书签分类:", js)   # Chrome 导出没有 <DD>,用分类路径兜底
+        self.assertIn("书签分类:", js)          # 旧数据识别用
+        self.assertNotIn("('书签分类:' + (subcat || category))", js)   # 不再拼占位
+        self.assertIn("description: desc,", js)
         self.assertIn("holder.textContent", js)
 
 class FetchDescriptionTests(TestCase):

@@ -947,6 +947,15 @@ jQuery(function ($) {
             if (!url) return;
             $body.append(subItem('备用', String($(this).data('name') || url), url, 'fa-shield-halved'));
         });
+        // 备注(2026-12-05):只在子页/备用选择弹窗的最下方出现,卡片上不占位。
+        // 数据来自卡片容器的 data-note;游客卡片没有这个属性,自然不渲染。
+        const note = String($card.closest('[data-site-item]').attr('data-note') || '').trim();
+        if (note) {
+            const $note = $('<div class="sub-note">');
+            $note.append($('<i class="fas fa-note-sticky me-1" aria-hidden="true">'));
+            $note.append($('<span>').text(note));
+            $body.append($note);
+        }
         bootstrap.Modal.getOrCreateInstance($('#subModal')[0]).show();
     });
 

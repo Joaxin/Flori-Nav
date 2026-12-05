@@ -1085,12 +1085,17 @@ class NavNoteTests(TestCase):
         self.assertIn('description', public[0])
         self.assertNotIn('note', public[0])    # 游客快照绝不带备注
 
-    def test_owner_card_shows_note_guest_page_does_not(self):
+    def test_note_only_in_sub_modal_not_on_card(self):
         NavSite.objects.create(name='豆包', url='https://doubao-note.example',
-                               category='AI 工具', note='3 个号,主号 Plus 到 12/20')
+                               category='AI 工具', note='3 个号,主号 Plus 到 12/20',
+                               children=[{'name': '工作台', 'url': 'https://doubao-note.example/work'}])
         html = self.client.get(reverse('nav_sites')).content.decode()
-        self.assertIn('备注 · 3 个号', html)          # 主人端卡片一行灰字
-        self.assertIn('data-note="3 个号', html)       # 编辑弹窗预填
+        self.assertIn('data-note="3 个号', html)       # 备注挂到卡片容器,供弹窗读取
+        self.assertNotIn('备注 · 3 个号', html)        # 卡片正文不再显示一行备注
+        # 弹窗底部渲染逻辑在 stars-filter.js 里,卡片数据为空时不渲染
+        js = static_text('js/stars-filter.js')
+        self.assertIn('sub-note', js)
+        self.assertIn("attr('data-note')", js)
         guest = self.client.get(reverse('nav_guest')).content.decode()
         self.assertNotIn('3 个号,主号', guest)        # 访客态同一模板也不该渲染
 
@@ -2068,3 +2073,14 @@ class NavLazyCategoryBodyTests(TestCase):
         stars = static_text('js/stars-filter.js')
         self.assertIn('window.navLazy', stars)
         self.assertIn('window.navSyncStarButtons', stars)
+
+    @override_settings(NAV_LAZY_MIN_SITES=5, NAV_LAZY_INITIAL_SITES=3)
+    def test_lazy_skeleton_carries_count_for_height(self):
+        """骨架必须带 --lazy-n(2026-12-05):固定 76px 高会让 IntersectionObserver
+        一屏抓住 5~6 个分类,2000 站时首屏一次拉 1300+ 张卡。"""
+        self._sites('Alpha', 4)
+        self._sites('Beta', 4)
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('--lazy-n:', html)
+        css = static_text('css/nav-sites.css')
+        self.assertIn('var(--lazy-n', css)

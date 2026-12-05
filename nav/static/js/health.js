@@ -737,14 +737,100 @@ jQuery(function ($) {
             $(map[k]).toggleClass('btn-primary', k === tab).toggleClass('btn-outline-secondary', k !== tab);
         });
         $('#navBasketList').toggleClass('d-none', tab !== 'basket');
+        $('#navDupWrap').toggleClass('d-none', tab !== 'health');
         $('#navHealthList').toggleClass('d-none', tab !== 'health');
         // 休眠区跟着「🩺 保养」一起显示(不新开第四个页签)
         $('#navArchiveWrap').toggleClass('d-none', tab !== 'health');
         $('#navHygieneList').toggleClass('d-none', tab !== 'hygiene');
         if (tab === 'basket') renderBasket();
-        else if (tab === 'health') { renderHealth(); archiveCountPaint(); }
+        else if (tab === 'health') { renderHealth(); archiveCountPaint(); dupLoad(); }
         else hygieneLoad();
     }
+
+    // 重复站点(2026-12-05):同一网址的不同写法 / 重复收藏。只认归一化后完全相同的,
+    // 同域名不同页面不算 —— 那是正常收藏,按域名聚簇会天天误报。
+    // 「合并」只把其余条目 archived_at 打上时间,不删数据,「休眠中」可原样唤醒。
+    let dupLoaded = false;
+    function dupLoad() {
+        const $box = $('#navDupWrap');
+        if (dupLoaded) return;
+        dupLoaded = true;
+        $box.html('<div class="small text-muted p-2">检查重复…</div>');
+        fetch(HEALTH_URLS.duplicates).then(r => r.json()).then(function (d) {
+            dupRender(d.groups || []);
+        }).catch(function () {
+            $box.html('<div class="small text-danger-emphasis p-2">重复检查失败，稍后再试。</div>');
+            dupLoaded = false;
+        });
+    }
+    function dupRender(groups) {
+        const $box = $('#navDupWrap').empty();
+        if (!groups.length) {
+            $box.html('<div class="small text-muted p-2">✨ 没有重复站点：全库每条网址的写法都不一样。</div>');
+            return;
+        }
+        $box.append($('<div class="small fw-bold mt-3 mb-1 nav-dup-head">')
+            .append('<i class="fas fa-clone me-1"></i>')
+            .append('重复站点(' + groups.length + ' 组)'));
+        $box.append($('<div class="small text-muted mb-1">')
+            .text('同一条网址的不同写法或重复收藏。点「保留这条」，同组其余的收进休眠（不删除，可在下方唤醒）。'));
+        // 独立滚动容器:十几组重复也不把下面的「体检健康」「休眠中」顶出屏幕
+        const $list = $('<div id="navDupList">').appendTo($box);
+        groups.forEach(function (g) {
+            const $g = $('<div class="nav-dup-group mb-2">');
+            $g.append($('<div class="small text-muted text-truncate ps-1">').attr('title', g.key).text(g.key));
+            g.sites.forEach(function (s, i) {
+                const $row = $('<div class="basket-row mp-row nav-dup-row">').attr('data-id', s.id);
+                const $main = $('<div class="mp-main">');
+                $('<div class="small fw-bold text-truncate">').attr('title', s.url)
+                    .text((i === 0 ? '⭐ ' : '') + s.name).appendTo($main);
+                $('<div class="mp-meta text-truncate">').text(
+                    (s.category || '未分类') + (s.subcat ? ' / ' + s.subcat : '')
+                    + ' · 点过 ' + (s.clicks || 0) + ' 次 · ' + s.url).appendTo($main);
+                const $ops = $('<div class="mp-ops">');
+                $('<a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer">')
+                    .attr('href', s.url).attr('title', '打开看看').text('↗').appendTo($ops);
+                $('<button type="button" class="btn btn-sm btn-outline-primary nav-dup-keep">')
+                    .attr('data-keep', s.id)
+                    .attr('data-drop', g.sites.filter(function (x) { return x.id !== s.id; })
+                        .map(function (x) { return x.id; }).join(','))
+                    .attr('title', '保留这条，把同组其余 ' + (g.sites.length - 1) + ' 条收进休眠')
+                    .text(i === 0 ? '保留这条' : '改留这条').appendTo($ops);
+                $row.append($main).append($ops).appendTo($g);
+            });
+            $list.append($g);
+        });
+    }
+    $(document).on('click', '.nav-dup-keep', function () {
+        const $btn = $(this);
+        const keep = parseInt($btn.attr('data-keep'), 10);
+        const drop = String($btn.attr('data-drop') || '').split(',')
+            .filter(Boolean).map(function (x) { return parseInt(x, 10); }).filter(Boolean);
+        if (!keep || !drop.length) return;
+        const msg = '保留这条，把同组其余 ' + drop.length + ' 条收进休眠？不删除任何数据，随时能在「休眠中」唤醒。';
+        // 站内确认遮罩(项目禁用原生 confirm)
+        const ask = window.navConfirm
+            ? window.navConfirm({ title: '合并重复站点', body: msg, confirmLabel: '合并', danger: true })
+            : Promise.resolve(true);
+        ask.then(function (ok) {
+            if (!ok) return;
+            $btn.prop('disabled', true).text('合并中…');
+            fetch(HEALTH_URLS.duplicates, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
+                body: JSON.stringify({ keep: keep, drop: drop })
+            }).then(r => r.json()).then(function (d) {
+                if (d.status !== 'ok') { showToast(d.message || '合并失败'); $btn.prop('disabled', false).text('重试'); return; }
+                $btn.closest('.nav-dup-group').remove();
+                const left = $('#navDupWrap .nav-dup-group').length;
+                if (left) $('#navDupWrap .nav-dup-head').text('重复站点(' + left + ' 组)');
+                showToast('已收进休眠 ' + ((d.archived || []).length) + ' 条');
+                if (!left) {
+                    $('#navDupWrap').html('<div class="small text-muted p-2">✨ 重复已清完。休眠的站在「保养」最下方，可随时唤醒。</div>');
+                }
+            }).catch(function () { showToast('合并失败，稍后再试'); $btn.prop('disabled', false).text('重试'); });
+        });
+    });
 
     // URL 卫生(2026-10-26 点单 2):扫描跟踪参数/尾斜杠/大写 host,确认后批量规范化
     function hygieneLoad() {

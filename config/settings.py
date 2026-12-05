@@ -12,6 +12,7 @@
 """
 
 import os
+import sys
 import urllib.parse
 from pathlib import Path
 
@@ -172,6 +173,12 @@ if DATABASE_URL:
         raise RuntimeError(f'不支持的 DATABASE_URL 协议:{_scheme}(支持 postgres/postgresql/sqlite)')
 else:
     DATABASES = {'default': _sqlite_config(BASE_DIR / 'db.sqlite3')}
+
+# 跑测试一律用内存 SQLite:即便本机 .env 配了远程 Neon,也不该让 900+ 用例
+# 每条 SQL 都往返一次公网(实测全量 40 分钟)。测试库是每次现建的,不读生产数据,
+# 所以换引擎不损失覆盖;本地无 DATABASE_URL 时行为不变。
+if 'test' in sys.argv:
+    DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': ':memory:'}}
 
 
 # ---------------------------------------------------------------------------

@@ -454,7 +454,7 @@ document.documentElement.classList.add('nav-guest-mode');
             </div>
             <div class="nav-lazy-more">先显示前 {{ group.preview_count }} 个，正在加载剩余 {{ group.preview_remaining }} 个…</div>
             {% endif %}
-            <div class="nav-lazy-skeleton" role="status" aria-live="polite">
+            <div class="nav-lazy-skeleton" role="status" aria-live="polite" style="--lazy-n:{{ group.count }}">
                 <span class="nav-lazy-spinner" aria-hidden="true"></span>
                 <span class="nav-lazy-text">正在加载「{{ group.category }}」…</span>
                 <span class="text-muted small">{{ group.count }} 个站点</span>
@@ -739,9 +739,43 @@ document.documentElement.classList.add('nav-guest-mode');
     {# 命令面板(2026-11-20):Ctrl/Cmd+K,输入同样镜像进 #navSearch 的过滤管道,不另起一套匹配 #}
     <script src="{% static 'js/nav-cmd.js' %}?v={{ static_version }}"></script>
     {% load static %}<script id="navPetAiUrls" type="application/json">{"petGeo": "{% url 'api_nav_pet_geo' %}", "ipGeo": "{% url 'api_nav_pet_ip_geo' %}", "weather": "{% url 'api_nav_pet_weather' %}", "config": "{% url 'api_nav_pet_ai_config' %}", "aiConfig": "{% url 'api_nav_ai_config' %}", "endpointDelete": "{% url 'api_nav_ai_endpoint_delete' %}", "models": "{% url 'api_nav_ai_models' %}", "modelTest": "{% url 'api_nav_ai_model_test' %}", "logs": "{% url 'api_nav_ai_logs' %}", "chat": "{% url 'api_nav_pet_chat' %}", "quick": "{% url 'api_nav_pet_quick' %}", "whisper": "{% url 'api_nav_pet_whisper' %}", "balance": "{% url 'api_nav_pet_balance' %}", "brief": "{% url 'api_nav_pet_brief' %}", "dailyEn": "{% url 'api_nav_pet_daily_en' %}"}</script>
-    <script src="{% static 'js/calendar-converter.js' %}?v={{ static_version }}" defer></script>
-    <script src="{% static 'js/china-cities.js' %}?v={{ static_version }}" defer></script>
-    <script src="{% static 'js/pet.js' %}?v={{ static_version }}" defer></script>
+    {% comment %}
+    桌宠三件套按需加载(2026-12-05):关掉桌宠就不该为它付 ~350KB 下载+解析。
+    pet.js 依赖 calendar-converter / china-cities 已就绪,所以链式 onload 严格按序注入;
+    未加载期间给 navPetSay/navPetState 垫空函数,维护类脚本里的裸调用不会抛 TypeError。
+    开关 setPetOn 的 change 平时由 pet.js 绑定,没加载时由这里接管「第一次勾上」。
+    {% endcomment %}
+    <script>
+    (function () {
+        var base = '{% static "js/" %}', v = '?v={{ static_version }}';
+        var names = ['calendar-converter', 'china-cities', 'pet'];
+        window.navPetSay = window.navPetSay || function () {};
+        window.navPetState = window.navPetState || function () {};
+        window.petNotify = window.petNotify || function () {};
+        var loaded = false;
+        function inject(i) {
+            if (i >= names.length) return;
+            var s = document.createElement('script');
+            s.src = base + names[i] + '.js' + v;
+            s.async = false;
+            s.onload = s.onerror = function () { inject(i + 1); };
+            document.body.appendChild(s);
+        }
+        window.navLoadPet = function () {
+            if (loaded) return;
+            loaded = true;
+            inject(0);
+        };
+        if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet();
+        document.addEventListener('change', function (e) {
+            if (!e.target || e.target.id !== 'setPetOn') return;
+            if (e.target.checked) { localStorage.setItem('navPetOn', '1'); window.navLoadPet(); }
+        });
+        window.addEventListener('storage', function (e) {
+            if (e.key === 'navPetOn' && e.newValue !== '0') window.navLoadPet();
+        });
+    })();
+    </script>
 
 {% if nav_guest_mode %}
 <!-- 游客 WebDAV：前端直连，配置只存 localStorage；与「整包备份」共用同一格式 -->
@@ -1205,6 +1239,23 @@ document.documentElement.classList.add('nav-guest-mode');
                 </div>
                 <div class="tab-pane fade" id="setTabSort" role="tabpanel">
                     <div class="nav-set-grid">
+                    {% if not nav_guest_mode %}
+                    {% comment %}
+                    一键收藏(2026-12-05):逛站时不用切回来新建。href 由 nav-sites.js 按当前部署拼,
+                    并给一个只读输入框兜底(有些浏览器拖不动 javascript: 链接)。
+                    {% endcomment %}
+                    <div class="nav-set-card">
+                        <div class="nav-set-card-h">一键收藏</div>
+                        <div class="form-text small mb-2" style="margin-left:0">
+                            把这颗按钮拖到浏览器书签栏。以后在任意网页点它，会带着网址、标题、简介回到这里，选好分类保存就行。
+                        </div>
+                        <a class="btn btn-sm btn-outline-primary w-100" id="navBookmarklet" draggable="true" role="button">
+                            <i class="fas fa-bookmark me-1"></i>收藏到{{ nav_brand_name }}
+                        </a>
+                        <div class="form-text small mt-2 mb-0">拖不动就右键书签栏 → 添加网页，把下面这段粘进地址栏。</div>
+                        <input type="text" class="form-control form-control-sm mt-1" id="navBookmarkletCode" readonly aria-label="收藏书签代码">
+                    </div>
+                    {% endif %}
                     <div class="nav-set-card">
                         <div class="nav-set-card-h">分类排序</div>
                     {% if nav_guest_mode %}
@@ -1366,6 +1417,11 @@ document.documentElement.classList.add('nav-guest-mode');
             <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navHygieneTabBtn" title="扫描全库可清理的 URL:跟踪参数(utm_*)/尾斜杠/大写域名，确认后批量规范化"><i class="fas fa-broom me-1"></i>URL 卫生</button>
         </div>
         <div id="navBasketList"></div>
+        {% comment %}
+        重复站点(2026-12-05):同一网址的不同写法/重复收藏。只列同一条,不做同域名聚簇。
+        合并 = 其余休眠,不删数据,「休眠中」可原样唤醒。
+        {% endcomment %}
+        <div id="navDupWrap" class="d-none"></div>
         <div id="navHealthList" class="d-none"></div>
         <!-- 休眠区：挂在「🩺 保养」页签下方(不新开第四个页签)。休眠站不进分类,
              名称/网址/子页/备用/星标/体检记录一律原样留着，唤醒即回原来的分类。 -->
@@ -1613,7 +1669,7 @@ document.documentElement.classList.add('nav-guest-mode');
     <script id="navIeUrls" type="application/json">{"export": "{% url 'nav_export' %}", "exportBookmark": "{% url 'api_nav_export_bookmark' %}", "import": "{% url 'nav_import' %}", "reset": "{% url 'nav_reset' %}", "fetchMeta": "{% url 'nav_fetch_meta' %}", "logout": "{% url 'nav_logout' %}", "home": "{% url 'nav_sites' %}"}</script>
     <script src="{% static 'js/import-export.js' %}?v={{ static_version }}" defer></script>
     {# 体检篮/健康总览/点击热力 JS(2026-10-25 brainstorm 落地) #}
-    <script id="navHealthUrls" type="application/json">{"delete": "{% url 'nav_delete' %}", "restore": "{% url 'nav_restore' %}", "swap": "{% url 'api_nav_alt_swap' %}", "hygieneScan": "{% url 'api_nav_hygiene' %}", "hygieneApply": "{% url 'api_nav_hygiene' %}", "archive": "{% url 'api_nav_archive' %}"}</script>
+    <script id="navHealthUrls" type="application/json">{"delete": "{% url 'nav_delete' %}", "restore": "{% url 'nav_restore' %}", "swap": "{% url 'api_nav_alt_swap' %}", "hygieneScan": "{% url 'api_nav_hygiene' %}", "hygieneApply": "{% url 'api_nav_hygiene' %}", "archive": "{% url 'api_nav_archive' %}", "duplicates": "{% url 'api_nav_duplicates' %}"}</script>
     <script src="{% static 'js/health.js' %}?v={{ static_version }}" defer></script>
     {# 多选批量操作 JS(2026-10-26 点单 1) #}
     <script id="navBatchUrls" type="application/json">{"batch": "{% url 'api_nav_batch' %}"}</script>

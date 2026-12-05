@@ -106,6 +106,8 @@ jQuery(function ($) {
     // 并发只给 2 —— 服务端是同步 WSGI,4 条并发就可能把 worker 占满,入库批次跟着排队。
     const BM_META_CONCURRENCY = 2;
     const BM_META_BUDGET_MS = 4 * 60 * 1000;
+    // 2026-12-05:不再往简介里塞「书签分类:xxx」占位(用户要求卡片别显示这行)。
+    // 旧数据里可能还留着这种文案,仍要能被认成"没有真简介",所以前缀照旧保留。
     const BM_FALLBACK_DESC = '书签分类:';   // 与后端 NAV_FALLBACK_DESC_PREFIX 同义
     let bmMetaAbort = false;   // 抓简介阶段被取消
     let bmAbortAll = false;    // 整个导入被取消(关掉预览框)
@@ -173,8 +175,9 @@ jQuery(function ($) {
                 if (holder && !holder.querySelector('dl')) {
                     desc = (holder.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 200);
                 }
+                // 书签没有 <DD> 就留空:分类路径已经写进 category/subcat,不必再抄一遍当简介
                 out.push({name: (a.textContent || '').trim(), url: a.getAttribute('href'),
-                          description: desc || (subcat || category ? ('书签分类:' + (subcat || category)) : ''),
+                          description: desc,
                           category: category || '未分类', subcat: subcat || ''});
             }
         }

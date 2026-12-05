@@ -34,6 +34,7 @@ urlpatterns = [
     path('api/nav/batch/', views.api_nav_batch, name='api_nav_batch'),
     path('api/nav/archive/', views.api_nav_archive, name='api_nav_archive'),
     path('api/nav/hygiene/', views.api_nav_hygiene, name='api_nav_hygiene'),
+    path('api/nav/duplicates/', views.api_nav_duplicates, name='api_nav_duplicates'),
     path('api/nav/link-adopt/', views.nav_link_adopt, name='nav_link_adopt'),
     path('api/nav/export/', views.nav_export, name='nav_export'),
     path('api/nav/export-bookmark/', views.nav_export_bookmark, name='api_nav_export_bookmark'),

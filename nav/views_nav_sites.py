@@ -1085,6 +1085,92 @@ def api_nav_hygiene(request):
     return JsonResponse({'status': 'ok', 'applied': applied})
 
 
+def _nav_dup_key(url):
+    """重复判定用的归一化键(2026-12-05):忽略协议、www.、末尾斜杠、#片段和跟踪参数,
+    其余查询串保留 —— 同一页面 ?id=1 / ?id=2 是两个内容,不能一概算重复。
+    与 `_hygiene_url` 的区别:那个要把 URL 改成一个更好看的版本,这个只用于配对,不改数据。"""
+    from urllib.parse import urlsplit, parse_qsl, urlencode
+    parts = urlsplit(str(url or '').strip())
+    if parts.scheme.lower() not in ('http', 'https') or not parts.netloc:
+        return ''
+    try:
+        host = (parts.hostname or '').lower()
+        port = parts.port
+    except ValueError:
+        return ''
+    if host.startswith('www.'):
+        host = host[4:]
+    if port and not ((port == 80 and parts.scheme.lower() == 'http')
+                     or (port == 443 and parts.scheme.lower() == 'https')):
+        host = '%s:%d' % (host, port)
+    path = parts.path.rstrip('/') or '/'
+    qs = [(k, v) for k, v in parse_qsl(parts.query, keep_blank_values=True)
+          if k.lower() not in _HYGIENE_TRACK_KEYS and not k.lower().startswith(_HYGIENE_TRACK_PREFIXES)]
+    qs.sort()   # 参数顺序不同仍是同一条链接
+    return host + path + (('?' + urlencode(qs)) if qs else '')
+
+
+@require_http_methods(['GET', 'POST'])
+def api_nav_duplicates(request):
+    """重复站点(2026-12-05):GET 按归一化 URL 找库内重复;POST {keep, drop[]} 保留一条、其余休眠。
+
+    这里只做「同一条网址的不同写法/重复收藏」,不做同域名聚簇 —— 同一站点的不同页面
+    是正常收藏,聚簇会天天误报。合并也不删数据:被合并的只是 archived_at 打上时间,
+    随时能在「保养 → 休眠中」原样唤醒。"""
+    sites = list(NavSite.objects.filter(archived_at__isnull=True).order_by('id'))
+    if request.method == 'GET':
+        buckets = {}
+        for s in sites:
+            key = _nav_dup_key(s.url)
+            if key:
+                buckets.setdefault(key, []).append(s)
+        groups = []
+        for key, rows in buckets.items():
+            if len(rows) < 2:
+                continue
+            rows.sort(key=lambda s: (-s.click_count, s.id))   # 默认推荐保留点得最多的那条
+            groups.append({'key': key, 'sites': [
+                {'id': s.id, 'name': s.name, 'url': s.url, 'category': s.category,
+                 'subcat': s.subcat, 'clicks': s.click_count} for s in rows]})
+        groups.sort(key=lambda g: (-len(g['sites']), g['key']))
+        return JsonResponse({'status': 'ok', 'scanned': len(sites), 'groups': groups[:200]})
+
+    data, err = _json_body(request)
+    if err:
+        return err
+    try:
+        keep = int(data.get('keep'))
+    except (TypeError, ValueError):
+        return JsonResponse({'status': 'error', 'message': '无效的保留项'}, status=400)
+    raw_drop = data.get('drop')
+    if not isinstance(raw_drop, list) or not raw_drop:
+        return JsonResponse({'status': 'error', 'message': '没有要合并的条目'}, status=400)
+    drop_ids = []
+    for x in raw_drop[:200]:
+        try:
+            i = int(x)
+        except (TypeError, ValueError):
+            continue
+        if i != keep:
+            drop_ids.append(i)
+    keep_obj = NavSite.objects.filter(id=keep).first()
+    if not keep_obj:
+        return JsonResponse({'status': 'error', 'message': '保留项不存在'}, status=404)
+    key = _nav_dup_key(keep_obj.url)
+    if not key:
+        return JsonResponse({'status': 'error', 'message': '保留项网址无法归一化'}, status=400)
+    now = timezone.now()
+    archived = []
+    with transaction.atomic():
+        for s in NavSite.objects.filter(id__in=drop_ids):
+            if _nav_dup_key(s.url) != key:
+                continue   # 页面打开期间数据变过:只合并同一个键,绝不误休眠别的站
+            s.archived_at = now
+            s.save(update_fields=['archived_at'])
+            archived.append(s.id)
+    return JsonResponse({'status': 'ok', 'kept': keep, 'archived': archived})
+
+
 @require_POST
 def api_nav_click(request):
     """点击埋点:卡片被点开一次,click_count + 1(「按常用度排序」的数据来源)。"""

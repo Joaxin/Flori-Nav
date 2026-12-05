@@ -78,6 +78,9 @@ logs/
 # Tailwind 预编译依赖
 node_modules/
 
+# collectstatic 产物（Vercel 构建时生成，不进仓库）
+staticfiles_build/
+
 # 游客页切换「仅内置」时保留的完整快照缓存（含完整站点清单，不进仓库）
 nav/.cache/
 
