@@ -3688,9 +3688,9 @@ $(function() {
             clone.querySelectorAll('.toc-num, .badge, .toc-count, .count, [class*="count"]').forEach(function(n) { n.remove(); });
             return clone.textContent.trim();
         }
-        // 2026-11-24 按用户口径:面包屑就是「我现在在哪」,只显示当前分类(一层)也要给;
-        // 只有真的拿不到任何层级时才隐藏。
-        if (!levels.length) {
+        // 2026-12-05:一层面包屑(只有当前大类)和紧随其后的分类标题完全重复,看着像一条
+        // 没计数的空标题;至少两级(大类/二级或三级)才显示。拿不到层级同样隐藏。
+        if (levels.length < 2) {
             $crumb.addClass('d-none').attr('aria-hidden', 'true');
             return;
         }
