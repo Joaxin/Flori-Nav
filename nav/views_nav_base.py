@@ -6,7 +6,7 @@
 
 
 from .models import NavSite, NavCategory, NavTool, NavAiConfig
-from .nav_data import DEFAULT_SITES
+from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
@@ -198,6 +198,37 @@ def _seed_nav_sites():
     return len(DEFAULT_SITES)
 
 
+def _repair_split_builtins():
+    """把被导入/AI 分类拆到别的大类的内置站点收回「内置网站」。
+
+    只在「内置网站」这一组仍存在、而部分内置站点跑到别的分类时动手；
+    整个内置分类被主人改过名时不动，避免把正常改名误判成拆分。
+    """
+    builtin_rows = list(NavSite.objects.filter(is_builtin=True))
+    categories = {site.category for site in builtin_rows}
+    if len(categories) < 2 or NAV_BUILTIN_CATEGORY not in categories:
+        return 0
+    seeds = {item['url']: item for item in DEFAULT_SITES}
+    repaired = 0
+    for site in builtin_rows:
+        if site.category == NAV_BUILTIN_CATEGORY:
+            continue
+        seed = seeds.get(site.url)
+        if not seed:
+            continue
+        site.name = seed['name']
+        site.category = seed['category']
+        site.subcat = seed.get('subcat', '')
+        site.description = seed.get('description', '')
+        site.tags = seed.get('tags') or []
+        site.children = seed.get('children') or []
+        site.alternates = seed.get('alternates') or []
+        site.save(update_fields=['name', 'category', 'subcat', 'description',
+                                 'tags', 'children', 'alternates'])
+        repaired += 1
+    return repaired
+
+
 def _normalize_nav_url(url):
     url = (url or '').strip()
     if url and not url.startswith(('http://', 'https://')):
@@ -326,6 +357,7 @@ def _site_row(s):
             'icon_size': s.icon_size,
             'children': s.children or [], 'alternates': s.alternates or [],
             'tags': s.tags or [],
+            'is_builtin': bool(s.is_builtin),
             'order': s.order, 'click_count': s.click_count,
             # 休眠状态必须跟着走(v10 新增键):否则换机后收起来的站全部自己复活
             'archived': s.archived_at.isoformat() if s.archived_at else ''}

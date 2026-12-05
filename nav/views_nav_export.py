@@ -9,7 +9,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_tools import _nav_tool_sanitize_text
 
 from .models import NavSite, NavCategory, NavTool, NavAiConfig
-from .nav_data import NAV_BUILTIN_CATEGORY
+from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.db import IntegrityError, transaction
 from django.http import HttpResponse, JsonResponse
 from html import unescape as _html_unescape, escape as _html_escape
@@ -150,6 +150,8 @@ def nav_import(request):
     created_count = 0
     updated_count = 0
     wiped_count = 0
+    skipped_builtin = 0
+    builtin_urls = {item['url'] for item in DEFAULT_SITES}
     # 覆盖导入(2026-11-24 用户点名):先清空现有站点再导入,和默认的「合并/upsert」二选一。
     # 只删 NavSite,分类显隐/排序(NavCategory)与工具保留 —— 那些是配置不是书签内容。
     wipe = request.POST.get('wipe') == '1'
@@ -162,11 +164,15 @@ def nav_import(request):
             if _u:
                 _need.append(_u)
     old_desc = dict(NavSite.objects.filter(url__in=_need).values_list('url', 'description')) if _need else {}
+    existing_builtin_urls = set(
+        NavSite.objects.filter(url__in=_need, is_builtin=True).values_list('url', flat=True)
+    ) if _need else set()
     with transaction.atomic():
         if wipe:
             wiped_count = NavSite.objects.count()
             NavSite.objects.all().delete()
             old_desc = {}
+            existing_builtin_urls = set()
         for item in sites:
             if not isinstance(item, dict):
                 continue
@@ -174,7 +180,16 @@ def nav_import(request):
             url = _normalize_nav_url(item.get('url'))
             if not name or not url:
                 continue
+            incoming_builtin = bool(item.get('is_builtin')) and url in builtin_urls
+            # 浏览器书签/第三方书签的 JSON 不带 is_builtin。同 URL 命中内置站点时，
+            # 不能拿它改名换分类，否则「内置网站」会被拆成多组（2026-12-05 用户截图）。
+            # 只有本应用自己导出的备份（行上带 is_builtin: true）才允许更新内置条目。
+            if url in existing_builtin_urls and not incoming_builtin:
+                skipped_builtin += 1
+                continue
             defaults = _site_defaults(item)
+            if incoming_builtin:
+                defaults['is_builtin'] = True
             # 有了「导入时抓简介」之后,payload 一定带 description。两种东西不能盖掉真简介:
             #   1) 空串(没勾抓取 / 抓取失败);
             #   2) 「书签分类:xxx」兜底文案(浏览器书签没有 <DD> 时前端填的占位)。
@@ -228,7 +243,7 @@ def nav_import(request):
             pairs = _parse_category_order_items(category_order[:200])
             if pairs:
                 _save_category_order(pairs)
-    return JsonResponse({'status': 'success', 'created': created_count, 'updated': updated_count, 'wiped': wiped_count})
+    return JsonResponse({'status': 'success', 'created': created_count, 'updated': updated_count, 'wiped': wiped_count, 'skipped_builtin': skipped_builtin})
 
 
 @require_POST

@@ -379,6 +379,7 @@ class NavExportBuiltinTests(TestCase):
         item = next(s for s in payload['sites'] if s['url'] == site.url)
         self.assertEqual(site.name, item['name'])
         self.assertEqual('https://icon.example/x.png', item['favicon'])
+        self.assertTrue(item['is_builtin'])
         # 导入回库:更新到同一内置条目,is_builtin 不被导入数据改动
         upload = SimpleUploadedFile('nav.json', json.dumps(payload, ensure_ascii=False).encode('utf-8'),
                                     content_type='application/json')

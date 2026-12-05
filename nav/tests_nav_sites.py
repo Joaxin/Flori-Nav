@@ -381,6 +381,24 @@ class NavSiteTests(TestCase):
         self.assertEqual(0, data['created'])
         self.assertEqual(1, data['updated'])
 
+    def test_bookmark_import_does_not_split_builtin_group(self):
+        """书签导入命中内置 URL 时不能改名/换分类:否则内置站点会被拆成两组。"""
+        builtin = NavSite.objects.get(url='https://chatgpt.com')
+        payload = {'format': 'pinsflora-nav', 'version': 1, 'sites': [
+            {'name': 'ChatGPT 书签', 'url': 'https://chatgpt.com',
+             'category': 'AI 与智能体', 'subcat': '对话与工作台'},
+            {'name': 'Imported', 'url': 'imported.example', 'category': '自定义'},
+        ]}
+        upload = SimpleUploadedFile('bookmarks.json',
+                                    json.dumps(payload, ensure_ascii=False).encode('utf-8'),
+                                    content_type='application/json')
+        data = json.loads(self.client.post(reverse('nav_import'), {'nav_file': upload}).content)
+        self.assertEqual(1, data['created'])
+        self.assertEqual(0, data['updated'])
+        self.assertEqual(1, data['skipped_builtin'])
+        builtin.refresh_from_db()
+        self.assertEqual(('ChatGPT', '内置网站', ''), (builtin.name, builtin.category, builtin.subcat))
+
     def test_import_rejects_bad_json(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
         upload = SimpleUploadedFile('nav.json', b'{not json', content_type='application/json')

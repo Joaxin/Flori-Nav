@@ -683,7 +683,7 @@ def api_nav_ai_classify_items(request):
     except (TypeError, ValueError):
         limit = 60
     limit = max(1, min(limit, NAV_AI_CLASSIFY_LIMIT_MAX))
-    qs = NavSite.objects.filter(archived_at__isnull=True)
+    qs = NavSite.objects.filter(archived_at__isnull=True).exclude(is_builtin=True)
     if scope == 'uncategorized':
         qs = qs.filter(category__in=list(NAV_AI_CLASSIFY_UNSET))
     elif scope == 'category' and category:
@@ -828,8 +828,13 @@ def api_nav_ai_classify_apply(request):
     if not plan:
         return JsonResponse({'status': 'error', 'message': '没有可应用的变更'}, status=400)
     updated = 0
+    skipped_builtin = 0
     with transaction.atomic():
         for site in NavSite.objects.filter(id__in=list(plan)):
+            if site.is_builtin:
+                # 内置站点固定归「内置网站」，AI 分类不能把它们拆到别的大类
+                skipped_builtin += 1
+                continue
             target = plan[site.id]
             fields = []
             if site.category != target['category']:
@@ -845,5 +850,6 @@ def api_nav_ai_classify_apply(request):
                 continue
             site.save(update_fields=fields)
             updated += 1
-    return JsonResponse({'status': 'ok', 'updated': updated, 'requested': len(plan)})
+    return JsonResponse({'status': 'ok', 'updated': updated, 'requested': len(plan),
+                         'skipped_builtin': skipped_builtin})
 

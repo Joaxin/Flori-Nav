@@ -244,3 +244,35 @@ class ClassifyApplyTests(TestCase):
         self.assertEqual(400, self._post([{'id': self.site.id, 'category': ''}]).status_code)
         self.site.refresh_from_db()
         self.assertEqual('未分类', self.site.category)
+
+
+class ClassifyBuiltinGuardTests(TestCase):
+    """内置站点固定归「内置网站」,AI 分类既不能选中也不能改动它们。"""
+
+    def setUp(self):
+        self.builtin = NavSite.objects.create(
+            name='ChatGPT', url='https://chatgpt.com', category='内置网站', is_builtin=True)
+        self.custom = NavSite.objects.create(
+            name='Figma', url='https://figma.com', category='设计')
+
+    def _items(self):
+        return self.client.post(reverse('api_nav_ai_classify_items'),
+                                data=_json.dumps({'scope': 'all'}),
+                                content_type='application/json').json()
+
+    def test_items_exclude_builtin(self):
+        data = self._items()
+        self.assertEqual(1, data['total'])
+        self.assertEqual([self.custom.id], [row['id'] for row in data['items']])
+
+    def test_apply_skips_builtin(self):
+        data = self.client.post(
+            reverse('api_nav_ai_classify_apply'),
+            data=_json.dumps({'rows': [{'id': self.builtin.id,
+                                       'category': 'AI 与智能体',
+                                       'subcat': '对话与工作台'}]}),
+            content_type='application/json').json()
+        self.assertEqual(0, data['updated'])
+        self.assertEqual(1, data['skipped_builtin'])
+        self.builtin.refresh_from_db()
+        self.assertEqual(('内置网站', ''), (self.builtin.category, self.builtin.subcat))

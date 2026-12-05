@@ -6,10 +6,13 @@
 """
 
 from django.test import TestCase
+from django.apps import apps
+from django.urls import reverse
+from importlib import import_module
 
 from .models import NavSite
 from .nav_data import DEFAULT_SITES
-from .views_nav_base import _seed_nav_sites
+from .views_nav_base import _repair_split_builtins, _seed_nav_sites
 
 
 class SeedGuardTests(TestCase):
@@ -42,3 +45,54 @@ class SeedGuardTests(TestCase):
         # 平铺:不再分二级分类,否则目录里又会多一层分组
         self.assertEqual({''}, set(NavSite.objects.values_list('subcat', flat=True)))
         self.assertEqual(len(DEFAULT_SITES), NavSite.objects.count())
+
+
+class RestoreSplitBuiltinMigrationTests(TestCase):
+    """0019:被导入/AI 分类拆走的内置站点要回到「内置网站」并恢复种子字段。"""
+
+    def test_restores_moved_builtin(self):
+        seed = next(item for item in DEFAULT_SITES if item['name'] == '豆包')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='doubao.com', url=seed['url'],
+                                       category='AI 与智能体',
+                                       subcat='对话与工作台 / 主力通用与研究对话',
+                                       is_builtin=True)
+        restore = import_module(
+            'nav.migrations.0019_restore_split_builtin_sites').restore_split_builtins
+        restore(apps, None)
+        moved.refresh_from_db()
+        self.assertEqual(seed['name'], moved.name)
+        self.assertEqual(seed['category'], moved.category)
+        self.assertEqual(seed.get('subcat', ''), moved.subcat)
+        self.assertTrue(moved.is_builtin)
+
+
+class RuntimeBuiltinRepairTests(TestCase):
+    """即使没跑到 0019 迁移，主人下次打开首页也会把被拆走的内置站点收回。"""
+
+    def test_repair_split_builtin_on_page_load(self):
+        seed = next(item for item in DEFAULT_SITES if item['name'] == 'Kimi')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='kimi.com', url=seed['url'],
+                                       category='AI 与智能体',
+                                       subcat='对话与工作台 / 主力通用与研究对话',
+                                       is_builtin=True)
+        self.assertEqual(1, _repair_split_builtins())
+        moved.refresh_from_db()
+        self.assertEqual(seed['name'], moved.name)
+        self.assertEqual(seed['category'], moved.category)
+        self.assertEqual('', moved.subcat)
+
+    def test_page_load_triggers_repair(self):
+        seed = next(item for item in DEFAULT_SITES if item['name'] == 'Gemini')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='gemini.google.com', url=seed['url'],
+                                       category='AI 与智能体', subcat='对话',
+                                       is_builtin=True)
+        self.assertEqual(200, self.client.get(reverse('nav_sites')).status_code)
+        moved.refresh_from_db()
+        self.assertEqual((seed['name'], seed['category'], ''),
+                         (moved.name, moved.category, moved.subcat))

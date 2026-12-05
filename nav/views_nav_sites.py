@@ -4,7 +4,7 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import NAV_SITE_ORDER_MAX, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_children, _clean_nav_note, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
+from .views_nav_base import NAV_SITE_ORDER_MAX, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_children, _clean_nav_note, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _repair_split_builtins, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_base import NAV_SEARCH_ENGINES
@@ -165,6 +165,7 @@ def nav_sites(request):
         return nav_render_guest(request)
     if not NavSite.objects.exists():
         _seed_nav_sites()
+    _repair_split_builtins()
     # 拖拽排序过的(order 非空)排前,未排的按 分类+名称 垫底
     by_cat, cat_urls, cat_child_urls, cat_subs, site_map = _collect_site_index(
         NavSite.objects.filter(archived_at__isnull=True).order_by(
