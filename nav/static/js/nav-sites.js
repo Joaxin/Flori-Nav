@@ -2842,6 +2842,61 @@ $(function() {
         navSaveCategoryOrder();
     });
 
+    // ===== 分类菜单:页面只保留一份 <template>,点击分类「···」时克隆到 body 并定位 =====
+    // 2026-12-11:40 个分类原来各带一份 1KB 的 dropdown,首屏 HTML 白付 42KB。
+    (function () {
+        function closeCatMenu() {
+            var el = document.getElementById('navCatMenuGlobal');
+            if (!el) return;
+            el.classList.remove('show');
+            if (el._owner) el._owner.setAttribute('aria-expanded', 'false');
+        }
+        function ensureCatMenu() {
+            var el = document.getElementById('navCatMenuGlobal');
+            if (el) return el;
+            var tpl = document.getElementById('navCatMenuTpl');
+            if (!tpl || !tpl.content) return null;
+            el = tpl.content.firstElementChild.cloneNode(true);
+            el.id = 'navCatMenuGlobal';
+            el.classList.add('nav-menu-portal');
+            document.body.appendChild(el);
+            return el;
+        }
+        $(document).on('click', '.nav-cat-more[data-cat-menu]', function (e) {
+            e.preventDefault();
+            var btn = this;
+            var cat = String($(btn).data('cat-menu') || '');
+            var el = ensureCatMenu();
+            if (!el || !cat) return;
+            if (el.classList.contains('show') && el._owner === btn) { closeCatMenu(); return; }
+            if (el._owner) el._owner.setAttribute('aria-expanded', 'false');
+            el._owner = btn;
+            el.setAttribute('data-cat', cat);
+            $(el).find('[data-cat-act]').attr('data-cat', cat);
+            el.classList.add('show');
+            var r = btn.getBoundingClientRect();
+            var w = el.offsetWidth, h = el.offsetHeight;
+            var left = Math.max(8, Math.min(r.right - w, window.innerWidth - w - 8));
+            var top = r.bottom + 4;
+            if (top + h > window.innerHeight - 8 && r.top - h - 4 >= 8) top = r.top - h - 4;
+            el.style.position = 'fixed';
+            el.style.left = left + 'px';
+            el.style.top = top + 'px';
+            el.style.right = 'auto';
+            el.style.bottom = 'auto';
+            el.style.margin = '0';
+            el.style.zIndex = '1090';
+            btn.setAttribute('aria-expanded', 'true');
+        });
+        $(document).on('click', '#navCatMenuGlobal [data-cat-act]', function () { closeCatMenu(); });
+        $(document).on('click', function (e) {
+            var el = document.getElementById('navCatMenuGlobal');
+            if (!el || !el.classList.contains('show')) return;
+            if (e.target.closest('#navCatMenuGlobal') || e.target.closest('.nav-cat-more')) return;
+            closeCatMenu();
+        });
+    })();
+
     // ===== 卡片右键菜单已统一到 static/js/card-menu.js(2026-11-13) =====
     // 这里原来还有一套 .nav-ctx 右键菜单,和 card-menu.js 同时监听 contextmenu:
     // 右键会在同一位置弹出两层菜单(1080 / 1085),看起来就是"菜单打架"。
@@ -3120,13 +3175,35 @@ $(function() {
         });
     });
 
-    let catUrls = {}, catChildUrls = {}, siteMap = {};
-    try {
-        catUrls = JSON.parse(document.getElementById('navCatUrls').textContent) || {};
-        catChildUrls = JSON.parse(document.getElementById('navCatChildUrls').textContent) || {};
-        siteMap = JSON.parse(document.getElementById('navSiteMap').textContent) || {};
-    } catch (err) {}
-    window.siteMap = siteMap; window.catUrls = catUrls; window.catChildUrls = catChildUrls;   // linktest.js 取用
+    // 链接测活数据(2026-12-11):不再内联进首页,打开测活弹窗时才拉 /api/nav/link-index/。
+    // 先挂空对象并保持引用稳定:linktest.js 里 const siteMap = window.siteMap 拿的是同一个对象,
+    // 拉回后原地填充,引用不会失效。
+    const catUrls = window.catUrls = window.catUrls || {};
+    const catChildUrls = window.catChildUrls = window.catChildUrls || {};
+    const siteMap = window.siteMap = window.siteMap || {};
+    let navLinkIndexPromise = null;
+    window.navEnsureLinkIndex = function () {
+        if (navLinkIndexPromise) return navLinkIndexPromise;
+        const url = (typeof NAV_SITE_URLS !== 'undefined' && NAV_SITE_URLS) ? NAV_SITE_URLS.linkIndex : '';
+        if (!url) return Promise.reject(new Error('未配置 linkIndex'));
+        navLinkIndexPromise = fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+            .then(function (r) {
+                if (!r.ok) throw new Error('HTTP ' + r.status);
+                return r.json();
+            })
+            .then(function (d) {
+                function fill(target, src) {
+                    Object.keys(target).forEach(function (k) { delete target[k]; });
+                    Object.assign(target, src || {});
+                }
+                fill(catUrls, d.catUrls);
+                fill(catChildUrls, d.catChildUrls);
+                fill(siteMap, d.siteMap);
+                return d;
+            })
+            .catch(function (err) { navLinkIndexPromise = null; throw err; });
+        return navLinkIndexPromise;
+    };
 
     // 齿轮快捷下拉:明暗只留一档「跟随系统」(2026-11-24 用户点名:三档和皮肤重叠)。
     // manual = 不跟随、固定浅色;想要深色去选「水墨」「书房」皮肤。

@@ -9,10 +9,13 @@
 <link rel="stylesheet" href="{% static 'css/nav-skins.css' %}?v={{ static_version }}">
 <link rel="stylesheet" href="{% static 'css/nav-tags.css' %}?v={{ static_version }}">
 <link rel="stylesheet" href="{% static 'css/nav-modal-scroll.css' %}?v={{ static_version }}">
+{# 首屏提速(2026-12-11):两个最大的核心脚本在 <head> 就预加载,不必等 700KB HTML 解析到尾部才发现 #}
+<link rel="preload" as="script" href="{% static 'js/nav-sites.js' %}?v={{ static_version }}">
+<link rel="preload" as="script" href="{% static 'js/stars-filter.js' %}?v={{ static_version }}">
 <script src="{% static 'js/nav-presets.js' %}?v={{ static_version }}"></script>
-<script src="{% static 'js/nav-widgets.js' %}?v={{ static_version }}" defer></script>
-<script src="{% static 'js/nav-tags.js' %}?v={{ static_version }}" defer></script>
-<script src="{% static 'js/nav-cascade.js' %}?v={{ static_version }}" defer></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/nav-widgets.js' %}?v={{ static_version }}"></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/nav-tags.js' %}?v={{ static_version }}"></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/nav-cascade.js' %}?v={{ static_version }}"></script>
 <script>try { window.NavPresets && window.NavPresets.migrate(); } catch (e) {}</script>
 {% if nav_guest_mode %}
 <style>
@@ -236,10 +239,8 @@ document.documentElement.classList.add('nav-guest-mode');
 <div class="nav-hub show-tools">
     <input type="file" id="navImportInput" accept="application/json,.json,.html,.htm" class="d-none">
     <input type="file" id="bmFileInput" accept=".html,.htm,text/html" class="d-none">
-    <script id="navCatUrls" type="application/json">{{ nav_cat_json|safe }}</script>
-    <script id="navCatChildUrls" type="application/json">{{ nav_cat_child_json|safe }}</script>
+    {# 链接测活的 大类网址/子页网址/网址→站点 三份数据(2026-12-11):改为打开弹窗时拉 /api/nav/link-index/ #}
     <script id="navCatSubs" type="application/json">{{ nav_cat_subs_json|safe }}</script>
-    <script id="navSiteMap" type="application/json">{{ nav_site_map_json|safe }}</script>
 
     <!-- 第二行：问候语(可关)+ 一个超级搜索框(站内 + 全网)+ 星标/最近使用 chips 居中次行
          2026-11-13 合并：原来「顶栏过滤框 + 中间全网搜索框」两个入口，提示语还被迫解释该用哪个;
@@ -359,7 +360,7 @@ document.documentElement.classList.add('nav-guest-mode');
             {% for tool in tools %}
             <div class="col-md-4 col-lg-3" data-site-item data-url="{% url 'nav_tool_open' tool.pk %}" data-name="{{ tool.name }}" data-initial="{{ tool.pinyin_initial }}" data-search="{{ tool.name }} {{ tool.description }} {{ tool.category }}">
                 <a class="site-card tool-card" href="{% url 'nav_tool_open' tool.pk %}" target="_blank" rel="noopener noreferrer">
-                    <div class="site-name">{% if tool.favicon %}<img class="site-fav" src="{{ tool.favicon }}" loading="lazy" decoding="async" alt="" onerror="this.remove()">{% else %}<i class="fas fa-wrench me-1 acc-ico"></i>{% endif %}{{ tool.name }} <span class="badge site-tag">本地托管</span></div>
+                    <div class="site-name">{% if tool.favicon %}<img class="site-fav" src="{{ tool.favicon }}" loading="lazy" decoding="async" alt="">{% else %}<i class="fas fa-wrench me-1 acc-ico"></i>{% endif %}{{ tool.name }} <span class="badge site-tag">本地托管</span></div>
                     {% if tool.description %}<div class="site-desc">{{ tool.description }}</div>{% endif %}
                     <div class="tool-meta">{{ tool.category }} · {% if tool.size >= 10240 %}{% widthratio tool.size 1024 1 %} KB{% else %}{{ tool.size }} B{% endif %}{% if tool.original_filename %} · {{ tool.original_filename }}{% endif %}</div>
                     <button type="button" class="site-star" data-url="{% url 'nav_tool_open' tool.pk %}" aria-label="加入常用收藏"><i class="far fa-star"></i></button>
@@ -431,19 +432,9 @@ document.documentElement.classList.add('nav-guest-mode');
             {# 分类改名在各档布局都露一个笔:门户/分栏已有「···」菜单,不重复 #}
             <button type="button" class="nav-cat-rename" data-cat-act="rename" data-cat="{{ group.category }}" data-tip="重命名分类" aria-label="重命名分类"><i class="fas fa-pen"></i></button>
             {# 分类就地操作：排序/显隐复用「全部设置 → 分类排序」的表单与接口，改名走 api/nav/category-rename/ #}
-            <div class="dropdown nav-cat-menu">
-                <button type="button" class="nav-cat-more" data-bs-toggle="dropdown" data-bs-auto-close="true" data-tip="分类操作&#10;新建站点 / 重命名 / 排序 / 隐藏" aria-label="分类操作"><i class="fas fa-ellipsis"></i></button>
-                <ul class="dropdown-menu dropdown-menu-end shadow-sm small">
-                    <li><button class="dropdown-item" type="button" data-cat-act="add"><i class="fas fa-plus me-2"></i>在此分类新建站点</button></li>
-                    <li><button class="dropdown-item" type="button" data-cat-act="rename"><i class="fas fa-pen me-2"></i>重命名分类</button></li>
-                    <li><button class="dropdown-item" type="button" data-cat-act="hide"><i class="fas fa-eye-slash me-2"></i>隐藏这个分类</button></li>
-                    {% if not nav_guest_mode %}
-                    <li><button class="dropdown-item" type="button" data-cat-act="sort" data-cat="{{ group.category }}"><i class="fas fa-grip-vertical me-2"></i>排序本分类站点</button></li>
-                    {% endif %}
-                    <li><hr class="dropdown-divider"></li>
-                    <li><button class="dropdown-item" type="button" data-cat-act="up"><i class="fas fa-arrow-up me-2"></i>上移</button></li>
-                    <li><button class="dropdown-item" type="button" data-cat-act="down"><i class="fas fa-arrow-down me-2"></i>下移</button></li>
-                </ul>
+            {# 2026-12-11:菜单从 40 份内联 DOM 收敛成页面底部一份 <template>，按钮只带分类名；点击时克隆并定位。 #}
+            <div class="nav-cat-menu">
+                <button type="button" class="nav-cat-more" data-cat-menu="{{ group.category }}" data-bs-toggle="dropdown" data-bs-auto-close="true" data-tip="分类操作&#10;新建站点 / 重命名 / 排序 / 隐藏" aria-label="分类操作" aria-expanded="false"><i class="fas fa-ellipsis"></i></button>
             </div>
         </div>
         <div class="cat-body{% if group.lazy %} nav-lazy-body{% endif %}" data-cat-no="{{ forloop.counter }}">
@@ -477,6 +468,19 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
     {% endfor %}
     </div><!-- /nav-cols -->
+    <template id="navCatMenuTpl">
+        <ul class="dropdown-menu nav-cat-menu-global shadow-sm small">
+            <li><button class="dropdown-item" type="button" data-cat-act="add"><i class="fas fa-plus me-2"></i>在此分类新建站点</button></li>
+            <li><button class="dropdown-item" type="button" data-cat-act="rename"><i class="fas fa-pen me-2"></i>重命名分类</button></li>
+            <li><button class="dropdown-item" type="button" data-cat-act="hide"><i class="fas fa-eye-slash me-2"></i>隐藏这个分类</button></li>
+            {% if not nav_guest_mode %}
+            <li><button class="dropdown-item" type="button" data-cat-act="sort"><i class="fas fa-grip-vertical me-2"></i>排序本分类站点</button></li>
+            {% endif %}
+            <li><hr class="dropdown-divider"></li>
+            <li><button class="dropdown-item" type="button" data-cat-act="up"><i class="fas fa-arrow-up me-2"></i>上移</button></li>
+            <li><button class="dropdown-item" type="button" data-cat-act="down"><i class="fas fa-arrow-down me-2"></i>下移</button></li>
+        </ul>
+    </template>
     <div class="text-center text-muted py-4 small d-none" id="navNoResult"><i class="far fa-face-meh me-1"></i>无匹配结果，换个关键词试试
       <div class="nav-empty-recs d-none" id="navNoResultRecs"></div>
     </div>
@@ -709,35 +713,74 @@ document.documentElement.classList.add('nav-guest-mode');
 {% block scripts %}
 {{ nav_site_urls|json_script:"navSiteUrls" }}
 {{ hidden_cat_names|json_script:"navHiddenCats" }}
-<script src="{% static 'js/nav-modal-move.js' %}?v={{ static_version }}"></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/nav-modal-move.js' %}?v={{ static_version }}"></script>
 <script src="{% static 'js/nav-sites.js' %}?v={{ static_version }}"></script>
 {# 目录滚动高亮 / 回到顶部 / 新站红点(2026-11-12) #}
-<script src="{% static 'js/nav-ux.js' %}?v={{ static_version }}"></script>
-<script src="{% static 'js/nav-fixbar.js' %}?v={{ static_version }}"></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/nav-ux.js' %}?v={{ static_version }}"></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/nav-fixbar.js' %}?v={{ static_version }}"></script>
 {# 统一 Tooltip(2026-11-13):只认 data-tip,纯图标按钮/状态点/收藏星/搜索问号共用一套手感；纯 DOM,无依赖 #}
-<script src="{% static 'js/nav-tip.js' %}?v={{ static_version }}"></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/nav-tip.js' %}?v={{ static_version }}"></script>
 {# 卡片右键/长按菜单(2026-11-12):取代卡片级拖拽 #}
-<script src="{% static 'js/card-menu.js' %}?v={{ static_version }}"></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/card-menu.js' %}?v={{ static_version }}"></script>
     {# 桌宠 JS 拆到 static/js/pet.js;URL 走配置岛(静态文件里禁模板标签)。主脚本在前=>ready 先注册先执行，pet.js 拿得到 window 上的共享工具 #}
     {# 星标/过滤/拖拽 JS 拆到 static/js/stars-filter.js(第五刀);必须先于 pet.js 加载(pet.js ready 取 window.navLsGet) #}
     {% load static %}<script id="navStarsUrls" type="application/json">{"move": "{% url 'api_nav_move' %}", "siteOrder": "{% url 'nav_site_order' %}", "categoryOrder": "{% url 'nav_category_order' %}", "categoryRename": "{% url 'nav_category_rename' %}", "subcatRename": "{% url 'nav_subcat_rename' %}"}</script>
     <script src="{% static 'js/nav-store.js' %}?v={{ static_version }}"></script>
     {# 足迹热力图 / 整包备份(2026-11-20):都只读写本机(navStore),不碰服务端 #}
     <script src="{% static 'js/footprint.js' %}?v={{ static_version }}"></script>
-    <script src="{% static 'js/nav-backup.js' %}?v={{ static_version }}"></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/nav-backup.js' %}?v={{ static_version }}"></script>
     {% if nav_guest_mode %}<script src="{% static 'js/nav-webdav.js' %}?v={{ static_version }}"></script>{% endif %}
     <script src="{% static 'js/stars-filter.js' %}?v={{ static_version }}"></script>
     {# 大页面分类级数据懒加载(2026-12-02):必须在 stars-filter 之后,过滤入口要读 window.navLazy #}
     <script src="{% static 'js/nav-lazy.js' %}?v={{ static_version }}"></script>
     {# 阶段二 就地组内排序(2026-12-04):依赖 navLazy 与 navStarsUrls.siteOrder，必须在两者之后 #}
-    <script src="{% static 'js/nav-site-sort.js' %}?v={{ static_version }}"></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/nav-site-sort.js' %}?v={{ static_version }}"></script>
     {% comment %}
     超级搜索框(2026-11-13):站内匹配面板 + 键盘导航。必须在 stars-filter.js 之后 ——
     它把输入值镜像进 #navSearch 的过滤管道，并要从捕获阶段抢在「↑↓ 选卡」之前。
     {% endcomment %}
     <script src="{% static 'js/nav-search.js' %}?v={{ static_version }}"></script>
     {# 命令面板(2026-11-20):Ctrl/Cmd+K,输入同样镜像进 #navSearch 的过滤管道,不另起一套匹配 #}
-    <script src="{% static 'js/nav-cmd.js' %}?v={{ static_version }}"></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/nav-cmd.js' %}?v={{ static_version }}"></script>
+    <script>
+    /* 首屏提速(2026-12-11):低频脚本只留占位(script[data-nav-lazy]),不在 DCL 前下载执行。
+       触发 = DOMContentLoaded 后空闲,或用户首次交互(pointerdown/keydown/touchstart);
+       按 DOM 顺序串行注入,原依赖顺序不变。 */
+    (function () {
+        var started = false, queue = null;
+        function collect() {
+            if (queue) return queue;
+            queue = [];
+            var nodes = document.querySelectorAll('script[data-nav-lazy]');
+            for (var i = 0; i < nodes.length; i++) queue.push(nodes[i].getAttribute('data-nav-lazy'));
+            return queue;
+        }
+        function kick() {
+            if (started) return;
+            started = true;
+            var list = collect(), i = 0;
+            (function next() {
+                if (i >= list.length) return;
+                var s = document.createElement('script');
+                s.src = list[i++];
+                s.async = false;
+                s.onload = next;
+                s.onerror = next;
+                document.head.appendChild(s);
+            })();
+        }
+        window.navLoadDeferred = kick;
+        ['pointerdown', 'keydown', 'touchstart'].forEach(function (ev) {
+            window.addEventListener(ev, kick, { once: true, passive: true, capture: true });
+        });
+        function boot() {
+            if (window.requestIdleCallback) window.requestIdleCallback(kick, { timeout: 1500 });
+            else setTimeout(kick, 200);
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot, { once: true });
+        else boot();
+    })();
+    </script>
     {% load static %}<script id="navPetAiUrls" type="application/json">{"petGeo": "{% url 'api_nav_pet_geo' %}", "ipGeo": "{% url 'api_nav_pet_ip_geo' %}", "weather": "{% url 'api_nav_pet_weather' %}", "config": "{% url 'api_nav_pet_ai_config' %}", "aiConfig": "{% url 'api_nav_ai_config' %}", "endpointDelete": "{% url 'api_nav_ai_endpoint_delete' %}", "models": "{% url 'api_nav_ai_models' %}", "modelTest": "{% url 'api_nav_ai_model_test' %}", "logs": "{% url 'api_nav_ai_logs' %}", "chat": "{% url 'api_nav_pet_chat' %}", "quick": "{% url 'api_nav_pet_quick' %}", "whisper": "{% url 'api_nav_pet_whisper' %}", "balance": "{% url 'api_nav_pet_balance' %}", "brief": "{% url 'api_nav_pet_brief' %}", "dailyEn": "{% url 'api_nav_pet_daily_en' %}"}</script>
     {% comment %}
     桌宠三件套按需加载(2026-12-05):关掉桌宠就不该为它付 ~350KB 下载+解析。
@@ -766,7 +809,15 @@ document.documentElement.classList.add('nav-guest-mode');
             loaded = true;
             inject(0);
         };
-        if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet();
+        /* 首屏提速:桌宠纯装饰,等 load 后空闲再拉;勾选开关/storage 事件仍立即加载。 */
+        function bootPet() {
+            if (window.requestIdleCallback) window.requestIdleCallback(function () { window.navLoadPet(); }, { timeout: 2500 });
+            else setTimeout(window.navLoadPet, 600);
+        }
+        if (localStorage.getItem('navPetOn') !== '0') {
+            if (document.readyState === 'complete') bootPet();
+            else window.addEventListener('load', bootPet, { once: true });
+        }
         document.addEventListener('change', function (e) {
             if (!e.target || e.target.id !== 'setPetOn') return;
             if (e.target.checked) { localStorage.setItem('navPetOn', '1'); window.navLoadPet(); }
@@ -830,6 +881,7 @@ document.documentElement.classList.add('nav-guest-mode');
 
 <!-- 全部设置抽屉：从齿轮下拉的「全部设置 →」打开。id 仍是 navSettingsMenu,
      原有 #navSettingsMenu 上的委托绑定(复选框重算界面模式、tab 记忆)全部照旧 -->
+{% spaceless %}
 <div class="offcanvas offcanvas-end" tabindex="-1" id="navSettingsMenu" aria-labelledby="navSettingsLabel">
     <div class="offcanvas-header border-bottom py-2">
         <h6 class="offcanvas-title" id="navSettingsLabel"><i class="fas fa-sliders me-2"></i>全部设置
@@ -1264,6 +1316,7 @@ document.documentElement.classList.add('nav-guest-mode');
                     <div class="form-text small mb-2" style="margin-left:0">调顺序/显隐后点"保存排序"生效；隐藏的分类不在页面显示</div>
                     {% endif %}
                     <ul class="list-unstyled mb-2" id="catOrderList" style="max-height: 300px; overflow: auto;">
+                        {% if nav_guest_mode %}
                         {% for c, is_hidden in cat_items %}
                         <li class="d-flex align-items-center justify-content-between gap-2 py-1{% if is_hidden %} cat-hidden{% endif %}" data-cat="{{ c }}">
                             <span class="d-flex align-items-center gap-1 min-w-0">
@@ -1272,11 +1325,66 @@ document.documentElement.classList.add('nav-guest-mode');
                             </span>
                             <span class="d-flex gap-1 flex-shrink-0">
                                 <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle" title="显示/隐藏" aria-label="显示或隐藏 {{ c }}"><i class="fas {% if is_hidden %}fa-eye-slash{% else %}fa-eye{% endif %}"></i></button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="重命名分类" aria-label="重命名 {{ c }}"><i class="fas fa-pen"></i></button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="重命名分类" aria-label="重命名分类 {{ c }}"><i class="fas fa-pen"></i></button>
                             </span>
                         </li>
                         {% endfor %}
+                        {% endif %}
                     </ul>
+                    {% if not nav_guest_mode %}
+                    {% comment %}2026-12-11:分类排序行改为按需生成,首屏 HTML 从约 27 KB 降到几 KB;
+                       生成发生在 nav-sites.js 的 ready 初始化之前,拖拽/显隐/改名的委托绑定保持不变。{% endcomment %}
+                    <script type="application/json" id="catOrderSeed">{{ cat_items_json|safe }}</script>
+                    <script>
+                    (function () {
+                        var list = document.getElementById('catOrderList');
+                        var seed = document.getElementById('catOrderSeed');
+                        if (!list || !seed) return;
+                        var rows;
+                        try { rows = JSON.parse(seed.textContent || '[]'); } catch (e) { return; }
+                        function icon(cls, title) {
+                            var i = document.createElement('i');
+                            i.className = 'fas ' + cls;
+                            i.title = title;
+                            return i;
+                        }
+                        rows.forEach(function (row) {
+                            var name = String(row.n == null ? '' : row.n);
+                            var li = document.createElement('li');
+                            li.className = 'd-flex align-items-center justify-content-between gap-2 py-1' + (row.h ? ' cat-hidden' : '');
+                            li.setAttribute('data-cat', name);
+                            var left = document.createElement('span');
+                            left.className = 'd-flex align-items-center gap-1 min-w-0';
+                            var grip = document.createElement('span');
+                            grip.className = 'cat-order-handle';
+                            grip.setAttribute('aria-hidden', 'true');
+                            grip.title = '拖拽排序';
+                            grip.appendChild(icon('fa-grip-vertical', '拖拽排序'));
+                            var label = document.createElement('span');
+                            label.className = 'small text-truncate';
+                            label.textContent = name;
+                            left.appendChild(grip); left.appendChild(label);
+                            var ops = document.createElement('span');
+                            ops.className = 'd-flex gap-1 flex-shrink-0';
+                            var toggle = document.createElement('button');
+                            toggle.type = 'button';
+                            toggle.className = 'btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle';
+                            toggle.title = '显示/隐藏';
+                            toggle.setAttribute('aria-label', '显示或隐藏 ' + name);
+                            toggle.appendChild(icon(row.h ? 'fa-eye-slash' : 'fa-eye', '显示/隐藏'));
+                            var rename = document.createElement('button');
+                            rename.type = 'button';
+                            rename.className = 'btn btn-sm btn-outline-secondary py-0 px-1 cat-rename';
+                            rename.title = '重命名分类';
+                            rename.setAttribute('aria-label', '重命名分类 ' + name);
+                            rename.appendChild(icon('fa-pen', '重命名分类'));
+                            ops.appendChild(toggle); ops.appendChild(rename);
+                            li.appendChild(left); li.appendChild(ops);
+                            list.appendChild(li);
+                        });
+                    })();
+                    </script>
+                    {% endif %}
                     <div class="d-flex gap-2">
                         <button type="button" class="btn btn-sm btn-primary flex-grow-1" id="catOrderSave" disabled>保存排序</button>
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="catOrderReset" title="清掉自定义顺序与显隐，恢复内置排序">恢复默认</button>
@@ -1444,6 +1552,7 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
 </div>
 
+{% endspaceless %}
 <!-- ===== AI 接口(全站共用):「AI 找网站」与桌宠聊天/碎碎念/余额同一份配置；不接 API 照常玩 ===== -->
 <div class="modal fade" id="petAiModal" tabindex="-1" data-no-resize="1">
     <div class="modal-dialog">
@@ -1654,26 +1763,26 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
 </div>
 <script id="navAiClassifyUrls" type="application/json">{"items": "{% url 'api_nav_ai_classify_items' %}", "batch": "{% url 'api_nav_ai_classify_batch' %}", "prompt": "{% url 'api_nav_ai_classify_prompt' %}", "parse": "{% url 'api_nav_ai_classify_parse' %}", "apply": "{% url 'api_nav_ai_classify_apply' %}"}</script>
-<script src="{% static 'js/ai-classify.js' %}?v={{ static_version }}" defer></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/ai-classify.js' %}?v={{ static_version }}"></script>
 
 <!-- AI 找网站 JS 已拆到 static/js/find-ai.js(2026-10-25 渐进拆分第二刀);URL 走 JSON 配置岛(静态文件里禁模板标签) -->
 <script id="navAiUrls" type="application/json">{"generate": "{% url 'api_nav_ai_generate' %}", "prompt": "{% url 'api_nav_ai_prompt' %}", "parse": "{% url 'api_nav_ai_parse' %}", "importUrl": "{% url 'api_nav_ai_import' %}", "click": "{% url 'api_nav_click' %}", "config": "{% url 'api_nav_ai_config' %}", "models": "{% url 'api_nav_ai_models' %}"}</script>
-<script src="{% static 'js/find-ai.js' %}?v={{ static_version }}" defer></script>
+<script type="text/plain" data-nav-lazy="{% static 'js/find-ai.js' %}?v={{ static_version }}"></script>
     {# 链接测活 JS 拆到 static/js/linktest.js(第三刀);导入导出/书签拆到 static/js/import-export.js(第四刀) #}
 {% comment %} 回到顶部按钮只在 base.html 里有一份(nav-ux.js 控制显隐)。这里原来重复渲染了一次,
    同一 id 出现两个节点，改了其中一个另一个还是死的(2026-11-13 删除)。{% endcomment %}
 <script id="navLtUrls" type="application/json">{"adopt": "{% url 'nav_link_adopt' %}", "check": "{% url 'nav_link_check' %}"}</script>
-    <script src="{% static 'js/linktest.js' %}?v={{ static_version }}" defer></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/linktest.js' %}?v={{ static_version }}"></script>
     <script id="navLinkFixUrls" type="application/json">{"check": "{% url 'nav_link_check' %}", "fix": "{% url 'api_nav_link_fix' %}"}</script>
-    <script src="{% static 'js/link-ai.js' %}?v={{ static_version }}" defer></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/link-ai.js' %}?v={{ static_version }}"></script>
     <script id="navIeUrls" type="application/json">{"export": "{% url 'nav_export' %}", "exportBookmark": "{% url 'api_nav_export_bookmark' %}", "import": "{% url 'nav_import' %}", "reset": "{% url 'nav_reset' %}", "fetchMeta": "{% url 'nav_fetch_meta' %}", "logout": "{% url 'nav_logout' %}", "home": "{% url 'nav_sites' %}"}</script>
-    <script src="{% static 'js/import-export.js' %}?v={{ static_version }}" defer></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/import-export.js' %}?v={{ static_version }}"></script>
     {# 体检篮/健康总览/点击热力 JS(2026-10-25 brainstorm 落地) #}
     <script id="navHealthUrls" type="application/json">{"delete": "{% url 'nav_delete' %}", "restore": "{% url 'nav_restore' %}", "swap": "{% url 'api_nav_alt_swap' %}", "hygieneScan": "{% url 'api_nav_hygiene' %}", "hygieneApply": "{% url 'api_nav_hygiene' %}", "archive": "{% url 'api_nav_archive' %}", "duplicates": "{% url 'api_nav_duplicates' %}"}</script>
-    <script src="{% static 'js/health.js' %}?v={{ static_version }}" defer></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/health.js' %}?v={{ static_version }}"></script>
     {# 多选批量操作 JS(2026-10-26 点单 1) #}
     <script id="navBatchUrls" type="application/json">{"batch": "{% url 'api_nav_batch' %}"}</script>
-    <script src="{% static 'js/batch.js' %}?v={{ static_version }}" defer></script>
+    <script type="text/plain" data-nav-lazy="{% static 'js/batch.js' %}?v={{ static_version }}"></script>
     {# 主题皮肤/壁纸/时钟 JS 拆到 static/js/theme.js(第六刀);URL 走配置岛(静态文件里禁模板标签) #}
     <script id="navThemeUrls" type="application/json">{"bingRaw": "{% url 'api_nav_bing_bg_raw' %}", "bing": "{% url 'api_nav_bing_bg' %}", "faviconLocalize": "{% url 'api_nav_favicon_localize' %}"}</script>
     <script src="{% static 'js/theme.js' %}?v={{ static_version }}"></script>

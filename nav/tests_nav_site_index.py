@@ -57,6 +57,19 @@ class CollectSiteIndexTests(SimpleTestCase):
         _, _, _, cat_subs, _ = _collect_site_index(sites)
         self.assertEqual({'初询'}, cat_subs['工具'])
 
+    def test_lite_mode_skips_link_maps(self):
+        """首页只要分类树:lite 模式不拼三份测活索引,但分类/小分类不能丢。"""
+        sites = [make_site('a.com', subcat='初询',
+                           alternates=[{'url': 'a.cn'}],
+                           children=[{'url': 'a.com/p1'}])]
+        by_cat, cat_urls, child_urls, cat_subs, site_map = _collect_site_index(
+            sites, include_links=False)
+        self.assertEqual(['a.com'], [s.url for s in by_cat['工具']['初询']])
+        self.assertEqual({'初询'}, cat_subs['工具'])
+        self.assertEqual({}, cat_urls)
+        self.assertEqual({}, child_urls)
+        self.assertEqual({}, site_map)
+
     def test_empty_input(self):
         by_cat, cat_urls, child_urls, cat_subs, site_map = _collect_site_index([])
         self.assertEqual({}, by_cat)

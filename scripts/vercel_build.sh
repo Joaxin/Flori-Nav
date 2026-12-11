@@ -35,6 +35,23 @@ else
   echo "WARN Tailwind 编译失败,沿用仓库里已提交的产物"
 fi
 
+echo "── JS 压缩 ──"
+# 产物写到 nav/static_min(不进仓库);settings 在 NAV_MINIFIED_JS=1 时优先收集它,
+# 模板里的 js/xxx.js 文件名不变。压缩失败就回退源码,不阻塞部署。
+if run_pm run build:js && run_pm run build:css:min; then
+  export NAV_MINIFIED_JS=1
+  echo "OK  本地 JS/CSS 已压缩到 nav/static_min"
+  # 图标子集是可选优化:失败就删掉,collectstatic 会回退完整 FA CSS
+  if "${PYTHON:-python}" scripts/build_fa_subset.py; then :; else
+    rm -f nav/static_min/vendor/css/all.min.css
+    rm -rf nav/static_min/vendor/webfonts
+    echo "WARN FA 子集失败,回退完整图标库"
+  fi
+else
+  rm -rf nav/static_min
+  echo "WARN JS/CSS 压缩失败,collectstatic 回退源码"
+fi
+
 echo "── collectstatic ──"
 # Vercel 上 python 就是装了依赖的那个;本地验证时可用 PYTHON=.venv/bin/python
 "${PYTHON:-python}" manage.py collectstatic --noinput

@@ -25,17 +25,25 @@ jQuery(function ($) {
         $('#ltUrls').val(urls.join('\n'));
         showToast(urls.length ? `已填入 ${urls.length} 条网址` : '没有可填入的网址');
     }
+    // 首页不再内联三份测活数据(2026-12-11),开弹窗/点填入时按需拉;拉回的是同一对象,原地填充。
+    function ltEnsureIndex() {
+        return window.navEnsureLinkIndex ? window.navEnsureLinkIndex() : Promise.resolve();
+    }
+    $('#linkTestModal').on('show.bs.modal', function() { ltEnsureIndex().catch(function() {}); });
     $('#ltFillCat').on('click', function() {
         const c = $('#ltCategory').val();
         if (!c) { showToast('先选择一个大类'); return; }
-        ltFill(c);
+        ltEnsureIndex().then(function() { ltFill(c); })
+            .catch(function() { showToast('站点索引加载失败,请刷新重试'); });
     });
     // 「全部填入并检测」:填入全库(尊重「含子网页」勾选)→ 分批检测(2026-09-30 合并三按钮,2026-10-16 起分批)
     $('#ltFillAllRun').on('click', function() {
-        ltFill('');
-        const urls = ltExtractUrls($('#ltUrls').val() || '');
-        if (!urls.length) { showToast('导航里没有可检测的网址'); return; }
-        ltRunQueued(urls);
+        ltEnsureIndex().then(function() {
+            ltFill('');
+            const urls = ltExtractUrls($('#ltUrls').val() || '');
+            if (!urls.length) { showToast('导航里没有可检测的网址'); return; }
+            ltRunQueued(urls);
+        }).catch(function() { showToast('站点索引加载失败,请刷新重试'); });
     });
     // 「最旧 50 条」(2026-10-26 点单 3):增量体检——从未体检/超 90 天没测的优先,预算紧张也能让老站先被查到
     $('#ltOldest').on('click', function() {

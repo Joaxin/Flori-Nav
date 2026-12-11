@@ -56,7 +56,8 @@ def static_version(request):
     now = time.time()
     if now - _CACHE['at'] > 2:
         latest = 0.0
-        for base in (settings.BASE_DIR / 'nav' / 'static',):
+        for base in (settings.BASE_DIR / 'nav' / 'static',
+                     settings.BASE_DIR / 'nav' / 'static_min'):
             for dirpath, _dirnames, filenames in os.walk(base):
                 for name in filenames:
                     try:

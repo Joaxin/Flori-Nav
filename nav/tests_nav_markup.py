@@ -492,10 +492,7 @@ class SiteMapDescriptionFlagTests(TestCase):
                                description='真正的 meta 简介')
         NavSite.objects.create(name='兜底', url='https://fallback.example', category='测试',
                                description='书签分类:测试')
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        start = html.index('<script id="navSiteMap"')
-        blob = html[start:html.index('</script>', start)]
-        data = json.loads(blob[blob.index('>') + 1:])
+        data = self.client.get(reverse('api_nav_link_index')).json()['siteMap']
         self.assertEqual(1, data['https://real.example'].get('d'))
         self.assertNotIn('d', data['https://fallback.example'])
 
@@ -928,3 +925,101 @@ class NavCrumbSingleLevelTests(TestCase):
         body = js[start:end]
         self.assertIn('levels.length < 2', body)
         self.assertIn("$crumb.addClass('d-none')", body)
+
+
+class DeferredScriptLoadingTests(TestCase):
+    """2026-12-11: 首屏提速——低频脚本不在 DCL 前加载。
+
+    实测(本机 11 站): 10 个功能脚本同步下载执行让 DCL 多 750ms。
+    改为 script[data-nav-lazy] 占位 + 空闲/首次交互串行注入,功能入口延后但都可达。
+    """
+
+    LAZY = ('card-menu', 'nav-backup', 'nav-site-sort', 'ai-classify', 'find-ai',
+            'linktest', 'link-ai', 'import-export', 'health', 'batch',
+            'nav-widgets', 'nav-tags', 'nav-cascade', 'nav-modal-move', 'nav-tip',
+            'nav-ux', 'nav-fixbar', 'nav-cmd')
+
+    def test_low_priority_scripts_are_placeholders(self):
+        NavSite.objects.create(name='主站', url='https://main.example', category='测试',
+                               subcat='', description='主站')
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        for name in self.LAZY:
+            self.assertIn(f"data-nav-lazy=\"{{% static 'js/{name}.js' %}}", tpl_text('nav/nav_sites.html'))
+            # 标签仍在 HTML 里(占位),但不是可执行的 script src
+            self.assertIn(f'js/{name}.js', html)
+            self.assertNotRegex(html, rf'<script[^>]+src="[^"]*js/{re.escape(name)}\.js')
+
+    def test_loader_runs_after_idle_or_first_interaction(self):
+        tpl = tpl_text('nav/nav_sites.html')
+        self.assertIn('window.navLoadDeferred', tpl)
+        self.assertIn("querySelectorAll('script[data-nav-lazy]')", tpl)
+        self.assertIn('requestIdleCallback', tpl)
+        for ev in ('pointerdown', 'keydown', 'touchstart'):
+            self.assertIn(f"'{ev}'", tpl)
+        # 桌宠纯装饰:等 load 后空闲再拉,不再阻塞首屏
+        self.assertIn('bootPet', tpl)
+        self.assertIn("addEventListener('load', bootPet", tpl)
+
+
+class LinkIndexOnDemandTests(TestCase):
+    """2026-12-11: 测活索引不再内联首页,改开弹窗时拉 /api/nav/link-index/。"""
+
+    def test_template_no_longer_inlines_link_index(self):
+        tpl = tpl_text('nav/nav_sites.html')
+        for el in ('navCatUrls', 'navCatChildUrls', 'navSiteMap'):
+            self.assertNotIn(f'id="{el}"', tpl)
+        # 添加表单的小分类提示仍内联(很小,且级联脚本初始化就要用)
+        self.assertIn('id="navCatSubs"', tpl)
+
+    def test_main_script_exposes_ensure_and_keeps_object_identity(self):
+        js = static_text('js/nav-sites.js')
+        self.assertIn('window.navEnsureLinkIndex', js)
+        self.assertIn('NAV_SITE_URLS.linkIndex', js)
+        # linktest.js 里 const siteMap = window.siteMap 是引用捕获,必须原地填充
+        self.assertIn('window.siteMap = window.siteMap || {}', js)
+        self.assertIn('Object.assign(target, src || {})', js)
+
+    def test_linktest_fetches_before_fill(self):
+        js = static_text('js/linktest.js')
+        self.assertIn('navEnsureLinkIndex', js)
+        self.assertIn("#linkTestModal').on('show.bs.modal'", js)
+        self.assertIn('ltEnsureIndex().then(function() { ltFill(c); })', js)
+
+
+class JsBuildPipelineTests(TestCase):
+    """2026-12-11: 构建期把本地 JS 压到 nav/static_min,模板 URL 不变。
+
+    关键约束:压缩只在构建期开启;本地开发/测试不设 NAV_MINIFIED_JS,继续用可读源码。
+    """
+
+    def test_build_script_uses_shadow_dir_and_utf8(self):
+        pkg = json.loads((pathlib.Path(settings.BASE_DIR) / 'package.json').read_text(encoding='utf-8'))
+        cmd = pkg['scripts']['build:js']
+        self.assertIn('esbuild', cmd)
+        self.assertIn('--minify', cmd)
+        self.assertIn('--charset=utf8', cmd)          # 否则中文会被转 \uXXXX,体积反而变大
+        self.assertIn('nav/static_min/js', cmd)
+        css_cmd = pkg['scripts']['build:css:min']
+        self.assertIn('nav/static_min/css', css_cmd)
+        self.assertIn('--charset=utf8', css_cmd)
+
+    def test_vercel_build_compresses_then_collects(self):
+        sh = (pathlib.Path(settings.BASE_DIR) / 'scripts' / 'vercel_build.sh').read_text(encoding='utf-8')
+        self.assertIn('run_pm run build:js', sh)
+        self.assertIn('run_pm run build:css:min', sh)
+        self.assertIn('scripts/build_fa_subset.py', sh)
+        self.assertTrue((pathlib.Path(settings.BASE_DIR) / 'scripts/build_fa_subset.py').exists())
+        reqs = (pathlib.Path(settings.BASE_DIR) / 'requirements.txt').read_text(encoding='utf-8').lower()
+        self.assertIn('fonttools', reqs)
+        self.assertIn('export NAV_MINIFIED_JS=1', sh)
+        self.assertLess(sh.index('run_pm run build:js'), sh.index('manage.py collectstatic'))
+
+    def test_shadow_dir_absent_from_git_and_inactive_by_default(self):
+        ignore = (pathlib.Path(settings.BASE_DIR) / '.gitignore').read_text(encoding='utf-8')
+        self.assertIn('nav/static_min/', ignore)
+        self.assertFalse(settings.NAV_MINIFIED_JS)
+        self.assertNotIn(settings.NAV_MINIFIED_STATIC_DIR, settings.STATICFILES_DIRS)
+
+    def test_static_version_covers_shadow_dir(self):
+        cp = (pathlib.Path(settings.BASE_DIR) / 'config' / 'context_processors.py').read_text(encoding='utf-8')
+        self.assertIn("'nav' / 'static_min'", cp)

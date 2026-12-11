@@ -198,13 +198,18 @@ def _seed_nav_sites():
     return len(DEFAULT_SITES)
 
 
-def _repair_split_builtins():
+def _repair_split_builtins(sites=None):
     """把被导入/AI 分类拆到别的大类的内置站点收回「内置网站」。
 
     只在「内置网站」这一组仍存在、而部分内置站点跑到别的分类时动手；
     整个内置分类被主人改过名时不动，避免把正常改名误判成拆分。
+
+    sites 传入首页已经查出的站点列表时不再额外查库(首页热路径 2026-12-11)。
     """
-    builtin_rows = list(NavSite.objects.filter(is_builtin=True))
+    if sites is None:
+        builtin_rows = list(NavSite.objects.filter(is_builtin=True))
+    else:
+        builtin_rows = [site for site in sites if site.is_builtin]
     categories = {site.category for site in builtin_rows}
     if len(categories) < 2 or NAV_BUILTIN_CATEGORY not in categories:
         return 0

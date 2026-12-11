@@ -4,10 +4,13 @@
   "version": "1.0.0",
   "description": "Tailwind 预编译:把浏览器运行时替换成静态 CSS",
   "scripts": {
-    "build:css": "tailwindcss -i assets/tailwind.css -o nav/static/css/tailwind.gen.css --minify"
+    "build:css": "tailwindcss -i assets/tailwind.css -o nav/static/css/tailwind.gen.css --minify",
+    "build:js": "esbuild nav/static/js/*.js --minify --charset=utf8 --outdir=nav/static_min/js --outbase=nav/static/js --log-level=warning",
+    "build:css:min": "esbuild nav/static/css/nav-*.css --minify --charset=utf8 --outdir=nav/static_min/css --outbase=nav/static/css --log-level=warning"
   },
   "devDependencies": {
     "@tailwindcss/cli": "^4.1.0",
+    "esbuild": "^0.28.2",
     "tailwindcss": "^4.1.0"
   },
   "packageManager": "pnpm@12.18.0"

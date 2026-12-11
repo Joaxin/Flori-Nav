@@ -827,6 +827,9 @@ jQuery(function ($) {
         span.textContent = name.charAt(0).toUpperCase();
         el.replaceWith(span);
     };
+    // base.html 的捕获器在 navFavFail 定义前先入队,这里统一兜底。
+    (window.__navFavQueue || []).forEach(function (el) { window.navFavFail(el); });
+    window.__navFavQueue = [];
 
     // 目录跟随滚动高亮:视口上沿(84px 补偿)之上的最后一个可见分组/小分类置 active
     (function navTocSpy() {

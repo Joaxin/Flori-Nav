@@ -1534,6 +1534,11 @@
 .nav-hub .nav-cat-menu .dropdown-menu { min-width: 180px; }
 .nav-hub .nav-cat-menu .dropdown-item { white-space: nowrap; }
 .nav-hub .nav-cat-menu .dropdown-item i { width: 1em; }
+/* 2026-12-11:分类菜单只剩一份模板,克隆后挂在 body 上,不再有 .nav-hub 祖先;
+   这三条原来是 .nav-hub .nav-cat-menu .dropdown-menu / .dropdown-item 的样式,平移过来。 */
+.nav-cat-menu-global { min-width: 180px; }
+.nav-cat-menu-global .dropdown-item { white-space: nowrap; }
+.nav-cat-menu-global .dropdown-item i { width: 1em; }
 .nav-hub .nav-cat-add { display: none; }
 /* 页内输入层(navPrompt,替代 window.prompt)的输入框 —— 沿用 .nav-confirm 卡片 */
 .nav-confirm .nav-confirm-input {

@@ -28,16 +28,25 @@ import requests
 import shutil
 
 
-def _collect_site_index(sites):
+def _collect_site_index(sites, include_links=True):
     """站点列表 → (分类分组, 大类网址, 大类子页网址, 小分类集合, 网址→站点)。
 
     休眠站(archived_at 非空)不进分类:派生数据(cat_urls/site_map/cat_subs)
     一并拿不到它们,所以测活、批量、拖拽换分类的候选里都没有它们——
     不是"藏起来了还能被操作",是真不参与主列表。
+
+    include_links=False 时只算首页真正会用到的 by_cat / cat_subs,跳过三份
+    URL 索引。首页的测活数据已改按需接口(2026-12-11),三份 big map 在主页面
+    没有消费者;继续遍历全库拼它们纯属白付 CPU 和内存。
     """
-    by_cat, cat_urls, cat_child_urls, cat_subs, site_map = {}, {}, {}, {}, {}
+    by_cat, cat_subs = {}, {}
+    cat_urls, cat_child_urls, site_map = {}, {}, {}
     for site in sites:
         by_cat.setdefault(site.category, {}).setdefault(site.subcat, []).append(site)
+        if site.subcat:
+            cat_subs.setdefault(site.category, set()).add(site.subcat)
+        if not include_links:
+            continue
         # d=1 表示库里已有真简介(不是「书签分类:」兜底):书签导入时据此跳过重复抓取
         entry = {'id': site.pk, 'name': site.name}
         if _nav_real_description(getattr(site, 'description', '')):
@@ -52,8 +61,6 @@ def _collect_site_index(sites):
         chl = [c['url'] for c in (site.children or []) if isinstance(c, dict) and c.get('url')]
         if chl:
             cat_child_urls.setdefault(site.category, []).extend(chl)
-        if site.subcat:
-            cat_subs.setdefault(site.category, set()).add(site.subcat)
     return by_cat, cat_urls, cat_child_urls, cat_subs, site_map
 
 
@@ -91,14 +98,18 @@ def _build_subcat_tree(subs, group_index):
     return tree
 
 
-def _nav_category_names(by_cat):
+def _nav_category_names(by_cat, category_rows=None):
     """按页面显示顺序返回有站点的分类名与 NavCategory 行。
 
     主页面、全量站点树接口共用同一口径：保存过分类顺序的按 order 排，
     其余按内置顺序，再按名称补齐；隐藏分类也在列表里，由调用方决定是否排除。
+
+    category_rows 已查好时直接复用，避免同一次请求对 NavCategory 查两遍。
     """
-    rows = {r.name: r for r in NavCategory.objects.all()}
-    saved_order = [r.name for r in NavCategory.objects.order_by('order', 'name')]
+    if category_rows is None:
+        category_rows = list(NavCategory.objects.order_by('order', 'name'))
+    rows = {r.name: r for r in category_rows}
+    saved_order = [r.name for r in category_rows]
     builtin_order = list(dict.fromkeys(item['category'] for item in DEFAULT_SITES))
     base = saved_order or builtin_order
     categories = [c for c in base if c in by_cat] + \
@@ -163,14 +174,21 @@ def nav_sites(request):
     之前,否则访客请求会先把库查一遍。"""
     if not nav_is_owner(request):
         return nav_render_guest(request)
-    if not NavSite.objects.exists():
+    # 一次 count 兼做「要不要播种」与页面总数,不再 exists + count 各查一遍
+    total = NavSite.objects.count()
+    if not total:
         _seed_nav_sites()
-    _repair_split_builtins()
+        total = NavSite.objects.count()
     # 拖拽排序过的(order 非空)排前,未排的按 分类+名称 垫底
-    by_cat, cat_urls, cat_child_urls, cat_subs, site_map = _collect_site_index(
-        NavSite.objects.filter(archived_at__isnull=True).order_by(
+    sites = list(NavSite.objects.filter(archived_at__isnull=True).order_by(
+        F('order').asc(nulls_last=True), 'category', 'name'))
+    # 内置站点被拆组时自愈;正常库不再为它单独查一遍 is_builtin=True
+    if _repair_split_builtins(sites=sites):
+        sites = list(NavSite.objects.filter(archived_at__isnull=True).order_by(
             F('order').asc(nulls_last=True), 'category', 'name'))
-    categories, rows = _nav_category_names(by_cat)
+    by_cat, _cat_urls, _cat_child_urls, cat_subs, _site_map = _collect_site_index(sites, include_links=False)
+    category_rows = list(NavCategory.objects.order_by('order', 'name'))
+    categories, rows = _nav_category_names(by_cat, category_rows)
     cat_items = [(c, rows[c].hidden if c in rows else False) for c in categories]
     groups = []
     hidden_cats = []
@@ -188,9 +206,11 @@ def nav_sites(request):
 
     # 大页面首屏只渲染前若干个分类内容，其余分类保留标题/目录/锚点，滚到附近再拉 body。
     # 阈值和初始站点预算从 settings 读，方便测试与小库调参；默认 200 站以上才启用。
+    # 2026-12-11:首屏预算从 80 降到 32。32 张卡已够铺满 1440 宽的首屏，
+    # 2000 站时首屏 HTML 从 705 KB 降到约 470 KB，后续分类仍由 IntersectionObserver 按需拉。
     lazy_limit = int(getattr(settings, 'NAV_LAZY_MIN_SITES', 200) or 0)
-    lazy_budget = max(0, int(getattr(settings, 'NAV_LAZY_INITIAL_SITES', 80) or 0))
-    preview_limit = max(0, int(getattr(settings, 'NAV_LAZY_PREVIEW_SITES', 80) or 0))
+    lazy_budget = max(0, int(getattr(settings, 'NAV_LAZY_INITIAL_SITES', 32) or 0))
+    preview_limit = max(0, int(getattr(settings, 'NAV_LAZY_PREVIEW_SITES', 32) or 0))
     visible_total = sum(g['count'] for g in groups)
     seen = 0
     lazy_on = lazy_limit > 0 and visible_total > lazy_limit
@@ -215,24 +235,26 @@ def nav_sites(request):
     context = {
         'nav_base_template': getattr(settings, 'NAV_BASE_TEMPLATE', 'nav/base.html'),
         'groups': groups,
-        'total': NavSite.objects.count(),
+        'total': total,
         # 休眠清单(抽屉「🩺 保养」页下方渲染,服务端一次查出,页面打开零请求)
-        'archived': list(NavSite.objects.filter(archived_at__isnull=False).order_by('archived_at')),
+        'archived': list(NavSite.objects.filter(archived_at__isnull=False).only(
+            'id', 'name', 'url', 'category', 'subcat', 'archived_at', 'click_count').order_by('archived_at')),
         'all_categories': categories,
         'cat_items': cat_items,
+        # 设置抽屉的分类排序表:40 个分类若服务端逐行渲染 <li> 约 27 KB,
+        # 首屏根本看不到;只给紧凑 JSON,由模板内的小脚本在 DOM 解析时生成同款行。
+        'cat_items_json': json.dumps([{'n': c, 'h': bool(h)} for c, h in cat_items],
+                                     ensure_ascii=False).replace('</', '<\\/'),
         # 整页空态的一键恢复入口:有站点但分类全被隐藏时才有值
         'hidden_cats': hidden_cats,
         'hidden_site_count': hidden_site_count,
         'hidden_cat_names': [h['name'] for h in hidden_cats],
         'tools': list(NavTool.objects.all()),
-        # 链接测活弹窗"填入大类网址"用:主站与子页分开,勾"含子网页"才合并
-        'nav_cat_json': json.dumps(cat_urls, ensure_ascii=False).replace('</', '<\\/'),
-        'nav_cat_child_json': json.dumps(cat_child_urls, ensure_ascii=False).replace('</', '<\\/'),
+        # 链接测活弹窗数据(大类网址/子页网址/网址→站点)改为按需接口 api_nav_link_index:
+        # 2000 站时这三份 JSON 约 218KB,占首页四分之一,只有开测活弹窗才用得到。
         # 添加表单里"小分类"输入框按所选大类自动提示(也可自定义新名称)
         'nav_cat_subs_json': json.dumps({c: sorted(s) for c, s in cat_subs.items()},
                                         ensure_ascii=False).replace('</', '<\\/'),
-        # 测活结果"加入备用"用:主站网址 → {id, name}
-        'nav_site_map_json': json.dumps(site_map, ensure_ascii=False).replace('</', '<\\/'),
         # 顶部搜索框引擎列表(nav_data.NAV_SEARCH_ENGINES)
         'search_engines': NAV_SEARCH_ENGINES,
         # 配了访问令牌才显示「退出主人态」:没配时这个地址本来就是自用版
@@ -261,8 +283,27 @@ def nav_sites(request):
         'toolUpload': reverse('nav_tool_upload'),
         'toolDelete': reverse('nav_tool_delete'),
         'unhide': reverse('api_nav_category_unhide'),
+        # 链接测活弹窗数据(2026-12-11):按需拉,不再内联进首页
+        'linkIndex': reverse('api_nav_link_index'),
     }
     return render(request, 'nav/nav_sites.html', context)
+
+
+@require_http_methods(["GET"])
+def api_nav_link_index(request):
+    """链接测活弹窗按需数据(2026-12-11):大类网址 / 子页网址 / 网址→站点。
+
+    以前跟随首页内联成三份 JSON,2000 站时约 218KB、占整页四分之一;
+    只有打开测活弹窗才用得到,改成按需拉取,首页不再为它付传输和 JSON.parse。
+    口径与首页完全一致:休眠站不参与,备用网址并入大类网址。
+    """
+    if not nav_is_owner(request):
+        return JsonResponse({'status': 'error', 'message': '仅主人可用'}, status=403)
+    sites = NavSite.objects.filter(archived_at__isnull=True).order_by(
+        F('order').asc(nulls_last=True), 'category', 'name')
+    _, cat_urls, cat_child_urls, _, site_map = _collect_site_index(sites)
+    return JsonResponse({'catUrls': cat_urls, 'catChildUrls': cat_child_urls, 'siteMap': site_map},
+                        json_dumps_params={'ensure_ascii': False})
 
 
 @require_http_methods(["GET"])

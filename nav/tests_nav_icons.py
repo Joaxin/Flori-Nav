@@ -56,16 +56,14 @@ class NavAlternatesTests(TestCase):
         self.assertContains(page, 'https://mirror.example')
         # 无子页但有备用网址:卡片同样走弹窗选择(data-has-sub)
         self.assertContains(page, 'data-has-sub="1"')
-        self.assertContains(page, 'id="navSiteMap"')
 
     def test_link_check_fill_includes_alternates_and_site_map(self):
         site = NavSite.objects.create(name='Acme', url='https://acme.example', category='自定义',
                                        alternates=[{'name': '镜像', 'url': 'https://mirror.example'}])
-        page = self.client.get(reverse('nav_sites'))
+        idx = self.client.get(reverse('api_nav_link_index')).json()
         self.assertEqual(['https://acme.example', 'https://mirror.example'],
-                         json.loads(page.context['nav_cat_json'])['自定义'])
-        self.assertEqual({'id': site.pk, 'name': 'Acme'},
-                         json.loads(page.context['nav_site_map_json'])['https://acme.example'])
+                         idx['catUrls']['自定义'])
+        self.assertEqual({'id': site.pk, 'name': 'Acme'}, idx['siteMap']['https://acme.example'])
 
     def test_export_import_roundtrip_alternates(self):
         from django.core.files.uploadedfile import SimpleUploadedFile

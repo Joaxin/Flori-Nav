@@ -255,7 +255,9 @@ class NavSiteTests(TestCase):
         self.assertIn('navAccentCustom', page)
         self.assertIn('linkTestModal', page)
         self.assertContains(response, 'site-edit')
-        self.assertContains(response, 'id="navCatUrls"')
+        # 2026-12-11:三份测活数据不再内联,改按需接口
+        self.assertNotContains(response, 'id="navCatUrls"')
+        self.assertContains(response, '/api/nav/link-index/')
         # 顶部搜索引擎框(引擎列表来自 nav_data.NAV_SEARCH_ENGINES)+ 显隐开关
         self.assertContains(response, 'id="navWebSearch"')
         self.assertContains(response, 'id="navEngineSel"')
@@ -832,9 +834,9 @@ class NavChildrenTests(TestCase):
                                children=[{'name': '联系页', 'url': 'https://acme.example/contact'}])
         page = self.client.get(reverse('nav_sites'))
         self.assertContains(page, 'ltIncludeSub')
-        self.assertEqual(['https://acme.example'], json.loads(page.context['nav_cat_json'])['自定义'])
-        self.assertEqual(['https://acme.example/contact'],
-                         json.loads(page.context['nav_cat_child_json'])['自定义'])
+        idx = self.client.get(reverse('api_nav_link_index')).json()
+        self.assertEqual(['https://acme.example'], idx['catUrls']['自定义'])
+        self.assertEqual(['https://acme.example/contact'], idx['catChildUrls']['自定义'])
 
     def test_export_import_roundtrip_children(self):
         from django.core.files.uploadedfile import SimpleUploadedFile
@@ -1563,8 +1565,9 @@ class NavArchiveTests(TestCase):
         html_main = html[:arch_start] if arch_start >= 0 else html
         self.assertNotIn('data-url="https://sleep.example"', html_main)   # 主列表不再渲染这张卡
         # 派生数据一并拿不到它:测活"填入该大类网址"与"加入备用"的候选里都没有
-        self.assertNotIn('sleep.example', json.dumps(self._island(html, 'navCatUrls'), ensure_ascii=False))
-        self.assertNotIn('sleep.example', json.dumps(self._island(html, 'navSiteMap'), ensure_ascii=False))
+        idx = self.client.get(reverse('api_nav_link_index')).json()
+        self.assertNotIn('sleep.example', json.dumps(idx['catUrls'], ensure_ascii=False))
+        self.assertNotIn('sleep.example', json.dumps(idx['siteMap'], ensure_ascii=False))
         # 但站还在,顶栏计数仍算它(用户拍板:含休眠,括号里注明)
         self.assertIn('休眠中(1)', html)   # 2026-11-14:emoji 换成线框图标
         self.assertIn('含休眠 1', html)
@@ -2102,3 +2105,30 @@ class NavLazyCategoryBodyTests(TestCase):
         self.assertIn('--lazy-n:', html)
         css = static_text('css/nav-sites.css')
         self.assertIn('var(--lazy-n', css)
+
+
+class NavLinkIndexApiTests(TestCase):
+    """2026-12-11: 测活索引(大类网址/子页/网址→站点)从首页内联改为按需接口。
+
+    首页三份 JSON 在 2000 站时约 218KB,只有打开测活弹窗才用得到;
+    接口必须与旧内联口径完全一致:备用网址并入大类网址、休眠站不参与、真简介带 d 标记。
+    """
+
+    def test_owner_gets_same_derived_data(self):
+        site = NavSite.objects.create(
+            name='Acme', url='https://acme.example', category='自定义', description='真正的 meta 简介',
+            alternates=[{'name': '镜像', 'url': 'https://mirror.example'}],
+            children=[{'name': '联系页', 'url': 'https://acme.example/contact'}])
+        NavSite.objects.create(name='休眠', url='https://sleep.example', category='自定义',
+                               archived_at=timezone.now())
+        data = self.client.get(reverse('api_nav_link_index')).json()
+        self.assertEqual(['https://acme.example', 'https://mirror.example'], data['catUrls']['自定义'])
+        self.assertEqual(['https://acme.example/contact'], data['catChildUrls']['自定义'])
+        self.assertEqual({'id': site.pk, 'name': 'Acme', 'd': 1},
+                         data['siteMap']['https://acme.example'])
+        self.assertNotIn('https://sleep.example', data['siteMap'])
+
+    def test_guest_is_rejected(self):
+        with mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': 'secret'}, clear=False):
+            resp = self.client.get(reverse('api_nav_link_index'))
+        self.assertEqual(403, resp.status_code)

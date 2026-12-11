@@ -11,11 +11,30 @@
     <!-- PWA(独立运行) -->
     <link rel="manifest" href="{% url 'nav_manifest' %}">
     <link rel="icon" href="{% url 'nav_pwa_icon' %}" type="image/svg+xml">
+    <script>
+        // 站点图标失败兜底(2026-12-11):卡片图片不再各写一段 onerror,
+        // 这里在解析前统一捕获;navFavFail 尚未加载时先入队,由 stars-filter 接管。
+        (function () {
+            document.addEventListener('error', function (e) {
+                var img = e.target;
+                if (!img || img.tagName !== 'IMG' || !img.classList || !img.classList.contains('site-fav')) return;
+                if (!img.dataset.tried && img.dataset.alt) {
+                    img.dataset.tried = '1';
+                    img.dataset.favOrig = img.getAttribute('src') || '';
+                    img.src = img.dataset.alt;
+                    return;
+                }
+                if (!img.closest('a.site-card')) { img.remove(); return; }
+                if (window.navFavFail) window.navFavFail(img);
+                else (window.__navFavQueue = window.__navFavQueue || []).push(img);
+            }, true);
+        })();
+    </script>
     <link rel="apple-touch-icon" href="{% url 'nav_pwa_icon' %}">
     <!-- Bootstrap JS API 兼容垫片(样式已改为预编译 CSS,不再加载 Tailwind 运行时) -->
-    <script src="{% static 'bootstrap-shim.js' %}?v={{ static_version }}"></script>
+    <script defer src="{% static 'bootstrap-shim.js' %}?v={{ static_version }}"></script>
     <!-- 多语言词条表(2026-11-23):中文默认;cookie nav_lang=en 时把页面文案换成英文 -->
-    <script src="{% static 'js/nav-i18n.js' %}?v={{ static_version }}"></script>
+    <script defer src="{% static 'js/nav-i18n.js' %}?v={{ static_version }}"></script>
     <!-- Font Awesome(复用宿主本地资源，静态目录全局可见) -->
     <link rel="stylesheet" href="{% static 'vendor/css/all.min.css' %}">
     <script>

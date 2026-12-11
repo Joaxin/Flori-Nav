@@ -38,6 +38,9 @@ htmlcov/
 # collectstatic 产物
 staticfiles_build/
 
+# 构建期 JS 压缩产物(2026-12-11,Vercel 构建时生成)
+nav/static_min/
+
 # 用户上传(图标本地化、HTML 工具)
 media/
 

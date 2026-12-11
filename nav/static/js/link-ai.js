@@ -92,10 +92,17 @@ jQuery(function ($) {
         return out;
     }
 
-    // 词表:分类来自 #navCatUrls JSON 的 key;标签扫全部卡片 data-tags 去重
+    // 词表:分类优先取按需索引(window.catUrls);未拉回时退回测活弹窗的大类下拉。
+    // 2026-12-11 起 #navCatUrls 不再内联,改由 navEnsureLinkIndex() 按需拉取索引。
     function categories() {
-        try { return Object.keys(JSON.parse($('#navCatUrls').textContent || '{}') || {}); }
-        catch (e) { return []; }
+        const fromIndex = Object.keys(window.catUrls || {});
+        if (fromIndex.length) return fromIndex;
+        const out = [];
+        $('#ltCategory option').each(function() {
+            const v = String(this.value || '');
+            if (v && out.indexOf(v) < 0) out.push(v);
+        });
+        return out;
     }
     function tagVocab() {
         const out = [], seen = {};

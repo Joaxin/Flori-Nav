@@ -7,3 +7,4 @@ pypinyin>=0.55.0
 
 # 仅在 DATABASE_URL 指向 Postgres 时真正用到；本地 SQLite 不需要它也能跑
 psycopg[binary]>=3.2,<4
+fonttools>=4.50

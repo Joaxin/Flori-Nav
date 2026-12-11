@@ -186,6 +186,12 @@ if 'test' in sys.argv:
 # ---------------------------------------------------------------------------
 STATIC_URL = '/static/'
 STATICFILES_DIRS = [BASE_DIR / 'static']
+# 构建期 JS 压缩产物(2026-12-11):显式 NAV_MINIFIED_JS=1 且目录存在时优先于源码,
+# 模板 URL / 文件名完全不变;本地开发与测试不设该变量,始终用可读源码。
+NAV_MINIFIED_JS = os.environ.get('NAV_MINIFIED_JS') == '1'
+NAV_MINIFIED_STATIC_DIR = BASE_DIR / 'nav' / 'static_min'
+if NAV_MINIFIED_JS and NAV_MINIFIED_STATIC_DIR.is_dir():
+    STATICFILES_DIRS = [NAV_MINIFIED_STATIC_DIR] + STATICFILES_DIRS
 # Vercel 检测到 STATIC_ROOT 会在构建时自动跑 collectstatic 并由 CDN 提供服务
 STATIC_ROOT = BASE_DIR / 'staticfiles_build'
 

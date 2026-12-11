@@ -124,7 +124,7 @@ class NavNoNativeDialogsTests(SimpleTestCase):
     def test_tool_delete_asks_through_the_in_page_layer(self):
         """工具删除没有恢复通道(文件一起从库里移除),这道确认必须留着——但走页内层。"""
         page = _page()
-        block = _slice(page, "on('click', '.tool-del'", 'let catUrls')
+        block = _slice(page, "on('click', '.tool-del'", '// 链接测活数据(2026-12-11)')
         self.assertIn('navConfirm({', block)
         self.assertIn('danger: true', block)
         self.assertIn('不能恢复', block)

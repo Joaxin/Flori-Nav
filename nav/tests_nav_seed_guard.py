@@ -85,6 +85,14 @@ class RuntimeBuiltinRepairTests(TestCase):
         self.assertEqual(seed['category'], moved.category)
         self.assertEqual('', moved.subcat)
 
+    def test_prefetched_sites_skip_extra_query(self):
+        """首页已查出站点时,自愈判断不再为 is_builtin 单独查一遍库。"""
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        sites = list(NavSite.objects.all())
+        with self.assertNumQueries(0):
+            self.assertEqual(0, _repair_split_builtins(sites=sites))
+
     def test_page_load_triggers_repair(self):
         seed = next(item for item in DEFAULT_SITES if item['name'] == 'Gemini')
         NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
