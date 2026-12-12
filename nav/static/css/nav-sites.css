@@ -102,11 +102,26 @@
 }
 .nav-search__eng:hover { background: color-mix(in srgb, var(--bs-body-color) 7%, transparent); color: var(--bs-body-color); }
 .nav-search__engico { font-size: .95em; opacity: .8; }
-/* 引擎徽章(2026-11-27):下拉每一项与左上切换按钮共用一颗首字母色块 */
-.eng-chip { display: inline-flex; align-items: center; justify-content: center; width: 18px; height: 18px;
-    border-radius: var(--nav-r-sm); color: #fff; font-size: 11px; font-weight: 700; line-height: 1;
-    flex: 0 0 18px; letter-spacing: -.02em; text-transform: none; }
-.nav-search__engico.eng-chip { width: 16px; height: 16px; flex-basis: 16px; font-size: 10px; opacity: 1; }
+/* 引擎徽章(2026-12-12):内置引擎统一放进白色小圆角底，内部放官方/品牌矢量图形；
+   自定义引擎没有品牌图，降级为浅色底 + 首字母，不再用整块高饱和色压住文字。 */
+.eng-chip { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px;
+    border-radius: var(--nav-r-xs); color: #fff; font-size: 10px; font-weight: 800; line-height: 1;
+    flex: 0 0 20px; letter-spacing: -.02em; text-transform: none; overflow: hidden;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .12), inset 0 1px 0 rgba(255, 255, 255, .22);
+    transition: transform .14s ease, box-shadow .14s ease; }
+.eng-chip svg { display: block; width: 14px; height: 14px; flex: 0 0 14px; }
+.eng-chip__letter { display: block; font: 800 13px/1 Arial, "Helvetica Neue", sans-serif; transform: translateY(-.5px); }
+.eng-chip--brand { background: #fff; color: #111; box-shadow: inset 0 0 0 1px rgba(15, 23, 42, .09), 0 1px 2px rgba(15, 23, 42, .14); }
+.eng-chip[data-eng="google"] svg { width: 13px; height: 13px; flex-basis: 13px; }
+.eng-chip[data-eng="yandex"] svg { width: 8px; height: 15px; flex-basis: 8px; }
+.eng-chip:not(.eng-chip--brand) {
+    background: color-mix(in srgb, var(--eng-color, #6b7280) 12%, var(--bs-body-bg));
+    color: var(--eng-color, #6b7280);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--eng-color, #6b7280) 22%, transparent);
+}
+.nav-search__engico.eng-chip { width: 18px; height: 18px; flex-basis: 18px; font-size: 9px; opacity: 1; }
+.nav-search__engico.eng-chip svg { width: 13px; height: 13px; flex-basis: 13px; }
+.nav-search__engico.eng-chip[data-eng="yandex"] svg { width: 7px; height: 13px; flex-basis: 7px; }
 /* 引擎名:自定义引擎名可能很长,限宽省略,别把输入区挤没 */
 .nav-search__engname {
     max-width: 92px;
@@ -160,6 +175,8 @@
     border-radius: var(--nav-r-md);
 }
 .nav-search__menu .dropdown-item { display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: var(--nav-r-sm); }
+#navEngineMenu .dropdown-item.active::after { content: "✓"; margin-left: auto; color: var(--accent); font-size: .78em; font-weight: 700; opacity: .8; }
+.nav-search__menu .dropdown-item:hover .eng-chip--brand { transform: translateY(-1px); }
 .nav-search__add { color: var(--bs-secondary-color); }
 .nav-search__add:hover { color: var(--bs-body-color); }
 /* 站内匹配面板:打字时就地弹出,第一行永远是「用 X 搜索」 */
