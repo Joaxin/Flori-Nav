@@ -757,6 +757,26 @@
         color: var(--accent); font-size: .78rem;
     }
     #toolsEmpty .nav-help { color: var(--bs-secondary-color); cursor: pointer; }
+/* 2026-12-12:0 个 HTML 工具时,不再用「整段标题 + 虚线大盒子」占掉首屏。
+   收成一行:标题与上传入口并排,虚线框/底色都去掉,仍然整行可点。 */
+#toolsSection:has(#toolsEmpty:not(.d-none)) {
+    display: flex; flex-wrap: wrap; align-items: center;
+    column-gap: 10px; row-gap: 4px;
+    margin-bottom: 16px;
+}
+#toolsSection:has(#toolsEmpty:not(.d-none)) .nav-cat-title {
+    flex: 0 0 auto; margin-bottom: 0; padding-bottom: 0;
+    border-bottom: 0;
+}
+#toolsSection:has(#toolsEmpty:not(.d-none)) #toolsEmpty {
+    flex: 0 1 auto; min-width: 0;
+    border: 0; background: transparent !important;
+    padding: 0; color: var(--accent); cursor: pointer;
+}
+#toolsSection:has(#toolsEmpty:not(.d-none)) #toolsEmpty:hover { text-decoration: underline; text-underline-offset: 3px; }
+#toolsSection:has(#toolsEmpty:not(.d-none)) #toolsEmpty .tools-empty-ic {
+    width: 20px; height: 20px; flex-basis: 20px; background: transparent;
+}
     /* 最近使用:超长的历史项原来会把后面的项顶出可视区(且被白边硬切)。
        现在单条最多 120px + 省略号,整行右端用渐变淡出,像一条横向滚动的杂志栏。 */
     #navRecentRow.is-overflow { -webkit-mask-image: linear-gradient(to right, #000 94%, transparent 100%);
@@ -2850,14 +2870,30 @@ body.bulk-mode .ms-sel {
     box-shadow: none !important;
 }
 .nav-mi:hover > i { opacity: 1; }
-.nav-more-menu { min-width: 214px; padding: 5px; }
+.nav-more-menu {
+    width: min(300px, calc(100vw - 132px)); min-width: 0; padding: 4px;
+    /* 2026-12-12:访客菜单 15 项,矮屏上原来会直接超出视口;改成菜单内部滚动,
+       分区标签吸顶,滚到哪都知道自己在哪一组。 */
+    max-height: calc(100vh - 72px);
+    max-height: calc(100dvh - 72px);
+    overflow-y: auto; overscroll-behavior: contain;
+}
 .nav-menu-label {
+    position: sticky; top: -4px; z-index: 1;
     padding: 5px 9px 3px;
+    background: inherit;
     font-size: .82em;
     letter-spacing: .08em;
     color: var(--bs-secondary-color);
 }
-.nav-more-menu .dropdown-item { display: flex; align-items: center; gap: 9px; padding: 6px 9px; border-radius: var(--nav-r-sm); }
+.nav-more-menu .dropdown-item { display: flex; align-items: center; gap: 9px; padding: 5px 9px; border-radius: var(--nav-r-sm); white-space: nowrap; min-width: 0; }
+.nav-more-menu .d-flex.gap-1 > .dropdown-item { overflow: hidden; text-overflow: ellipsis; }
+/* 窄屏:两列按钮在 240~270px 菜单里会把「本机统计 / 足迹热力图」挤成两行,
+   改成单列,菜单本身已有 100dvh 限高滚动。 */
+@media (max-width: 575.98px) {
+    .nav-more-menu .d-flex.gap-1 { flex-direction: column; gap: 2px !important; }
+    .nav-more-menu .d-flex.gap-1 > .dropdown-item { width: 100%; }
+}
 .nav-more-menu .dropdown-item > i { flex: 0 0 14px; width: 14px; font-size: .92em; text-align: center; opacity: .6; }
 /* 快捷设置下拉(2026-11-19 按外观/排列/显隐分区,皮肤并入外观):
    皮肤按钮用 3 列定宽网格,分区之间用 <hr>,不再各自成一个下拉 */
