@@ -213,6 +213,10 @@ def _repair_split_builtins(sites=None):
     categories = {site.category for site in builtin_rows}
     if len(categories) < 2 or NAV_BUILTIN_CATEGORY not in categories:
         return 0
+    # 首页大库传进来的是轻量骨架对象；只有真的发现拆分才补全内置站字段，
+    # 避免为正常库把 description/children/alternates 这些重字段全查一遍。
+    if any('children' in site.get_deferred_fields() for site in builtin_rows):
+        builtin_rows = list(NavSite.objects.filter(pk__in=[site.pk for site in builtin_rows]))
     seeds = {item['url']: item for item in DEFAULT_SITES}
     repaired = 0
     for site in builtin_rows:

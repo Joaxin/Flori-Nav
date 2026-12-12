@@ -140,6 +140,37 @@ def _nav_make_group(category, subs, no):
     return group
 
 
+def _nav_group_sites(group):
+    """按模板实际会渲染的层级，取出一个分组里的全部站点对象。"""
+    if group.get('tree'):
+        return [site for parent in group['tree'] for leaf in parent['leaves']
+                for site in leaf['sites']]
+    return [site for _subcat, rows in (group.get('items') or []) for site in rows]
+
+
+def _nav_rendered_sites(groups):
+    """首页首屏真正会落到 HTML 的站点：懒加载组只算 preview，其余组算全量。"""
+    for group in groups:
+        if group.get('lazy'):
+            yield from group.get('preview_sites', ())
+        else:
+            yield from _nav_group_sites(group)
+
+
+def _nav_replace_group_sites(group, full_by_id):
+    """把轻量查询得到的站点对象换成全字段对象；找不到的保持原对象。"""
+    if group.get('tree'):
+        for parent in group['tree']:
+            for leaf in parent['leaves']:
+                leaf['sites'] = [full_by_id.get(site.pk, site) for site in leaf['sites']]
+    else:
+        group['items'] = [(subcat, [full_by_id.get(site.pk, site) for site in rows])
+                          for subcat, rows in (group.get('items') or [])]
+    if group.get('preview_sites'):
+        group['preview_sites'] = [full_by_id.get(site.pk, site)
+                                  for site in group['preview_sites']]
+
+
 def _nav_preview_sites(group, limit):
     """首组过大时只取前 limit 张卡做首屏预览；完整内容仍由分类接口加载。"""
     if limit <= 0:
@@ -180,12 +211,17 @@ def nav_sites(request):
         _seed_nav_sites()
         total = NavSite.objects.count()
     # 拖拽排序过的(order 非空)排前,未排的按 分类+名称 垫底
-    sites = list(NavSite.objects.filter(archived_at__isnull=True).order_by(
-        F('order').asc(nulls_last=True), 'category', 'name'))
+    lazy_limit = int(getattr(settings, 'NAV_LAZY_MIN_SITES', 200) or 0)
+    active_sites = NavSite.objects.filter(archived_at__isnull=True).order_by(
+        F('order').asc(nulls_last=True), 'category', 'name')
+    # 大库先查轻量骨架；首屏真正渲染的卡片再按 ID 补全字段。小库保持原路径，
+    # 避免多一次查询。骨架字段同时覆盖分组、计数、内置站点自愈所需的最小信息。
+    light_fields = ('id', 'name', 'url', 'category', 'subcat', 'is_builtin', 'order')
+    use_light_sites = lazy_limit > 0 and total > lazy_limit
+    sites = list(active_sites.only(*light_fields) if use_light_sites else active_sites)
     # 内置站点被拆组时自愈;正常库不再为它单独查一遍 is_builtin=True
     if _repair_split_builtins(sites=sites):
-        sites = list(NavSite.objects.filter(archived_at__isnull=True).order_by(
-            F('order').asc(nulls_last=True), 'category', 'name'))
+        sites = list(active_sites.only(*light_fields) if use_light_sites else active_sites)
     by_cat, _cat_urls, _cat_child_urls, cat_subs, _site_map = _collect_site_index(sites, include_links=False)
     category_rows = list(NavCategory.objects.order_by('order', 'name'))
     categories, rows = _nav_category_names(by_cat, category_rows)
@@ -208,7 +244,6 @@ def nav_sites(request):
     # 阈值和初始站点预算从 settings 读，方便测试与小库调参；默认 200 站以上才启用。
     # 2026-12-11:首屏预算从 80 降到 32。32 张卡已够铺满 1440 宽的首屏，
     # 2000 站时首屏 HTML 从 705 KB 降到约 470 KB，后续分类仍由 IntersectionObserver 按需拉。
-    lazy_limit = int(getattr(settings, 'NAV_LAZY_MIN_SITES', 200) or 0)
     lazy_budget = max(0, int(getattr(settings, 'NAV_LAZY_INITIAL_SITES', 32) or 0))
     preview_limit = max(0, int(getattr(settings, 'NAV_LAZY_PREVIEW_SITES', 32) or 0))
     visible_total = sum(g['count'] for g in groups)
@@ -229,6 +264,14 @@ def nav_sites(request):
             # 否则「首组只有 1 个站、第二组 2000 个」会把 2000 个全塞回首屏。
             g['lazy'] = bool(lazy_on and gi > 1 and (seen >= lazy_budget or g['count'] > lazy_budget))
         seen += g['count']
+    # 骨架查询只够分组/计数；首屏真正会渲染的卡片按 ID 补全全字段。
+    # 懒加载组只补 preview，未渲染部分仍等 api_nav_category_body 再查。
+    if use_light_sites:
+        render_ids = {site.pk for site in _nav_rendered_sites(groups)}
+        if render_ids:
+            full_by_id = NavSite.objects.in_bulk(render_ids)
+            for group in groups:
+                _nav_replace_group_sites(group, full_by_id)
     # 游客页公开范围与访客准入（主人可在 维护 → 游客页内容 调整）
     # safe_current:线上少跑一次迁移也照样能开页,准入门回退为关闭
     guest_cfg = NavPublicConfig.safe_current()

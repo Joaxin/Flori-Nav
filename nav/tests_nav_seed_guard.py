@@ -5,7 +5,7 @@
 如果用户早就自己收录了同一个网址(改过名字/分类),种子不能把它抢过去。
 """
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.apps import apps
 from django.urls import reverse
 from importlib import import_module
@@ -92,6 +92,20 @@ class RuntimeBuiltinRepairTests(TestCase):
         sites = list(NavSite.objects.all())
         with self.assertNumQueries(0):
             self.assertEqual(0, _repair_split_builtins(sites=sites))
+
+    @override_settings(NAV_LAZY_MIN_SITES=1)
+    def test_page_load_triggers_repair_with_light_query(self):
+        """大库首页先查骨架时，自愈发现拆分后仍要补全字段并真的改库。"""
+        seed = next(item for item in DEFAULT_SITES if item['name'] == 'Gemini')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='gemini.google.com', url=seed['url'],
+                                       category='AI 与智能体', subcat='对话',
+                                       is_builtin=True)
+        self.assertEqual(200, self.client.get(reverse('nav_sites')).status_code)
+        moved.refresh_from_db()
+        self.assertEqual((seed['name'], seed['category'], ''),
+                         (moved.name, moved.category, moved.subcat))
 
     def test_page_load_triggers_repair(self):
         seed = next(item for item in DEFAULT_SITES if item['name'] == 'Gemini')

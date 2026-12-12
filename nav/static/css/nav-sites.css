@@ -4033,9 +4033,9 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     font-size: .72rem;
 }
 .nav-sub-enter:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, transparent); }
-/* 改名笔:二级标题里排在「只看该二级」箭头前;三级标题没有箭头,自己顶到行尾 */
-.nav-sub-rename { margin-left: auto; }
-.nav-sub-rename + .nav-sub-enter { margin-left: 0; }
+/* 改名笔紧跟在分类名/数量后面；「只看该二级」箭头继续留在行尾 */
+.nav-sub-rename { margin-left: 0; }
+.nav-sub-rename + .nav-sub-enter { margin-left: auto; }
 #navSubFilterBar {
     display: flex; flex-wrap: nowrap; align-items: center; gap: .6rem;
     min-width: 0; max-width: 100%; box-sizing: border-box;

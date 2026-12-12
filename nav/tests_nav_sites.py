@@ -2053,6 +2053,30 @@ class NavLazyCategoryBodyTests(TestCase):
         self.assertIn('先显示前 3 个', html)
         self.assertIn('正在加载剩余 17 个', html)
 
+    @override_settings(NAV_LAZY_MIN_SITES=5, NAV_LAZY_INITIAL_SITES=10,
+                       NAV_LAZY_PREVIEW_SITES=3)
+    def test_lazy_preview_hydrates_full_card_fields(self):
+        """骨架查询只带分组字段；首屏预览卡必须按 ID 补全，不能在模板里触发 N+1。"""
+        sites = [NavSite.objects.create(
+            name=f'Alpha-{i}', url=f'https://alpha-{i}.example', category='Alpha',
+            description=f'真正的简介 {i}',
+            children=[{'name': '子页', 'url': f'https://alpha-{i}.example/sub'}],
+            alternates=[{'name': '备用', 'url': f'https://alt-{i}.example'}],
+            tags=['标签']) for i in range(1, 7)]
+        self._sites('Beta', 1)
+        page = self.client.get(reverse('nav_sites'))
+        group = next(g for g in page.context['groups'] if g['category'] == 'Alpha')
+        self.assertTrue(group['lazy'])
+        preview = group['preview_sites']
+        self.assertEqual(3, len(preview))
+        self.assertEqual(set(), preview[0].get_deferred_fields())
+        self.assertEqual('真正的简介 1', preview[0].description)
+        self.assertTrue(preview[0].children)
+        # 未进首屏的同类站点仍是轻量对象，等分类接口再补
+        rest = [s for _subcat, rows in group['items'] for s in rows
+                if s.pk not in {p.pk for p in preview}]
+        self.assertIn('description', rest[0].get_deferred_fields())
+
     def test_category_body_returns_same_anchor_shape(self):
         self._sites('Alpha', 1)
         self._sites('Beta', 3, subcat='子类')
