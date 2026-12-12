@@ -472,19 +472,24 @@ class NoBrowserTailwindTests(TestCase):
                       (base / 'templates' / 'nav' / 'base.html').read_text(encoding='utf-8'))
 
 
-class ToolbarDataMenuTests(TestCase):
-    """导出 / 导入 / 导出书签 收进「数据」下拉(2026-11-12)。
+class SettingsDataActionsTests(TestCase):
+    """服务端 / 本机数据动作 2026-12-12 从顶栏「···」移入设置 → 维护。
 
-    顶栏按钮太多,≤1280 时会折成三行(实测 139px)。三个动作收一个下拉省出约 200px,
-    但按钮 id 保持不变 —— import-export.js 的绑定一行没动。
+    按钮 id 与 data-* 钩子保持不变 —— import-export.js / nav-backup.js 的绑定不动。
     """
 
-    def test_three_actions_live_in_one_dropdown(self):
+    def test_actions_live_in_settings_maintenance(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('id="navDataMenu"', html)
+        self.assertIn('id="navDataCard"', html)
+        sort_tab = html.split('id="setTabSort"', 1)[1].split('id="navBasketDrawer"', 1)[0]
         for bid in ('navExportBtn', 'navImportBtn', 'navExportBookmarkBtn'):
             self.assertEqual(1, html.count('id="%s"' % bid))
-            self.assertRegex(html, r'class="dropdown-item[^"]*" id="%s"' % bid)
+            self.assertIn('id="%s"' % bid, sort_tab)
+        menu = html.split('nav-more-menu', 1)[1].split('</ul>', 1)[0]
+        for bid in ('navExportBtn', 'navImportBtn', 'navExportBookmarkBtn'):
+            self.assertNotIn(bid, menu)
+        self.assertIn('class="nav-data-actions', sort_tab)
         # 老的独立按钮样式不该再出现
         self.assertNotIn('btn-outline-secondary btn-sm text-nowrap" id="navExportBtn"', html)
 

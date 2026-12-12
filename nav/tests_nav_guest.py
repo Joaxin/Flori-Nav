@@ -1089,13 +1089,35 @@ class S1MenuAndLoginContractTests(TestCase):
         self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
 
-    def test_owner_data_menu_split_into_server_and_local(self):
-        # C1:主人「数据」拆 服务端数据 / 本机数据 两组,入口 id 与行为不动
+    def test_owner_data_actions_moved_to_maintenance(self):
+        # C1(2026-12-12):数据动作从「···」移入维护页,入口 id 与行为不动
+        sort_tab = self.owner.split('id="setTabSort"', 1)[1].split('id="navBasketDrawer"', 1)[0]
         for label in ('服务端数据', '本机数据'):
-            self.assertIn('nav-menu-label">%s</li>' % label, self.owner)
-        self.assertNotIn('nav-menu-label">数据</li>', self.owner)
+            self.assertIn('class="nav-set-h">%s</div>' % label, sort_tab)
+        self.assertIn('id="navDataCard"', sort_tab)
+        menu = self.owner.split('nav-more-menu', 1)[1].split('</ul>', 1)[0]
         for bid in ('navExportBtn', 'navImportBtn', 'navExportBookmarkBtn'):
             self.assertEqual(1, self.owner.count('id="%s"' % bid))
+            self.assertIn('id="%s"' % bid, sort_tab)
+            self.assertNotIn(bid, menu)
+        for label in ('服务端数据', '本机数据'):
+            self.assertNotIn('nav-menu-label">%s</li>' % label, menu)
+
+    def test_guest_data_actions_moved_to_maintenance(self):
+        # 2026-12-12:访客的导入/导出/整包/文件夹/WebDAV 也收进维护页,菜单只留本机工具
+        sort_tab = self.guest.split('id="setTabSort"', 1)[1].split('id="navBasketDrawer"', 1)[0]
+        for token in ('navGuestImportBtn', 'navGuestExportHtml', 'navGuestExportGuestJson',
+                      'data-nav-backup', 'data-nav-fs-save', 'data-nav-fs-open',
+                      'data-nav-restore', 'data-nav-webdav'):
+            self.assertIn(token, sort_tab)
+        self.assertIn('id="navGuestDataCard"', sort_tab)
+        self.assertIn('本机数据与备份', sort_tab)
+        menu = self.guest.split('nav-more-menu', 1)[1].split('</ul>', 1)[0]
+        for token in ('navGuestImportBtn', 'navGuestExportHtml', 'navGuestExportGuestJson',
+                      'data-nav-backup', 'data-nav-fs-save', 'data-nav-fs-open',
+                      'data-nav-restore', 'data-nav-webdav'):
+            self.assertNotIn(token, menu)
+        self.assertNotIn('本机数据与备份', menu)
 
     def test_guest_add_button_copy_says_local(self):
         # C2:访客「添加站点」可见文案收短为「添加本机」——与主人「添加站点」等宽,顶栏 chip 位置两端对齐;id/aria-label/tooltip 保留

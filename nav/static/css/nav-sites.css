@@ -2185,6 +2185,24 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
 /* 网格自己用 gap 控制间距,卡片不再各带 12px 下边距 */
 .nav-set-grid > .nav-set-card { margin-bottom: 0; }
 
+/* 维护页「数据与备份」动作(2026-12-12):服务端/本机数据从「···」菜单搬进来,
+   按钮按卡片宽度自动换列;手机上保持两列,不把长标签压成一条线。 */
+.nav-data-actions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+    gap: 6px;
+}
+.nav-data-actions .btn {
+    width: 100%;
+    min-height: 30px;
+    font-size: .78rem;
+    white-space: nowrap;
+}
+@media (max-width: 575.98px) {
+    .nav-data-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .nav-data-actions .btn { font-size: .74rem; }
+}
+
 /* 居中模式下的双栏卡片网格支持 */
 #navSettingsMenu.nav-set-center .tab-pane {
     max-width: 920px;

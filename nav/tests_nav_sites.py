@@ -68,12 +68,13 @@ class NavSiteTests(TestCase):
     def test_settings_view_tab_is_grouped(self):
         """全部设置按 3 个 tab 分段:
         外观=语言/配色/主题皮肤/壁纸/页面效果/桌宠,布局=卡片布局/卡片密度/卡片排序/显示内容/首页模块/目录与页面/快捷工具条/交互,
-        维护=游客页内容/访客准入/图标资产/内置站点 —— 共 18 段。"""
+        维护=服务端数据/本机数据/游客页内容/访客准入/图标资产/内置站点 —— 共 20 段。"""
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         for label in ('语言', '配色', '主题皮肤', '壁纸', '卡片布局', '卡片密度', '卡片排序', '显示内容', '目录与页面',
-                      '快捷工具条位置', '快捷工具条动作', '交互', '页面效果', '首页模块', '游客页内容', '访客准入', '图标资产', '内置站点'):
+                      '快捷工具条位置', '快捷工具条动作', '交互', '页面效果', '首页模块',
+                      '服务端数据', '本机数据', '游客页内容', '访客准入', '图标资产', '内置站点'):
             self.assertIn('class="nav-set-h">' + label, html)
-        self.assertEqual(18, html.count('class="nav-set-h"'))
+        self.assertEqual(20, html.count('class="nav-set-h"'))
 
     def test_settings_tabs_use_card_grid(self):
         """设置收为 3 个页签后,每个页签仍走卡片网格;居中双栏,抽屉单列。"""

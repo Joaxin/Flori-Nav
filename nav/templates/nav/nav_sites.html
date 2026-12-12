@@ -157,24 +157,14 @@ document.documentElement.classList.add('nav-guest-mode');
         </button>
         {% endif %}
 
-        {# 2026-12-12:标签筛选 / 多选 / 身份已上移到主区 #navViewBar;这里只留数据、工具等低频动作。控件 id 与 data 钩子保持不变,stars-filter.js / batch.js / snapshot.js 按 ID 绑定不受影响。 #}
-        {# id 沿用 navDataMenu:导出/导入/导出书签 仍是"一组数据动作，一个下拉" #}
+        {# 2026-12-12:标签筛选 / 多选 / 身份已上移到主区 #navViewBar;这里只留站点工具,服务端/本机数据已并入设置 → 维护。控件 id 与 data 钩子保持不变。 #}
+        {# id 沿用 navDataMenu:顶栏「···」只放低频的站点工具 #}
         <div class="dropdown" id="navDataMenu">
-            <button class="nav-chip nav-chip--icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-tip="更多工具与设置&#10;{% if nav_guest_mode %}本机数据 / 本机工具 / 导入导出{% else %}上传 HTML 工具 / 链接测活 / 数据导入导出{% endif %}" aria-label="更多">
+            <button class="nav-chip nav-chip--icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-tip="更多工具与设置&#10;{% if nav_guest_mode %}统计 / 足迹 / 保养 / 本地化 / 链接检测{% else %}上传工具 / 链接测活 / 链接检测{% endif %}" aria-label="更多">
                 <i class="fas fa-ellipsis"></i>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow nav-more-menu">
                 {% if nav_guest_mode %}
-                <li class="nav-menu-label">本机数据</li>
-                <li><button type="button" class="dropdown-item" id="navGuestImportBtn" data-tip="导入浏览器书签（HTML）或 JSON&#10;只存这台浏览器，不写服务器"><i class="fas fa-file-import"></i>导入(JSON / 书签)</button></li>
-                <li><button type="button" class="dropdown-item" data-nav-backup data-tip="书签 / 工具 / 分组 / 外观 / 桌宠 / 足迹 打包成一个文件&#10;不含 API Key,换机需重填"><i class="fas fa-box-archive"></i>整包备份</button></li>
-                <li><button type="button" class="dropdown-item" data-nav-fs-save data-tip="用浏览器 File System 选一个本地文件夹&#10;整包备份直接写进去;不经过服务器"><i class="fas fa-folder-plus"></i>备份到文件夹</button></li>
-                <li><button type="button" class="dropdown-item" data-nav-fs-open data-tip="列出指定文件夹里的整包备份,确认后覆盖恢复&#10;需要 Chrome / Edge 等 Chromium 浏览器"><i class="fas fa-folder-open"></i>从文件夹恢复</button></li>
-                <li><button type="button" class="dropdown-item" data-nav-restore data-tip="从整包备份文件恢复这台浏览器的本机数据(覆盖式)"><i class="fas fa-rotate-left"></i>整包恢复(本机)</button></li>
-                <li><button type="button" class="dropdown-item" id="navGuestExportHtml" data-tip="浏览器收藏夹格式 HTML&#10;只存这台浏览器，不写服务器"><i class="fas fa-bookmark"></i>导出书签(HTML)</button></li>
-                <li><button type="button" class="dropdown-item" id="navGuestExportGuestJson" data-tip="书签全字段 / 工具元数据 / 分组顺序与隐藏 / 本机偏好 打包成 JSON&#10;AI Key 默认不导出明文;工具 HTML 一并纳入,文件可能偏大"><i class="fas fa-file-export"></i>访客书签 JSON</button></li>
-                <li><button type="button" class="dropdown-item" data-nav-webdav data-tip="浏览器直连 WebDAV，上传 / 恢复整包备份&#10;凭据只存这台浏览器，不经过服务器；需要 WebDAV 允许 CORS"><i class="fas fa-cloud-arrow-up"></i>WebDAV 备份</button></li>
-                <li><hr class="dropdown-divider"></li>
                 <li class="nav-menu-label">本机工具</li>
                 <li class="d-flex gap-1 px-1 pt-1 pb-1">
                     <button type="button" class="dropdown-item flex-grow-1" data-nav-stats data-tip="本机书签的使用与点击统计&#10;只读写这台浏览器，不发请求"><i class="fas fa-chart-simple"></i>本机统计</button>
@@ -190,16 +180,6 @@ document.documentElement.classList.add('nav-guest-mode');
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addToolModal" data-tip="上传 HTML 工具&#10;支持 .html / .htm,单个最大 2MB;数据仅存本机"><i class="fas fa-upload"></i>上传工具</button></li>
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#linkTestModal" data-tip="批量检测网址是否还能打开"><i class="fas fa-vial"></i>链接测活</button></li>
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#navAiLinkModal" data-tip="批量检测链接、复制 AI 提示词、粘贴回复预览后写库"><i class="fas fa-link"></i>链接检测 / AI 提示词</button></li>
-                <li><hr class="dropdown-divider"></li>
-                <li class="nav-menu-label">服务端数据</li>
-                <li><button type="button" class="dropdown-item" id="navExportBtn" data-tip="只导出你自定义的站点与工具，不含内置站点"><i class="fas fa-file-export"></i>导出 JSON</button></li>
-                <li><button type="button" class="dropdown-item" id="navImportBtn" data-tip="导入 JSON / 浏览器书签，只新增或更新"><i class="fas fa-file-import"></i>导入(JSON / 书签)</button></li>
-                <li><button type="button" class="dropdown-item" id="navExportBookmarkBtn" data-tip="大类 / 小分类变成文件夹，浏览器「导入收藏夹」可读回&#10;站点范围与 JSON 导出一致"><i class="fas fa-bookmark"></i>导出书签(HTML)</button></li>
-                <li><hr class="dropdown-divider"></li>
-                <li class="nav-menu-label">本机数据</li>
-                <li><button type="button" class="dropdown-item" data-nav-backup data-tip="本机设置 / 外观 / 桌宠 / 足迹 打包成一个文件(不含服务端站点库)&#10;不含 API Key,换机需重填"><i class="fas fa-box-archive"></i>整包备份</button></li>
-                <li><button type="button" class="dropdown-item" data-nav-restore data-tip="从整包备份恢复这台浏览器的本机数据(覆盖式)"><i class="fas fa-rotate-left"></i>整包恢复(本机)</button></li>
-                <li><button type="button" class="dropdown-item" data-nav-foot data-tip="本机足迹的点击热力图&#10;只存这台浏览器"><i class="fas fa-fire"></i>足迹热力图</button></li>
                 {% endif %}
             </ul>
         </div>
@@ -912,11 +892,11 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
     <div class="offcanvas-body pt-2">
             <ul class="nav nav-tabs nav-fill small mb-2" role="tablist">
-                {# 2026-12-12:设置面板收为 3 个 tab——外观(皮肤/配色/壁纸/特效/桌宠)、布局(卡片/页面/首页模块)、维护(排序/图标/内置站点) #}
+                {# 2026-12-12:设置面板收为 3 个 tab——外观(皮肤/配色/壁纸/特效/桌宠)、布局(卡片/页面/首页模块)、维护(数据备份/排序/图标/内置站点) #}
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-view" data-bs-toggle="tab" data-bs-target="#setTabView" type="button" role="tab"><i class="fas fa-palette me-1"></i>外观</button></li>
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-content" data-bs-toggle="tab" data-bs-target="#setTabContent" type="button" role="tab"><i class="fas fa-table-columns me-1"></i>布局</button></li>
-                {% comment %}2026-11-27:第 4 个 tab 两端同名「维护」,骨架也同一套:分类排序 → 维护动作;
-                   访客只能做本机动作(图标资产 / 本机窗口入口),管理员段仍只在主人端{% endcomment %}
+                {% comment %}2026-12-12:维护页两端同名,骨架同一套:数据备份 → 一键收藏/排序 → 图标资产与本机维护;
+                   访客只做本机动作,管理员段仍只在主人端{% endcomment %}
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-sort" data-bs-toggle="tab" data-bs-target="#setTabSort" type="button" role="tab"><i class="fas fa-screwdriver-wrench me-1"></i>{% if nav_lang == 'en' %}Maintain{% else %}维护{% endif %}</button></li>
             </ul>
             <div class="tab-content">
@@ -1305,6 +1285,43 @@ document.documentElement.classList.add('nav-guest-mode');
                 </div>
                 <div class="tab-pane fade" id="setTabSort" role="tabpanel">
                     <div class="nav-set-grid">
+                    {% if nav_guest_mode %}
+                        <div class="nav-set-card" id="navGuestDataCard">
+                            <div class="nav-set-card-h">本机数据与备份</div>
+                            <div class="form-text small mb-2" style="margin-left:0">导入、导出、整包备份都只读写这台浏览器，不写服务器。</div>
+                            <div class="nav-set-h">导入 / 导出</div>
+                            <div class="nav-data-actions mb-2">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="navGuestImportBtn" data-tip="导入浏览器书签（HTML）或 JSON&#10;只存这台浏览器，不写服务器"><i class="fas fa-file-import"></i>导入(JSON / 书签)</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="navGuestExportHtml" data-tip="浏览器收藏夹格式 HTML&#10;只存这台浏览器，不写服务器"><i class="fas fa-bookmark"></i>导出书签(HTML)</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="navGuestExportGuestJson" data-tip="书签全字段 / 工具元数据 / 分组顺序与隐藏 / 本机偏好 打包成 JSON&#10;AI Key 默认不导出明文;工具 HTML 一并纳入,文件可能偏大"><i class="fas fa-file-export"></i>访客书签 JSON</button>
+                            </div>
+                            <div class="nav-set-h">备份 / 恢复</div>
+                            <div class="nav-data-actions">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-backup data-tip="书签 / 工具 / 分组 / 外观 / 桌宠 / 足迹 打包成一个文件&#10;不含 API Key,换机需重填"><i class="fas fa-box-archive"></i>整包备份</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-fs-save data-tip="用浏览器 File System 选一个本地文件夹&#10;整包备份直接写进去;不经过服务器"><i class="fas fa-folder-plus"></i>备份到文件夹</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-fs-open data-tip="列出指定文件夹里的整包备份,确认后覆盖恢复&#10;需要 Chrome / Edge 等 Chromium 浏览器"><i class="fas fa-folder-open"></i>从文件夹恢复</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-restore data-tip="从整包备份文件恢复这台浏览器的本机数据(覆盖式)"><i class="fas fa-rotate-left"></i>整包恢复(本机)</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-webdav data-tip="浏览器直连 WebDAV，上传 / 恢复整包备份&#10;凭据只存这台浏览器，不经过服务器；需要 WebDAV 允许 CORS"><i class="fas fa-cloud-arrow-up"></i>WebDAV 备份</button>
+                            </div>
+                        </div>
+                    {% else %}
+                        <div class="nav-set-card" id="navDataCard">
+                            <div class="nav-set-card-h">数据与备份</div>
+                            <div class="form-text small mb-2" style="margin-left:0">服务端数据只动站点库；本机数据只存这台浏览器，换机需重填 API Key。</div>
+                            <div class="nav-set-h">服务端数据</div>
+                            <div class="nav-data-actions mb-2">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="navExportBtn" data-tip="只导出你自定义的站点与工具，不含内置站点"><i class="fas fa-file-export"></i>导出 JSON</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="navImportBtn" data-tip="导入 JSON / 浏览器书签，只新增或更新"><i class="fas fa-file-import"></i>导入(JSON / 书签)</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" id="navExportBookmarkBtn" data-tip="大类 / 小分类变成文件夹，浏览器「导入收藏夹」可读回&#10;站点范围与 JSON 导出一致"><i class="fas fa-bookmark"></i>导出书签(HTML)</button>
+                            </div>
+                            <div class="nav-set-h">本机数据</div>
+                            <div class="nav-data-actions">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-backup data-tip="本机设置 / 外观 / 桌宠 / 足迹 打包成一个文件(不含服务端站点库)&#10;不含 API Key,换机需重填"><i class="fas fa-box-archive"></i>整包备份</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-restore data-tip="从整包备份恢复这台浏览器的本机数据(覆盖式)"><i class="fas fa-rotate-left"></i>整包恢复(本机)</button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-foot data-tip="本机足迹的点击热力图&#10;只存这台浏览器"><i class="fas fa-fire"></i>足迹热力图</button>
+                            </div>
+                        </div>
+                    {% endif %}
                     {% if not nav_guest_mode %}
                     {% comment %}
                     一键收藏(2026-12-05):逛站时不用切回来新建。href 由 nav-sites.js 按当前部署拼,
@@ -1449,8 +1466,8 @@ document.documentElement.classList.add('nav-guest-mode');
                     </div>
                     </div>
                     {% if nav_guest_mode %}
-                    {% comment %}2026-11-27:访客第 4 个 tab 不再只剩一块排序。与主人「维护」同序列:
-                       排序 → 图标资产 → 维护动作;主人那三段是服务端运维,访客这里换成等位的本机动作{% endcomment %}
+                    {% comment %}2026-12-12:访客维护页与主人同序列:
+                       数据备份 → 排序 → 图标资产/本机维护;本机动作不写服务器{% endcomment %}
                     <div class="nav-set-card">
                         <div class="nav-set-card-h">本机维护</div>
                     <div class="d-flex gap-2 align-items-center mb-3 flex-wrap">
