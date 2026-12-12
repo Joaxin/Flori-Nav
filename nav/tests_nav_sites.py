@@ -184,11 +184,17 @@ class NavSiteTests(TestCase):
         js = static_text('js/nav-sites.js')
         self.assertIn("tocEl.getBoundingClientRect().width", js)
         self.assertIn("setProperty('--toc-w'", js)
-        # #5:多选钮收进「···」菜单的「视图」分组,顶栏不再单列 32px 图标位;id 与绑定钩子保留。
+    def test_view_and_identity_moved_to_main_toolbar(self):
+        """2026-12-12:标签/多选/身份从「···」上移到主区视图条,菜单只留低频动作。"""
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        self.assertIn('id="navBulkToggle"', html)
-        self.assertIn('class="dropdown-item"', html)
+        self.assertIn('id="navViewBar"', html)
+        for bid in ('navTagFilterBtn', 'navBulkToggle', 'navIdentityBtn'):
+            self.assertIn('id="%s"' % bid, html)
         self.assertNotIn('id="navBulkToggle" class="nav-chip nav-chip--icon"', html)
+        menu = html.split('nav-more-menu', 1)[1].split('</ul>', 1)[0]
+        for bid in ('navTagFilterBtn', 'navBulkToggle', 'navIdentityBtn'):
+            self.assertNotIn(bid, menu)
+        self.assertIn('游客页(只读)', html)
 
     def test_tools_section_has_visibility_toggle(self):
         """设置里能关掉「我的 HTML 工具」:开关 + 首选项键 + 隐藏规则三件套都要在。"""

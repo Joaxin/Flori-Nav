@@ -980,7 +980,7 @@ class GuestSnapshotManageTests(TestCase):
         # 工具编辑/删除与主人维护入口仍保留灰化
         self.assertIn('.tool-edit', style)
         self.assertIn('#navResetBtn', style)
-        # #5:多选钮收进「··· → 视图」菜单;id 保留,按钮不带 disabled
+        # 2026-12-12:多选钮已上移到主区视图条;id 保留,按钮不带 disabled
         self.assertIn('id="navBulkToggle"', self.html)
         self.assertNotIn('id="navBulkToggle" class="nav-chip nav-chip--icon"', self.html)
         btn_tag = self.html.split('id="navBulkToggle"', 1)[1].split('>', 1)[0]

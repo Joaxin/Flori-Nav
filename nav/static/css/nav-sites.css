@@ -4227,6 +4227,47 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     #navLoadRing { animation: none; }
 }
 
+/* ----- 主区视图条(2026-12-12) -----
+   标签筛选 / 多选 / 身份从「···」二级菜单搬到内容区顶部:
+   高频操作不再多点一次,「···」只留低频数据与工具。 */
+.nav-view-bar {
+    display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+    gap: 6px; min-height: 30px; margin: 0 0 8px;
+}
+.nav-view-bar .dropdown { display: inline-flex; }
+#navViewBar .nav-view-btn {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; min-height: 30px; border-radius: var(--nav-r-pill);
+    font-size: .78rem; line-height: 1.45; white-space: nowrap;
+    color: var(--bs-body-color);
+}
+#navViewBar .nav-view-btn i { font-size: .86em; opacity: .72; }
+/* 主区视图条的菜单不依赖 Popper 的内联定位(main 内的静态父级会落成 top:0,
+   菜单盖住按钮);统一贴按钮下沿,右对齐。 */
+#navViewBar .dropdown-menu { top: 100%; left: auto; right: 0; margin-top: 6px; }
+#navViewBar .nav-view-btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bs-border-color)); }
+#navViewBar .nav-view-btn.active,
+#navViewBar .nav-view-btn.btn-primary {
+    background: color-mix(in srgb, var(--accent) 10%, var(--bs-body-bg)) !important;
+    border-color: var(--accent) !important;
+    color: var(--accent) !important;
+    font-weight: 600;
+}
+.nav-view-identity {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 3px 10px; min-height: 30px; border: 1px solid var(--bs-border-color);
+    border-radius: var(--nav-r-pill); font-size: .78rem;
+    color: var(--bs-secondary-color); background: var(--bs-tertiary-bg);
+    white-space: nowrap;
+}
+.nav-identity-menu { min-width: 190px; }
+@media (max-width: 575.98px) {
+    .nav-view-bar { justify-content: flex-start; margin-bottom: 6px; }
+    #navViewBar .nav-view-btn, .nav-view-identity { padding: 2px 8px; font-size: .74rem; }
+    /* 标签按钮靠左,菜单若继续右对齐会超出屏幕;改为左对齐。 */
+    #navViewBar .nav-view-tag .dropdown-menu { left: 0; right: auto; max-width: calc(100vw - 32px); }
+}
+
 /* ----- R-16 · 面包屑 -----
    次要色复用 .nav-bar-stat 口径;分隔间距 4px;390 折行不溢出。 */
 #navCrumb {

@@ -157,17 +157,13 @@ document.documentElement.classList.add('nav-guest-mode');
         </button>
         {% endif %}
 
-        {# 2026-11-21(#5):标签筛选 / 多选 收进「···」菜单的「视图」分组,顶栏不再单列图标位;控件 id 与 data 钩子保持不变,stars-filter.js / batch.js / snapshot.js 按 ID 绑定不受影响。 #}
+        {# 2026-12-12:标签筛选 / 多选 / 身份已上移到主区 #navViewBar;这里只留数据、工具等低频动作。控件 id 与 data 钩子保持不变,stars-filter.js / batch.js / snapshot.js 按 ID 绑定不受影响。 #}
         {# id 沿用 navDataMenu:导出/导入/导出书签 仍是"一组数据动作，一个下拉" #}
         <div class="dropdown" id="navDataMenu">
             <button class="nav-chip nav-chip--icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-tip="更多工具与设置&#10;{% if nav_guest_mode %}本机数据 / 本机工具 / 导入导出{% else %}上传 HTML 工具 / 链接测活 / 数据导入导出{% endif %}" aria-label="更多">
                 <i class="fas fa-ellipsis"></i>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow nav-more-menu">
-                <li class="nav-menu-label">视图</li>
-                <li><button type="button" class="dropdown-item" id="navTagFilterBtn" data-bs-toggle="dropdown" data-bs-target="#navTagFilterMenu" data-bs-auto-close="outside" data-tip="标签管理&#10;多选 = 同时满足，可与搜索框叠加过滤" aria-label="标签筛选"><i class="fas fa-tags"></i>标签筛选</button></li>
-                <li><button type="button" class="dropdown-item" id="navBulkToggle" data-tip="多选模式&#10;勾选卡片后可批量打开、收藏、分类或删除" aria-label="批量选择"><i class="fas fa-check-square"></i>多选</button></li>
-                <li><hr class="dropdown-divider"></li>
                 {% if nav_guest_mode %}
                 <li class="nav-menu-label">本机数据</li>
                 <li><button type="button" class="dropdown-item" id="navGuestImportBtn" data-tip="导入浏览器书签（HTML）或 JSON&#10;只存这台浏览器，不写服务器"><i class="fas fa-file-import"></i>导入(JSON / 书签)</button></li>
@@ -204,22 +200,8 @@ document.documentElement.classList.add('nav-guest-mode');
                 <li><button type="button" class="dropdown-item" data-nav-backup data-tip="本机设置 / 外观 / 桌宠 / 足迹 打包成一个文件(不含服务端站点库)&#10;不含 API Key,换机需重填"><i class="fas fa-box-archive"></i>整包备份</button></li>
                 <li><button type="button" class="dropdown-item" data-nav-restore data-tip="从整包备份恢复这台浏览器的本机数据(覆盖式)"><i class="fas fa-rotate-left"></i>整包恢复(本机)</button></li>
                 <li><button type="button" class="dropdown-item" data-nav-foot data-tip="本机足迹的点击热力图&#10;只存这台浏览器"><i class="fas fa-fire"></i>足迹热力图</button></li>
-                <li><a class="dropdown-item" href="{% url 'nav_guest' %}" target="_blank" rel="noopener" data-tip="只读访客页：默认站点来自公开快照，导入只存对方浏览器"><i class="fas fa-user"></i>游客页(只读)</a></li>
-                {% if nav_token_enabled %}<li><button type="button" class="dropdown-item" id="navLogoutBtn" data-tip="清除本机访问令牌：同一个地址切回访客视图，网址不变"><i class="fas fa-right-from-bracket"></i>退出主人态</button></li>{% endif %}
                 {% endif %}
             </ul>
-        </div>
-
-        {# 标签云面板:随「··· → 视图 → 标签筛选」打开;面板节点保留在顶栏容器内,定位归 CSS 流 #}
-        <div class="dropdown">
-            <div class="dropdown-menu dropdown-menu-end p-2 shadow" id="navTagFilterMenu" style="min-width:260px">
-                <div class="d-flex justify-content-between align-items-center mb-2">
-                    <span class="small fw-semibold">标签筛选 <span id="navTagSelCount" class="text-muted fw-normal"></span></span>
-                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none d-none" id="navTagClearBtn">清空</button>
-                </div>
-                <div id="navTagCloudList" class="tagcloud"></div>
-                <div class="small text-muted mt-2">同时满足才显示，可叠加搜索过滤</div>
-            </div>
         </div>
 
         <span class="nav-bar-sep" aria-hidden="true"></span>
@@ -349,6 +331,35 @@ document.documentElement.classList.add('nav-guest-mode');
     </button>
     <div class="nav-toc-backdrop" id="navTocBackdrop"></div>
     <div class="nav-main flex-grow-1">
+    {% comment %}
+    2026-12-12:标签筛选 / 多选从「···」上移到主区顶部,身份切换也收在这里。
+    按钮 id 与事件绑定全部保留,只是不再埋在二级菜单里。
+    {% endcomment %}
+    <div id="navViewBar" class="nav-view-bar">
+        <div class="dropdown nav-view-tag">
+            <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navTagFilterBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-tip="标签管理&#10;多选 = 同时满足，可与搜索框叠加过滤" aria-label="标签筛选"><i class="fas fa-tags"></i><span>标签筛选</span></button>
+            <div class="dropdown-menu dropdown-menu-end p-2 shadow" id="navTagFilterMenu" style="min-width:260px">
+                <div class="d-flex justify-content-between align-items-center mb-2">
+                    <span class="small fw-semibold">标签筛选 <span id="navTagSelCount" class="text-muted fw-normal"></span></span>
+                    <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none d-none" id="navTagClearBtn">清空</button>
+                </div>
+                <div id="navTagCloudList" class="tagcloud"></div>
+                <div class="small text-muted mt-2">同时满足才显示，可叠加搜索过滤</div>
+            </div>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navBulkToggle" data-tip="多选模式&#10;勾选卡片后可批量打开、收藏、分类或删除" aria-label="批量选择" aria-pressed="false"><i class="fas fa-check-square"></i><span>多选</span></button>
+        {% if nav_guest_mode %}
+        <span class="nav-view-identity" data-tip="当前为访客态"><i class="fas fa-user"></i><span>访客态</span></span>
+        {% else %}
+        <div class="dropdown">
+            <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navIdentityBtn" data-bs-toggle="dropdown" data-tip="当前为主人态&#10;可打开游客页或退出主人态" aria-label="身份与访问"><i class="fas fa-user"></i><span>主人态</span></button>
+            <ul class="dropdown-menu dropdown-menu-end nav-identity-menu">
+                <li><a class="dropdown-item" href="{% url 'nav_guest' %}" target="_blank" rel="noopener" data-tip="只读访客页：默认站点来自公开快照，导入只存对方浏览器"><i class="fas fa-user"></i>游客页(只读)</a></li>
+                {% if nav_token_enabled %}<li><button type="button" class="dropdown-item" id="navLogoutBtn" data-tip="清除本机访问令牌：同一个地址切回访客视图，网址不变"><i class="fas fa-right-from-bracket"></i>退出主人态</button></li>{% endif %}
+            </ul>
+        </div>
+        {% endif %}
+    </div>
     {# R-16:首绘 / 筛选重渲染前后的纯 SVG 加载环;默认隐藏,显隐由既有渲染完成回调切换,不新拉数据 #}
     <svg id="navLoadRing" class="d-none" role="status" aria-label="加载中" viewBox="0 0 32 32" width="28" height="28" aria-hidden="false">
         <circle cx="16" cy="16" r="13" fill="none" stroke-width="3"></circle>

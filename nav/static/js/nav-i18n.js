@@ -323,6 +323,8 @@
         '本机工具': 'Local tools',
         '保养维护(本机)': 'Maintenance (local)',
         '访客书签 JSON': 'Guest bookmarks JSON',
+        '主人态': 'Owner mode',
+        '访客态': 'Guest mode',
         '主人登录': 'Owner sign-in',
         '退出主人态': 'Exit owner mode',
         '游客页(只读)': 'Guest page (read-only)',
