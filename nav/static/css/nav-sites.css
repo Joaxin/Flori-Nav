@@ -2152,13 +2152,13 @@ body:has(#navFixbar.nav-fixbar--br:not(.is-collapsed)) #navBackTop { display: no
 .nav-set-card .nav-set-h {
     margin-top: 14px;
     margin-bottom: 8px;
-    padding-bottom: 6px;
-    border-bottom: 1px solid color-mix(in srgb, var(--bs-border-color) 60%, transparent);
+    padding-bottom: 0;
+    border-bottom: 0;
 }
 .nav-set-card .nav-set-h:first-child { margin-top: 0; }
 .nav-set-card-h {
-    margin: 0 0 8px; padding-bottom: 6px;
-    border-bottom: 1px solid color-mix(in srgb, var(--bs-border-color) 60%, transparent);
+    margin: 0 0 8px; padding-bottom: 0;
+    border-bottom: 0;
     font-size: calc(.84rem * var(--nav-fs, 1)); font-weight: 600;
     letter-spacing: .02em; color: var(--bs-body-color);
 }
@@ -3886,6 +3886,36 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     border-color: var(--accent, var(--nav-accent)) !important;
     color: var(--accent, var(--nav-accent)) !important;
     font-weight: 600;
+}
+/* 2026-12-12:设置里的分段组(密度/简介行数/字号/目录形态/窗口模式等)统一选中态。
+   此前只有 preset-btn / skin 有样式,其余按钮点完看不出选了哪个。 */
+#navSettingsMenu .btn-group .btn.active,
+#navSettingsMenu .btn-group .btn.btn-secondary,
+#navSettingsMenu .nav-btn-grid .btn.active,
+#navSettingsMenu .nav-btn-grid .btn.btn-secondary {
+    background: color-mix(in srgb, var(--accent, var(--nav-accent)) 10%, var(--bs-body-bg)) !important;
+    border-color: var(--accent, var(--nav-accent)) !important;
+    color: var(--accent, var(--nav-accent)) !important;
+    font-weight: 600;
+}
+/* 滑杆轨道统一加深,不再只有桌宠设置可见 */
+#navSettingsMenu .form-range::-webkit-slider-runnable-track {
+    height: 6px;
+    border-radius: var(--nav-r-pill);
+    background: color-mix(in srgb, var(--bs-body-color) 16%, var(--bs-body-bg));
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
+}
+#navSettingsMenu .form-range::-moz-range-track {
+    height: 6px;
+    border-radius: var(--nav-r-pill);
+    background: color-mix(in srgb, var(--bs-body-color) 16%, var(--bs-body-bg));
+    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
+}
+#navSettingsMenu .form-range::-webkit-slider-thumb {
+    box-shadow: 0 0 0 2px var(--bs-body-bg);
+}
+#navSettingsMenu .form-range::-moz-range-thumb {
+    box-shadow: 0 0 0 2px var(--bs-body-bg);
 }
 
 /* R-06 · 卡片 hover 上浮 3px:仅精细指针;触屏(hover:none / coarse)不触发位移。
