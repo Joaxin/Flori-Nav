@@ -564,7 +564,6 @@ document.documentElement.classList.add('nav-guest-mode');
                     <datalist id="navCategoryList">{% for c in all_categories %}<option value="{{ c }}">{% endfor %}</datalist>
                 </div>
                 <div class="tab-content" id="siteFormPanes"></div>
-                <div class="form-text small mt-1">「识别标题/图标」只回填名称与图标；简介旁的「抓取」只回填简介。</div>
                 <div class="text-danger small mt-2" id="addFormError"></div>
             </div>
             <div class="modal-footer flex-wrap gap-2">
@@ -902,10 +901,9 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
     <div class="offcanvas-body pt-2">
             <ul class="nav nav-tabs nav-fill small mb-2" role="tablist">
-                {# 2026-11-14:设置面板拆成 4 个 tab;2026-11-18 重组——外观(皮肤/配色/壁纸)、布局(卡片布局/界面模式/页面)、效果(特效/桌宠)、维护(排序/图标/内置站点),tab 数不变 #}
+                {# 2026-12-12:设置面板收为 3 个 tab——外观(皮肤/配色/壁纸/特效/桌宠)、布局(卡片/页面/首页模块)、维护(排序/图标/内置站点) #}
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-view" data-bs-toggle="tab" data-bs-target="#setTabView" type="button" role="tab"><i class="fas fa-palette me-1"></i>外观</button></li>
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-content" data-bs-toggle="tab" data-bs-target="#setTabContent" type="button" role="tab"><i class="fas fa-table-columns me-1"></i>布局</button></li>
-                <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-fx" data-bs-toggle="tab" data-bs-target="#setTabFx" type="button" role="tab"><i class="fas fa-wand-magic-sparkles me-1"></i>效果</button></li>
                 {% comment %}2026-11-27:第 4 个 tab 两端同名「维护」,骨架也同一套:分类排序 → 维护动作;
                    访客只能做本机动作(图标资产 / 本机窗口入口),管理员段仍只在主人端{% endcomment %}
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-sort" data-bs-toggle="tab" data-bs-target="#setTabSort" type="button" role="tab"><i class="fas fa-screwdriver-wrench me-1"></i>{% if nav_lang == 'en' %}Maintain{% else %}维护{% endif %}</button></li>
@@ -994,10 +992,6 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <div class="form-text small">高斯模糊壁纸本身；顶栏/卡片不受影响</div>
                             </div>
                         </div>
-                    </div>
-                </div>
-                <div class="tab-pane fade" id="setTabFx" role="tabpanel">
-                    <div class="nav-set-grid">
                         <div class="nav-set-card">
                             <div class="nav-set-h">页面效果</div>
                             <div class="form-check form-switch mb-1">
@@ -1158,37 +1152,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         <span class="form-text small" id="navUiModeNow"></span>
                     </div>
                     <div class="d-none" id="setFineTune">
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowClock">
-                            <label class="form-check-label small" for="setShowClock">显示时钟问候</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="在顶部搜索框上方显示问候语、日期和时间。" aria-label="说明"></i>
-                        </div>
-                        <div class="mb-2 ps-4" id="navCdManager">
-                            <div class="form-text small mb-1">自定义倒计时 <span class="text-muted">(跟随「显示时钟问候」开关，只存这台浏览器)</span></div>
-                            <div id="navCdList" class="small mb-1"></div>
-                            <div class="input-group input-group-sm">
-                                <input class="form-control form-control-sm" id="navCdTitle" maxlength="20" placeholder="名称，如 考试倒计时" aria-label="倒计时名称">
-                                <input class="form-control form-control-sm" id="navCdDate" type="date" aria-label="倒计时日期">
-                                <button class="btn btn-outline-secondary" type="button" id="navCdAdd" title="添加倒计时"><i class="fas fa-plus"></i></button>
-                            </div>
-                        </div>
                         <div class="form-text small mb-2 text-muted">左侧目录的显隐、样式和层级，都在本页「目录与页面」里设置；快捷设置的「显隐」里也有一个开关。</div>
-
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowSearch">
-                            <label class="form-check-label small" for="setShowSearch">显示顶部搜索框</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="顶部的搜索框，默认居中显示；不需要时可以关掉。" aria-label="说明"></i>
-                        </div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setPinyinSearch">
-                            <label class="form-check-label small" for="setPinyinSearch">拼音首字母搜索</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="输入至少 3 个字母，才会按中文站名的拼音首字母来匹配；关掉后，只按名称、网址和简介里的原文搜索。" aria-label="说明"></i>
-                        </div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowRecent">
-                            <label class="form-check-label small" for="setShowRecent">显示「最近使用」行</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="点过的卡片会按时间记在这台浏览器里，顶部随之出现一排快捷入口。" aria-label="说明"></i>
-                        </div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowTools">
-                            <label class="form-check-label small" for="setShowTools">显示「我的 HTML 工具」</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="关掉后，「我的 HTML 工具」区块和左侧目录里的入口会一起隐藏；工具本身不会删除，随时可以重新打开。" aria-label="说明"></i>
-                        </div>
                         <div class="form-check form-switch mb-1">
                             <input class="form-check-input" type="checkbox" id="setShowUrl">
                             <label class="form-check-label small" for="setShowUrl">卡片显示详细网址</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="在每张卡片的简介下方显示完整网址。" aria-label="说明"></i>
@@ -1218,6 +1182,40 @@ document.documentElement.classList.add('nav-guest-mode');
                         </div>
                     </div>
                     </div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">首页模块</div>
+                        <div class="form-text small mb-2">搜索、最近使用、时钟问候与 HTML 工具入口，控制首页首屏露出什么。</div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="setShowClock">
+                            <label class="form-check-label small" for="setShowClock">显示时钟问候</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="在顶部搜索框上方显示问候语、日期和时间。" aria-label="说明"></i>
+                        </div>
+                        <div class="mb-2 ps-4" id="navCdManager">
+                            <div class="form-text small mb-1">自定义倒计时 <span class="text-muted">(跟随「显示时钟问候」开关，只存这台浏览器)</span></div>
+                            <div id="navCdList" class="small mb-1"></div>
+                            <div class="input-group input-group-sm">
+                                <input class="form-control form-control-sm" id="navCdTitle" maxlength="20" placeholder="名称，如 考试倒计时" aria-label="倒计时名称">
+                                <input class="form-control form-control-sm" id="navCdDate" type="date" aria-label="倒计时日期">
+                                <button class="btn btn-outline-secondary" type="button" id="navCdAdd" title="添加倒计时"><i class="fas fa-plus"></i></button>
+                            </div>
+                        </div>
+
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="setShowSearch">
+                            <label class="form-check-label small" for="setShowSearch">显示顶部搜索框</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="顶部的搜索框，默认居中显示；不需要时可以关掉。" aria-label="说明"></i>
+                        </div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="setPinyinSearch">
+                            <label class="form-check-label small" for="setPinyinSearch">拼音首字母搜索</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="输入至少 3 个字母，才会按中文站名的拼音首字母来匹配；关掉后，只按名称、网址和简介里的原文搜索。" aria-label="说明"></i>
+                        </div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="setShowRecent">
+                            <label class="form-check-label small" for="setShowRecent">显示「最近使用」行</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="点过的卡片会按时间记在这台浏览器里，顶部随之出现一排快捷入口。" aria-label="说明"></i>
+                        </div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="setShowTools">
+                            <label class="form-check-label small" for="setShowTools">显示「我的 HTML 工具」</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="关掉后，「我的 HTML 工具」区块和左侧目录里的入口会一起隐藏；工具本身不会删除，随时可以重新打开。" aria-label="说明"></i>
+                        </div>
+                                            </div>
                     <div class="nav-set-card">
                         <div class="nav-set-h">目录与页面</div>
                     <div class="mb-1 d-flex align-items-center gap-2">

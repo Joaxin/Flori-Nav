@@ -836,15 +836,18 @@ class DGroupStructureTests(TestCase):
         self.assertNotIn('overflow', m.group(0))
         self.assertNotIn('max-height', m.group(0))
 
-    def test_desc_and_subcat2_break_to_full_row(self):
+    def test_add_form_uses_url_first_and_equal_category_columns(self):
         css = static_text('css/nav-sites.css')
-        self.assertIn('.col-2:has(.f-subcat2)', css)
-        self.assertIn('.col-4:has(.f-desc)', css)
+        js = static_text('js/nav-sites.js')
+        self.assertNotIn('.col-2:has(.f-subcat2)', css)
+        self.assertIn('.sf-icon-preview', css)
+        self.assertLess(js.index('class="form-control form-control-sm f-url"'), js.index('class="form-control form-control-sm f-name"'))
+        self.assertIn('class="col-4"', js)
 
     # ---- D2 权限边界:访客态保留「排序」tab(本机排序),隐藏管理员开关;文案分区 ----
     def test_guest_keeps_sort_tab_but_hides_admin_switches(self):
         guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        # 2026-11-25:本机排序是访客合法能力,第 4 个 tab 与主人端对齐(只改文案)
+        # 2026-12-12:本机排序是访客合法能力,最后一个 tab 与主人端对齐(只改文案)
         self.assertIn('id="tabBtn-sort"', guest)
         self.assertIn('本机排序', guest)
         self.assertNotIn('id="navFavLocalBtn"', guest)
@@ -925,7 +928,9 @@ class DGroupStructureTests(TestCase):
     # ---- D8 表单:识别标题/图标 与 简介抓取 职责边界说明 ----
     def test_form_fetch_boundary_note(self):
         owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        self.assertIn('「识别标题/图标」只回填名称与图标', owner)
+        # 2026-12-12:识别按钮移进网址框并改成「智能识别」,底部那条只讲旧范围的说明不再需要。
+        self.assertNotIn('「识别标题/图标」只回填名称与图标', owner)
+        self.assertIn('智能识别', static_text('js/nav-sites.js'))
 
 
 class NavCatDragOrderTests(TestCase):

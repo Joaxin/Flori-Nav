@@ -3788,14 +3788,55 @@ html[data-bs-theme="light"] { color-scheme: light; }
 /* D4 壁纸图源 / 上传区:单组收纳,按钮可换行 */
 .nav-wall-source { display: flex; flex-direction: column; }
 
-/* D1 添加站点表单(行结构由脚本流 SF_TPL 生成)兜底:三级分类、简介各独占整行;
-   列宽归 SF_TPL,此处只做结构断行,不改字段取值与回填逻辑。 */
-#siteFormPanes .row.g-2 > .col-2:has(.f-subcat2),
-#siteFormPanes .row.g-2 > .col-4:has(.f-desc),
-/* 2026-11-27:访客添加表单跟随主人同一断行规则(三级 / 简介各占一行),否则同一套网格
-   在访客窗里挤成一行,弹窗比主人矮 100px、字段宽度也对不上 */
+/* D1 添加站点表单(行结构由脚本流 SF_TPL 生成):网址优先、图标预览在名称左侧、
+   大类/二级/三级等宽三列;访客表单沿用同一结构。 */
 #navGuestEditModal .row.g-2 > .col-2:has(.nge-sub2),
 #navGuestEditModal .row.g-2 > .col-4:has(.nge-desc) { flex: 0 0 100%; max-width: 100%; }
+
+/* 2026-12-12:添加站点名称左侧的 44×44 图标预览。按钮本身复用 .f-icon/.nge-icon,
+   点击仍打开原图标选择弹窗;这里只负责预览和「+」占位。 */
+.sf-icon-preview {
+    width: 44px; height: 44px; flex: 0 0 44px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-md);
+    background: var(--bs-body-bg); overflow: hidden; cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+}
+.sf-icon-preview:hover, .sf-icon-preview:focus-visible {
+    border-color: var(--bs-primary); background: var(--bs-tertiary-bg); outline: none;
+}
+.sf-icon-preview .site-fav {
+    width: 34px; height: 34px; margin: 0; object-fit: contain; border-radius: var(--nav-r-sm);
+}
+.sf-icon-preview .fav-letter {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 34px; height: 34px; padding: 0; line-height: 1;
+    font-size: 15px; border-radius: var(--nav-r-sm);
+}
+.sf-icon-preview .sf-icon-plus { color: var(--bs-secondary-color); font-size: 14px; line-height: 1; }
+.sf-icon-preview .f-fav:not(.d-none) ~ .sf-icon-plus,
+.sf-icon-preview .f-fav-custom:not(.d-none) ~ .sf-icon-plus,
+.sf-icon-preview .nge-fav:not(.d-none) ~ .sf-icon-plus,
+.sf-icon-preview .nge-fav-custom:not(.d-none) ~ .sf-icon-plus { display: none; }
+
+/* 2026-12-12:网址右侧的识别按钮不换行;手机端把名称/简介与三类目依次堆叠,
+   避免 col-7/col-5/col-4 在窄屏被压成一条。 */
+#siteFormPanes .f-meta, #navGuestEditModal .nge-meta { flex: 0 0 auto; white-space: nowrap; }
+#siteFormPanes .f-fetch-desc, #navGuestEditModal .nge-fetch-desc { margin-left: .2rem; }
+@media (max-width: 575.98px) {
+    #siteFormPanes .row.g-2 > .col-7,
+    #siteFormPanes .row.g-2 > .col-5,
+    #siteFormPanes .row.g-2 > .col-4:has(.f-cat),
+    #siteFormPanes .row.g-2 > .col-4:has(.f-subcat),
+    #siteFormPanes .row.g-2 > .col-4:has(.f-subcat2),
+    #navGuestEditModal .row.g-2 > .col-7,
+    #navGuestEditModal .row.g-2 > .col-5,
+    #navGuestEditModal .row.g-2 > .col-4:has(.nge-cat),
+    #navGuestEditModal .row.g-2 > .col-4:has(.nge-sub),
+    #navGuestEditModal .row.g-2 > .col-4:has(.nge-sub2) {
+        flex: 0 0 100%; max-width: 100%;
+    }
+}
 
 /* D7 多选态:卡片操作簇让位,避免与右上角复选框挤在一起(M8);两端同一处理 */
 body.bulk-mode .site-card-box .site-star,

@@ -455,7 +455,6 @@
         '保存后继续添加': 'Keep adding after save',
         '关闭此表单': 'Close this form',
         '再加一个站点表单(批量添加，最多 20 个)': 'Add another site form (batch add, max 20)',
-        '「识别标题/图标」只回填名称与图标；简介旁的「抓取」只回填简介。': '“Detect title/icon” fills only the name and icon; “Fetch” next to the description fills only the description.',
         '例如： DHL Express': 'e.g. DHL Express',
         'dhl.com(自动加 https://)': 'dhl.com (https:// added automatically)',
         '输入新名称即新建': 'Type a new name to create one',

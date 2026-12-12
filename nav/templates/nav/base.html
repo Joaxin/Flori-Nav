@@ -24,6 +24,13 @@
                     img.src = img.dataset.alt;
                     return;
                 }
+                // 2026-12-12:添加/编辑表单里的图标预览失败时只隐藏，留「+」占位；
+                // 不能 remove，否则用户点「智能识别」拿到坏 favicon 后连预览框都空了。
+                if (img.closest('.sf-icon-preview')) {
+                    img.classList.add('d-none');
+                    img.removeAttribute('src');
+                    return;
+                }
                 if (!img.closest('a.site-card')) { img.remove(); return; }
                 if (window.navFavFail) window.navFavFail(img);
                 else (window.__navFavQueue = window.__navFavQueue || []).push(img);

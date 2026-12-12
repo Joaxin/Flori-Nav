@@ -318,9 +318,9 @@ $(function() {
     navSyncFocusClass();
 
     // 设置面板 tab(默认"显示",记住上次所在)。
-    // 访客态「维护」页签被 CSS 隐藏;若记住的正是它,回落到「外观」,避免四个 pane 全空。
+    // 访客态「维护」页签被 CSS 隐藏;若记住的正是它,回落到「外观」,避免所有 pane 全空。
     const setTabKey = 'navSetTab';
-    const SET_TABS = ['view', 'content', 'fx', 'sort'];
+    const SET_TABS = ['view', 'content', 'sort'];
     let lastTab = localStorage.getItem(setTabKey);
     let lastBtn = lastTab && document.getElementById('tabBtn-' + lastTab);
     if (!SET_TABS.includes(lastTab) || !lastBtn || getComputedStyle(lastBtn).display === 'none') {
@@ -1616,23 +1616,24 @@ $(function() {
     const SF_TPL = ''
         + '<div class="sf-form">'
         + '<div class="row g-2">'
-        + '<div class="col-6"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label><input class="form-control form-control-sm f-name" maxlength="100" placeholder="例如： DHL Express"></div>'
-        + '<div class="col-6"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label><input class="form-control form-control-sm f-url" maxlength="300" placeholder="dhl.com(自动加 https://)"></div>'
+        + '<div class="col-12"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>'
+        + '<div class="input-group input-group-sm"><input class="form-control form-control-sm f-url" maxlength="300" placeholder="dhl.com(自动加 https://)">'
+        + '<button type="button" class="btn btn-outline-secondary f-meta" title="抓取对方首页的标题、图标和简介"><i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div></div>'
+        + '<div class="col-7"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>'
+        + '<div class="d-flex align-items-center gap-2">'
+        + '<button type="button" class="sf-icon-preview f-icon" title="点击更换图标"><img class="site-fav f-fav d-none" alt=""><span class="site-fav fav-letter f-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>'
+        + '<input class="form-control form-control-sm f-name" maxlength="100" placeholder="例如： DHL Express"></div></div>'
+        + '<div class="col-5"><label class="form-label small mb-1">简介 <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>'
+        + '<input class="form-control form-control-sm f-desc" maxlength="200" placeholder="一句话说明用途"></div>'
         + '</div>'
         + '<div class="d-flex align-items-center gap-2 my-2 flex-wrap">'
-        + '<button type="button" class="btn btn-sm btn-outline-secondary f-meta" title="抓取对方首页的 <title>、favicon 和 description"><i class="fas fa-wand-magic-sparkles me-1"></i>识别标题/图标</button>'
         + '<button type="button" class="btn btn-sm btn-outline-primary f-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从库里现有清单里挑，实在不合适才建议新建"><i class="fas fa-robot me-1"></i>AI 推荐</button>'
-        + '<button type="button" class="btn btn-sm btn-outline-secondary f-icon" title="选择图标:纯色文字 / 在线获取 / 本地上传"><i class="fas fa-image me-1"></i>选择图标</button>'
-        + '<label class="form-check form-check-inline small text-muted mb-0" title="勾上才让 AI 一起给子网页与备用网址；它只给确定存在的地址，不确定就留空"><input class="form-check-input f-ai-links" type="checkbox"><span class="ms-1">顺带子网页/备用</span></label>'
-        + '<img class="site-fav f-fav d-none" alt="">'
-        + '<span class="site-fav fav-letter f-fav-custom d-none"></span>'
         + '<span class="small text-muted f-status"></span></div>'
         + '<div class="f-moved small mb-2"></div>'
         + '<div class="row g-2 mb-2">'
-        + '<div class="col-6 col-md-3"><label class="form-label small mb-1">大类</label><input class="form-control form-control-sm f-cat" maxlength="50" list="navCategoryList" placeholder="输入新名称即新建"></div>'
-        + '<div class="col-6 col-md-3"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label><input class="form-control form-control-sm f-subcat" maxlength="24" placeholder="如:视频"></div>'
-        + '<div class="col-2"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label><input class="form-control form-control-sm f-subcat2" maxlength="24" placeholder="如:图生视频"></div>'
-        + '<div class="col-4"><label class="form-label small mb-1">简介 <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label><input class="form-control form-control-sm f-desc" maxlength="200" placeholder="一句话说明用途"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">大类</label><input class="form-control form-control-sm f-cat" maxlength="50" list="navCategoryList" placeholder="输入新名称即新建"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label><input class="form-control form-control-sm f-subcat" maxlength="24" placeholder="如:视频"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label><input class="form-control form-control-sm f-subcat2" maxlength="24" placeholder="如:图生视频"></div>'
         + '</div>'
         /* 标签与备注同一行(2026-12-05):备注不额外占一行,弹窗默认高度与访客端保持一致。
            备注仅主人可见,不进游客快照。 */
@@ -1644,6 +1645,7 @@ $(function() {
            降低「打开弹窗就被一堆字段吓退」的摩擦;编辑已有子页/备用时自动展开 */
         + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>'
         + '<div class="collapse f-adv mb-1">'
+        + '<label class="form-check form-check-inline small text-muted mb-2" title="勾上才让 AI 一起给子网页与备用网址；它只给确定存在的地址，不确定就留空"><input class="form-check-input f-ai-links" type="checkbox"><span class="ms-1">AI 顺带生成子页/备用</span></label>'
         + '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择)</span></label>'
         + '<div class="f-subrows"></div>'
         + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addsub"><i class="fas fa-plus me-1"></i>添加子页</button>'
@@ -1919,12 +1921,17 @@ $(function() {
         const url = $form.find('.f-url').val().trim();
         if (!url) return;
         if (!force && $form.data('metaUrl') === url && $form.data('meta')) return;
+        // 2026-12-12:网址框失焦会自动识别，点右侧「智能识别」又会触发一次；
+        // 同一 URL 已有请求在飞时直接复用，避免双击/失焦+点击打两次。
+        if ($form.data('metaPendingUrl') === url) return;
+        $form.data('metaPendingUrl', url);
         $form.find('.f-status').text('识别中...');
         $.ajax({
             url: NAV_SITE_URLS.fetchMeta, type: 'POST', contentType: 'application/json',
             data: JSON.stringify({url: url}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function(data) {
+                if ($form.data('metaPendingUrl') === url) $form.removeData('metaPendingUrl');
                 $form.data({meta: data, metaUrl: url});
                 if (data.favicon) { $form.find('.f-fav').attr('src', data.favicon).removeClass('d-none'); }
                 else { $form.find('.f-fav').addClass('d-none'); }
@@ -1953,6 +1960,7 @@ $(function() {
                 }
             },
             error: function(xhr) {
+                if ($form.data('metaPendingUrl') === url) $form.removeData('metaPendingUrl');
                 $form.removeData('meta');
                 $form.find('.f-moved').empty();
                 $form.find('.f-status').text((xhr.responseJSON && xhr.responseJSON.message) || '识别失败,可手动填写');

@@ -62,7 +62,6 @@
             '<datalist id="ngeCatList"></datalist>' +
             '</div>' +
             '<div class="tab-content" id="ngePanes"></div>' +
-            '<div class="form-text small mt-1">「识别标题/图标」只回填名称与图标；简介旁的「抓取」只回填简介。</div>' +
             '<div class="text-danger small mt-2" id="ngeErr"></div>' +
             '</div>' +
             '<div class="modal-footer flex-wrap gap-2">' +
@@ -88,38 +87,37 @@
     function ngeFormHtml() {
         return '<div class="sf-form">' +
             '<div class="row g-2">' +
-            '<div class="col-6"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>' +
-            '<input class="form-control form-control-sm nge-name" maxlength="100" placeholder="例如： DHL Express"></div>' +
-            '<div class="col-6"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>' +
-            '<input class="form-control form-control-sm font-monospace nge-url" maxlength="300" placeholder="dhl.com(自动加 https://)"></div>' +
-            '</div>' +
-            '<div class="d-flex align-items-center gap-2 my-2 flex-wrap">' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary nge-meta" title="抓取对方首页的 title、favicon 和 description">' +
-            '<i class="fas fa-wand-magic-sparkles me-1"></i>识别标题/图标</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-primary nge-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从本机现有清单里挑">' +
-            '<i class="fas fa-robot me-1"></i>AI 推荐</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary nge-icon" title="选择图标:纯色文字 / 在线获取 / 本地上传">' +
-            '<i class="fas fa-image me-1"></i>选择图标</button>' +
-            '<label class="form-check form-check-inline small text-muted mb-0" title="勾上才让 AI 一起给子网页与备用网址；它只给确定存在的地址，不确定就留空">' +
-            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">顺带子网页/备用</span></label>' +
-            '<img class="site-fav nge-fav d-none" alt=""><span class="site-fav fav-letter nge-fav-custom d-none"></span>' +
-            '<span class="small text-muted nge-status"></span></div>' +
-            '<div class="row g-2 mb-2">' +
-            '<div class="col-6 col-md-3"><label class="form-label small mb-1">大类</label>' +
-            '<input class="form-control form-control-sm nge-cat" maxlength="50" list="ngeCatList" placeholder="输入新名称即新建"></div>' +
-            '<div class="col-6 col-md-3"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label>' +
-            '<input class="form-control form-control-sm nge-sub" maxlength="24" placeholder="如:视频"></div>' +
-            '<div class="col-2"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label>' +
-            '<input class="form-control form-control-sm nge-sub2" maxlength="24" placeholder="如:图生视频"></div>' +
-            '<div class="col-4"><label class="form-label small mb-1">简介 ' +
+            '<div class="col-12"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>' +
+            '<div class="input-group input-group-sm"><input class="form-control form-control-sm font-monospace nge-url" maxlength="300" placeholder="dhl.com(自动加 https://)">' +
+            '<button type="button" class="btn btn-outline-secondary nge-meta" title="抓取对方首页的标题、图标和简介">' +
+            '<i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div></div>' +
+            '<div class="col-7"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>' +
+            '<div class="d-flex align-items-center gap-2">' +
+            '<button type="button" class="sf-icon-preview nge-icon" title="点击更换图标"><img class="site-fav nge-fav d-none" alt=""><span class="site-fav fav-letter nge-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>' +
+            '<input class="form-control form-control-sm nge-name" maxlength="100" placeholder="例如： DHL Express"></div></div>' +
+            '<div class="col-5"><label class="form-label small mb-1">简介 ' +
             '<button type="button" class="btn btn-link btn-sm p-0 nge-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>' +
             '<input class="form-control form-control-sm nge-desc" maxlength="200" placeholder="一句话说明用途"></div>' +
+            '</div>' +
+            '<div class="d-flex align-items-center gap-2 my-2 flex-wrap">' +
+            '<button type="button" class="btn btn-sm btn-outline-primary nge-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从本机现有清单里挑">' +
+            '<i class="fas fa-robot me-1"></i>AI 推荐</button>' +
+            '<span class="small text-muted nge-status"></span></div>' +
+            '<div class="row g-2 mb-2">' +
+            '<div class="col-4"><label class="form-label small mb-1">大类</label>' +
+            '<input class="form-control form-control-sm nge-cat" maxlength="50" list="ngeCatList" placeholder="输入新名称即新建"></div>' +
+            '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label>' +
+            '<input class="form-control form-control-sm nge-sub" maxlength="24" placeholder="如:视频"></div>' +
+            '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label>' +
+            '<input class="form-control form-control-sm nge-sub2" maxlength="24" placeholder="如:图生视频"></div>' +
             '</div>' +
             '<div class="mb-2"><label class="form-label small mb-1">标签 <span class="text-muted">(可选,逗号分隔,最多 8 个;点卡片上的标签可按标签筛选)</span></label>' +
             '<input class="form-control form-control-sm nge-tags" maxlength="120" placeholder="如:免费,常用,推理"></div>' +
             '<button type="button" class="btn btn-sm btn-link p-0 mb-1 nge-adv-toggle" aria-expanded="false">' +
             '<i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>' +
             '<div class="collapse nge-adv mb-1">' +
+            '<label class="form-check form-check-inline small text-muted mb-2" title="勾上才让 AI 一起给子网页与备用网址；它只给确定存在的地址，不确定就留空">' +
+            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">AI 顺带生成子页/备用</span></label>' +
             '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择)</span></label>' +
             '<div class="nge-children"></div>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-child"><i class="fas fa-plus me-1"></i>添加子页</button>' +

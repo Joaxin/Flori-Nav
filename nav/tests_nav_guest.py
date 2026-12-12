@@ -45,7 +45,7 @@ class GuestPageTests(TestCase):
         self.assertNotIn('id="navGuestLoginBtn"', html)
         self.assertIn('navSettingsMenu', html)
         self.assertIn('navPetAiUrls', html)
-        self.assertIn('setTabFx', html)
+        self.assertIn('setNavFx', html)
         self.assertIn('setTabContent', html)
         # 访客导入书签:只存本机,入口与键名都要在
         self.assertIn('navGuestImportBtn', html)
@@ -175,14 +175,14 @@ class DualEndSkeletonParityTests(TestCase):
         for name, html in (('owner', owner), ('guest', guest)):
             self.assertEqual(html.count('id="navBasketBtn"'), 1, name)
             self.assertEqual(html.count('id="navDataMenu"'), 1, name)
-            # 设置面板 4 个 tab,两端都渲染(游客第 4 个是"排序",主人是"维护")
-            self.assertEqual(html.count('data-bs-target="#setTab'), 4, name)
+            # 设置面板 3 个 tab,两端都渲染(外观 / 布局 / 维护)
+            self.assertEqual(html.count('data-bs-target="#setTab'), 3, name)
             # 模板注释不得渲染成正文(2026-11-25 曾泄漏过一次)
             self.assertNotIn('{#', html, name)
             self.assertNotIn('#}', html, name)
 
-    def test_fourth_tab_is_maintain_on_both(self):
-        """2026-11-27 改口径:第 4 个 tab 两端同名「维护」(原先是主人维护/访客排序)。"""
+    def test_last_tab_is_maintain_on_both(self):
+        """2026-12-12 设置收为 3 个 tab 后,最后一个两端同名「维护」。"""
         owner, guest = self._pages()
         for name, html in (('owner', owner), ('guest', guest)):
             seg = html[html.index('id="tabBtn-sort"'):][:160]
@@ -237,9 +237,9 @@ class GuestParityTests(TestCase):
         self.assertNotIn('navGuestExportJson', html)
 
     def test_settings_tab_falls_back_when_hidden(self):
-        # 记住的页签在访客态被隐藏时,JS 要回落外观页,而不是四个 pane 全空
+        # 记住的页签在访客态被隐藏时,JS 要回落外观页,而不是所有 pane 全空
         js = (Path(__file__).resolve().parent / 'static' / 'js' / 'nav-sites.js').read_text(encoding='utf-8')
-        self.assertIn("SET_TABS = ['view', 'content', 'fx', 'sort']", js)
+        self.assertIn("SET_TABS = ['view', 'content', 'sort']", js)
         self.assertIn("getComputedStyle(lastBtn).display === 'none'", js)
 
     def test_guest_local_bookmark_actions_and_tools(self):

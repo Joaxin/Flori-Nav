@@ -512,16 +512,16 @@ class NavUiModeTests(TestCase):
         # 全部设置入口 -> 抽屉
         self.assertIn('id="navOpenAllSettings"', html)
         self.assertIn('offcanvas offcanvas-end" tabindex="-1" id="navSettingsMenu"', html)
-        # 2026-11-14:抽屉从 2 个 tab 拆成 4 个(外观 / 效果 / 内容 / 分类),按"改什么"分组
-        self.assertEqual(4, html.count('data-bs-target="#setTab'))
-        self.assertIn('id="setTabFx"', html)
+        # 2026-12-12:抽屉收为 3 个 tab(外观 / 布局 / 维护);效果与桌宠并入外观
+        self.assertEqual(3, html.count('data-bs-target="#setTab'))
+        self.assertIn('id="setNavFx"', html)
         self.assertIn('id="setTabContent"', html)
         self.assertNotIn('id="setTabBuiltin"', html)
         self.assertIn('id="setTabSort"', html)
         self.assertIn('id="navResetBtn"', html)
         self.assertNotIn('id="setTabWall"', html)  # 壁纸并入「外观」页签(2026-11-18)
         # 2026-11-18 重组契约:壁纸/卡片布局/图标本地化 各归其 tab
-        view_seg = html.split('id="setTabView"', 1)[1].split('id="setTabFx"', 1)[0]
+        view_seg = html.split('id="setTabView"', 1)[1].split('id="setTabContent"', 1)[0]
         self.assertIn('nav-set-h">壁纸', view_seg)
         self.assertIn('nav-set-h">主题皮肤', view_seg)
         self.assertNotIn('id="navLayoutGroup"', view_seg)          # 卡片布局迁去「布局」
@@ -537,10 +537,11 @@ class NavUiModeTests(TestCase):
         self.assertNotIn('58vh', html)
 
     def test_wall_tab_is_restored(self):
-        """契约:上次所在 tab 的白名单含 4 个真实页签(曾漏 wall,壁纸页永不恢复)。"""
+        """契约:上次所在 tab 的白名单只含真实页签,旧的 fx 值要能安全回落。"""
         html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
                 + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
-        self.assertIn("'view', 'content', 'fx', 'sort'", html)
+        self.assertIn("'view', 'content', 'sort'", html)
+        self.assertNotIn("'view', 'content', 'fx', 'sort'", html)
 
     def test_shim_fires_shown_bs_tab_the_page_listens_for(self):
         """契约:独立壳的垫片必须发 shown.bs.tab——页面记「上次所在 tab」只听这个事件。
