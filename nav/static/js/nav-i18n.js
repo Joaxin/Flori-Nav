@@ -85,10 +85,6 @@
         '顶栏': 'Top bar',
         '左下角': 'Bottom left',
         '右下角': 'Bottom right',
-        '快捷工具条位置': 'Quick toolbar position',
-        '快捷工具条动作': 'Quick toolbar actions',
-        '勾选要在展开态显示的动作，至少保留一个；收起后只显示展开钮。':
-            'Choose the actions shown when expanded; keep at least one. Collapsed shows only the expand button.',
         '回到顶部': 'Back to top',
         '全部收起分类': 'Collapse all categories',
         '全部展开分类': 'Expand all categories',

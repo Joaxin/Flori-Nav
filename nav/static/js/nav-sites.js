@@ -252,11 +252,27 @@ $(function() {
         });
         $('#navUiModeNow').text(now === 'custom' ? '当前:自定义(逐项微调过)' : '');
     }
-    // 专注模式不只收偏好项:顶栏/独立回顶/整组工具条也要退场,右上角专用退出钮兜住。
+    // 专注模式不只收偏好项:顶栏/独立回顶/主区视图条也要退场,右上角专用退出钮兜住。
+    // 视图条里的「专注」按钮同时承担进入/退出状态回显。
+    function navPaintFocusToggle() {
+        const btn = document.getElementById('navFocusToggle');
+        if (!btn) return;
+        const isFocus = navUiModeNow() === 'zen';
+        const icon = btn.querySelector('i');
+        const text = btn.querySelector('span');
+        if (icon) icon.className = 'fas ' + (isFocus ? 'fa-compress' : 'fa-expand');
+        if (text) text.textContent = isFocus ? '退出专注' : '专注';
+        const label = isFocus ? '退出专注模式' : '进入专注模式';
+        btn.title = label;
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-pressed', isFocus ? 'true' : 'false');
+        btn.classList.toggle('active', isFocus);
+    }
     function navSyncFocusClass() {
         document.body.classList.toggle('nav-focus-mode', navUiModeNow() === 'zen');
+        navPaintFocusToggle();
     }
-    // 2026-11-28:工具条要进出「专注」且能恢复用户原来的逐项偏好。
+    // 2026-11-28:专注入口要能恢复用户原来的逐项偏好。
     // 只快照 NAV_UI_PREFS 里的布尔项;进入 zen 前存一份,退出时原样还原,不粗暴回 browse。
     let navUiModeBeforeFocus = null;
     function navUiBoolSnapshot() {
@@ -301,6 +317,9 @@ $(function() {
     };
     const focusExit = document.getElementById('navFocusExit');
     if (focusExit) focusExit.addEventListener('click', navToggleFocus);
+    const focusToggle = document.getElementById('navFocusToggle');
+    if (focusToggle) focusToggle.addEventListener('click', navToggleFocus);
+    navPaintFocusToggle();
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape' && navUiModeNow() === 'zen') navToggleFocus();
     });
@@ -657,6 +676,53 @@ $(function() {
             collapseAll: function () { $('#tocCollapseSubs').trigger('click'); }
         }
     };
+
+    // 目录标题栏的「一键展开 / 收起」:和齿轮里的同一套页面折叠状态,不新增存储键。
+    // 图标按当前状态翻转;单点分类头、齿轮全展开/全折叠后都回来同步一次。
+    function navPageCats() {
+        return document.querySelectorAll('#navGroups > .nav-cat[data-collapse-id]');
+    }
+    function navAllCatsCollapsed() {
+        const cats = navPageCats();
+        if (!cats.length) return false;
+        return Array.prototype.every.call(cats, function (c) { return c.classList.contains('is-collapsed'); });
+    }
+    function navSyncTocQuick() {
+        const btn = document.getElementById('tocQuickToggle');
+        if (!btn) return;
+        const allCollapsed = navAllCatsCollapsed();
+        const icon = btn.querySelector('i');
+        if (icon) icon.className = 'fas ' + (allCollapsed ? 'fa-angles-down' : 'fa-angles-up');
+        const label = allCollapsed ? '全部展开分类' : '全部收起分类';
+        btn.title = label;
+        btn.setAttribute('data-tip', label);
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('aria-pressed', allCollapsed ? 'true' : 'false');
+    }
+    function navToggleAllCats() {
+        if (!navPageCats().length) return;
+        const allCollapsed = navAllCatsCollapsed();
+        if (window.navCollapse && window.navCollapse.page) {
+            if (allCollapsed) window.navCollapse.page.expandAll();
+            else window.navCollapse.page.collapseAll();
+        } else {
+            // API 还没挂好时的兜底:只切类,不动存储,避免造第二套真相。
+            Array.prototype.forEach.call(navPageCats(), function (c) {
+                c.classList.toggle('is-collapsed', !allCollapsed);
+                const t = c.querySelector('.nav-cat-title');
+                if (t) t.setAttribute('aria-expanded', String(allCollapsed));
+            });
+        }
+        window.setTimeout(navSyncTocQuick, 60);
+    }
+    $('#tocQuickToggle').on('click', navToggleAllCats);
+    document.addEventListener('click', function (e) {
+        if (!e.target || !e.target.closest) return;
+        if (e.target.closest('#navGroups .nav-cat-title, #navExpandAll, #navCollapseAll')) {
+            window.setTimeout(navSyncTocQuick, 80);
+        }
+    });
+    navSyncTocQuick();
 
     // 设置:卡片显示详细网址 / 显示编辑按钮(同样只存本机)
     function bindPrefSwitch(btnId, hubCls, prefKey, defOn) {
@@ -3325,33 +3391,6 @@ $(function() {
         bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('navSettingsMenu')).show();
     });
 
-    // ===== 快捷工具条位置:顶部 / 左下 / 右下(2026-11-24 按用户口径改) =====
-    // 管的是左下那组圆按钮(回顶 / 皮肤 / 明暗 / 收起),不是顶栏齿轮;
-    // 齿轮固定顶栏,不再跟着三档搬动。
-    const SETTINGS_DOCK_KINDS = ['top', 'bottom-left', 'bottom-right'];
-    function settingsDockValue() {
-        try {
-            const v = localStorage.getItem('navSettingsDock');
-            return SETTINGS_DOCK_KINDS.indexOf(v) >= 0 ? v : 'bottom-left';
-        } catch (e) { return 'bottom-left'; }
-    }
-    function navApplySettingsDock(v) {
-        const kind = SETTINGS_DOCK_KINDS.indexOf(v) >= 0 ? v : 'bottom-left';
-        if (window.NavFixbar && typeof NavFixbar.setDock === 'function') {
-            try { NavFixbar.setDock(kind); } catch (e) {}
-        }
-        $('#navSettingsDockGroup .btn').each(function() {
-            const on = String($(this).data('settings-dock')) === kind;
-            $(this).toggleClass('btn-secondary', on).toggleClass('btn-outline-secondary', !on);
-        });
-    }
-    $('#navSettingsDockGroup').on('click', '.btn', function() {
-        const v = String($(this).data('settings-dock'));
-        try { localStorage.setItem('navSettingsDock', v); } catch (e) {}
-        navApplySettingsDock(v);
-    });
-    navApplySettingsDock(settingsDockValue());
-
     // ===== 快捷设置:分段折叠 + 低频段默认收起(2026-11-24) =====
     // 现状是三段全展开近 700px,顶到屏幕底;这里把「外观/排列/显隐」改成可点标题,
     // 并把外观里的「背景」拆成子段(背景特效 + 壁纸提示 + 背景皮肤),默认收起。
@@ -3448,6 +3487,7 @@ $(function() {
     // #navGroups 子树重渲染(筛选/搜索/切分类替换卡片)后的派生重跑钩子;
     // 复用 R-16 同一个 MutationObserver,不另起第二套观察器。
     const navGroupsMutateSync = [];
+    navGroupsMutateSync.push(navSyncTocQuick);
 
     // 当前被目录高亮的链接(可能是大类 / 二级 / 三级)
     function navActiveTocLink() {

@@ -233,7 +233,7 @@
         id: 'nav-tags',
         name: 'R-23 标签词表与稳定配色',
         // 落点挂主容器;本组件不向该容器插入自有节点,只借选择器避开注册表
-        // 对 body 的 el-busy 占用判定(与 fixbar / nav-skin 互不抢落点)。
+        // 对 body 的 el-busy 占用判定(与 nav-skin 互不抢落点)。
         selector: '.nav-container',
         priority: 40,
         mount: mount,

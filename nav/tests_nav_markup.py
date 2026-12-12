@@ -1008,7 +1008,7 @@ class DeferredScriptLoadingTests(TestCase):
     LAZY = ('card-menu', 'nav-backup', 'nav-site-sort', 'ai-classify', 'find-ai',
             'linktest', 'link-ai', 'import-export', 'health', 'batch',
             'nav-widgets', 'nav-tags', 'nav-cascade', 'nav-modal-move', 'nav-tip',
-            'nav-ux', 'nav-fixbar', 'nav-cmd')
+            'nav-ux', 'nav-cmd')
 
     def test_low_priority_scripts_are_placeholders(self):
         NavSite.objects.create(name='主站', url='https://main.example', category='测试',

@@ -21,15 +21,12 @@ from django.test import TestCase
 
 NAV_DIR = os.path.dirname(os.path.abspath(__file__))
 _JS_PATH = os.path.join(NAV_DIR, 'static', 'js', 'nav-widgets.js')
-_FIXBAR_JS_PATH = os.path.join(NAV_DIR, 'static', 'js', 'nav-fixbar.js')
 _TEMPLATE_PATH = os.path.join(NAV_DIR, 'templates', 'nav', 'nav_sites.html')
 
-# 集成后模板接线的五个静态引用(路径 → 标签类型)。
+# 集成后模板接线的三个静态引用(路径 → 标签类型)。
 _WIRED_REFS = [
     ('js/nav-widgets.js', 'script'),
-    ('js/nav-fixbar.js', 'script'),
     ('js/nav-skins.js', 'script'),
-    ('css/nav-fixbar.css', 'link'),
     ('css/nav-skins.css', 'link'),
 ]
 
@@ -42,13 +39,6 @@ def _read_js():
     if not os.path.exists(_JS_PATH):
         return ''
     with open(_JS_PATH, encoding='utf-8') as fh:
-        return fh.read()
-
-
-def _read_fixbar_js():
-    if not os.path.exists(_FIXBAR_JS_PATH):
-        return ''
-    with open(_FIXBAR_JS_PATH, encoding='utf-8') as fh:
         return fh.read()
 
 
@@ -180,7 +170,7 @@ class NavWidgetsRegistryTests(TestCase):
 
 
 class NavWidgetsWiringTests(TestCase):
-    """集成后接线断言:模板必须已正确挂载 widgets / fixbar / skins 五份静态引用。"""
+    """集成后接线断言:模板必须已正确挂载 widgets / skins 三份静态引用。"""
 
     def setUp(self):
         self.template = _read_template()
@@ -194,8 +184,8 @@ class NavWidgetsWiringTests(TestCase):
                 return line
         return None
 
-    # W1. 五份静态引用在模板源码与渲染页中都存在。
-    def test_wired_five_references_present(self):
+    # W1. 三份静态引用在模板源码与渲染页中都存在。
+    def test_wired_references_present(self):
         for path, _tag in _WIRED_REFS:
             self.assertIn(path, self.template, '模板缺引用: %s' % path)
             self.assertIn(path, self.rendered, '渲染页缺引用: %s' % path)
@@ -219,21 +209,20 @@ class NavWidgetsWiringTests(TestCase):
             self.assertEqual(count, 1,
                              '引用重复出现: %s(%d 次)' % (path, count))
 
-    # W4. 三段脚本在主序列(未被模板注释掉);物理顺序 widgets → fixbar → skins。
+    # W4. 两段脚本在主序列(未被模板注释掉);物理顺序 widgets → skins。
     def test_wired_scripts_live_and_ordered(self):
         js_paths = [p for p, tag in _WIRED_REFS if tag == 'script']
         for path in js_paths:
             self.assertIn(path, self.live_template, '脚本被注释或缺失: %s' % path)
-        # 物理行序:widgets(head) < fixbar.js(scripts 块前段) < skins.js(scripts 块后段)。
+        # 物理行序:widgets(head) < skins.js(scripts 块后段)。
         positions = [self.template.index(p) for p in js_paths]
         self.assertEqual(positions, sorted(positions),
-                         '脚本物理顺序应为 widgets → fixbar → skins')
-        widgets_pos, fixbar_pos, skins_pos = positions
+                         '脚本物理顺序应为 widgets → skins')
+        widgets_pos, skins_pos = positions
         block_scripts = self.template.index('{% block scripts %}')
         self.assertLess(widgets_pos, block_scripts, 'widgets 应在 head 区,先于 scripts 块')
-        self.assertGreater(fixbar_pos, block_scripts)
         self.assertGreater(skins_pos, block_scripts)
-        # 两份 CSS 入 head 样式组,先于 scripts 块。
+        # CSS 入 head 样式组,先于 scripts 块。
         css_paths = [p for p, tag in _WIRED_REFS if tag == 'link']
         for path in css_paths:
             self.assertLess(self.template.index(path), block_scripts,
@@ -241,62 +230,49 @@ class NavWidgetsWiringTests(TestCase):
         # 协议本身靠 __navWidgetQueue 队列兜底,不依赖加载顺序;此处仅记录当前物理顺序。
 
 
-class NavFixbarSelfMutationGuardTests(TestCase):
-    """fixbar 的 body 观察器会看见自身 style/class 写入;同步函数必须变更才落 DOM。"""
+class NavRelocatedViewControlsTests(TestCase):
+    """2026-12-12:左下工具条退役;专注进视图条,目录一键折叠进目录头,回顶保留右下。"""
 
     def setUp(self):
-        self.src = _read_fixbar_js()
-        self.code = _strip_comments(self.src)
-
-    def test_sync_avoid_writes_only_on_change(self):
-        body = _function_body(self.src, 'syncAvoid')
-        self.assertTrue(body, 'syncAvoid 函数未找到')
-        self.assertIn("if (root.style.bottom !== bottom)", body)
-        self.assertIn("root.style.bottom = bottom", body)
-        self.assertIn("dodging !== root.classList.contains('nav-fixbar-dodging')", body)
-
-
-class NavFixbarActionsTests(TestCase):
-    """2026-11-28:工具条从「单颗回顶」扩成可配置动作组,但收起/展开仍只有一套状态。"""
-
-    def setUp(self):
-        self.js = _read_fixbar_js()
         self.tpl = _read_template()
+        self.rendered = self.client.get('/nav/').content.decode('utf-8')
 
-    def test_action_catalog_and_settings_slot(self):
-        for frag in ('ACTION_KEY', "'navFixbarActionsV1'", "id: 'top'",
-                     "id: 'collapse'", "id: 'focus'", "id: 'bottom'",
-                     "id: 'prevcat'", "id: 'nextcat'", 'navFixbarActionList',
-                     '至少保留一个工具条动作'):
-            self.assertIn(frag, self.js)
-        # 2026-11-28:用户确认去掉「随机一站」,不再保留卡片池和随机打开逻辑。
-        for gone in ("id: 'random'", 'visibleCards()', 'window.open(url'):
-            self.assertNotIn(gone, self.js)
-        self.assertIn('id="navFixbarActionList"', self.tpl)
-        self.assertIn('id="navFocusExit"', self.tpl)
-        self.assertIn('快捷工具条动作', self.tpl)
+    def test_focus_button_lives_in_view_bar(self):
+        bar = self.tpl[self.tpl.index('id="navViewBar"'):self.tpl.index('id="navLoadRing"')]
+        self.assertIn('id="navFocusToggle"', bar)
+        self.assertIn('<span>专注</span>', bar)
 
-    def test_owner_actions_use_shared_page_api(self):
-        for frag in ('window.navCollapse.page', 'window.NavUiMode.toggleFocus',
-                     'nav-fixbar-expanded-has-top'):
-            self.assertIn(frag, self.js)
+    def test_toc_quick_toggle_lives_in_toc_header(self):
+        header = self.tpl[self.tpl.index('<div class="toc-title'):self.tpl.index('<div class="toc-scroll">')]
+        self.assertIn('id="tocQuickToggle"', header)
+        self.assertIn('toc-quick', header)
 
-    def test_fixbar_css_has_action_grid_and_backtop_dedupe(self):
-        css = open(os.path.join(NAV_DIR, 'static', 'css', 'nav-fixbar.css'), encoding='utf-8').read()
-        self.assertIn('#navFixbarActionList', css)
-        self.assertIn('body.nav-fixbar-expanded-has-top #navBackTop', css)
-        self.assertIn('body.nav-focus-mode .nav-topbar', css)
-        self.assertIn('body.nav-focus-mode #navFixbar', css)
-        self.assertIn('body.nav-focus-mode #navFocusExit', css)
-        # 设置抽屉 show 态被兼容层写成 display:block 时,动作列表会掉到 1200px 外且滚不到。
-        sites_css = open(os.path.join(NAV_DIR, 'static', 'css', 'nav-sites.css'), encoding='utf-8').read()
-        self.assertIn('#navSettingsMenu.offcanvas.show', sites_css)
-        self.assertIn('display: flex !important', sites_css)
+    def test_old_fixbar_is_fully_retired(self):
+        for gone in ('navFixbar', 'nav-fixbar', '快捷工具条位置', '快捷工具条动作', 'navFixbarActionList'):
+            self.assertNotIn(gone, self.tpl)
+        self.assertNotIn('navFixbar', self.rendered)
 
-    def test_nav_ui_mode_exposes_focus_toggle(self):
-        sites = open(os.path.join(NAV_DIR, 'static', 'js', 'nav-sites.js'), encoding='utf-8').read()
-        self.assertIn('window.NavUiMode = {', sites)
-        self.assertIn('toggleFocus: navToggleFocus', sites)
-        self.assertIn('navUiModeBeforeFocus', sites)
-        self.assertIn('navSyncFocusClass()', sites)
-        self.assertIn("e.key === 'Escape'", sites)
+    def test_backtop_keeps_right_bottom_and_scroll_threshold(self):
+        css = open(os.path.join(NAV_DIR, 'static', 'css', 'nav-sites.css'), encoding='utf-8').read()
+        self.assertIn('#navBackTop {', css)
+        self.assertIn('position: fixed; right: 24px; bottom: 24px; z-index: 1038;', css)
+        ux = open(os.path.join(NAV_DIR, 'static', 'js', 'nav-ux.js'), encoding='utf-8').read()
+        self.assertIn("window.pageYOffset || 0) > 400", ux)
+        self.assertIn("btn.classList.toggle('show'", ux)
+
+    def test_relocated_controls_use_shared_state_api(self):
+        js = open(os.path.join(NAV_DIR, 'static', 'js', 'nav-sites.js'), encoding='utf-8').read()
+        for frag in ('navFocusToggle', 'tocQuickToggle',
+                     'navPaintFocusToggle', 'navSyncTocQuick',
+                     'window.navCollapse.page', 'window.NavUiMode = {',
+                     'toggleFocus: navToggleFocus', 'navUiModeBeforeFocus',
+                     "e.key === 'Escape'"):
+            self.assertIn(frag, js)
+        css = open(os.path.join(NAV_DIR, 'static', 'css', 'nav-sites.css'), encoding='utf-8').read()
+        for frag in ('body.nav-focus-mode .nav-topbar',
+                     'body.nav-focus-mode #navBackTop',
+                     'body.nav-focus-mode .nav-view-bar',
+                     'body.nav-focus-mode #navFocusExit',
+                     '#navFocusExit {',
+                     '.toc-quick {'):
+            self.assertIn(frag, css)

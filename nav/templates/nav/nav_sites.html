@@ -5,7 +5,6 @@
 
 {% block extra_head %}
 <link rel="stylesheet" href="{% static 'css/nav-sites.css' %}?v={{ static_version }}">
-<link rel="stylesheet" href="{% static 'css/nav-fixbar.css' %}?v={{ static_version }}">
 <link rel="stylesheet" href="{% static 'css/nav-skins.css' %}?v={{ static_version }}">
 <link rel="stylesheet" href="{% static 'css/nav-tags.css' %}?v={{ static_version }}">
 <link rel="stylesheet" href="{% static 'css/nav-modal-scroll.css' %}?v={{ static_version }}">
@@ -265,6 +264,7 @@ document.documentElement.classList.add('nav-guest-mode');
         <div class="toc-title d-flex justify-content-between align-items-center">
             <span class="toc-title-label"><i class="fas fa-list me-1"></i><span class="toc-title-word">目录</span></span>
             <div class="d-flex align-items-center gap-1">
+                <button type="button" class="toc-quick" id="tocQuickToggle" data-tip="全部展开 / 收起页面分类" aria-label="全部收起分类" aria-pressed="false"><i class="fas fa-angles-up"></i></button>
                 <button type="button" class="toc-pin" id="navTocPin" data-tip="固定到左侧(退出抽屉)" aria-label="固定到左侧"><i class="fas fa-thumbtack"></i></button>
                 <div class="dropdown">
                     {# 2026-11-23:按用户要求把常改的三项放回目录齿轮;详细设置仍在「全部设置 → 布局 → 目录与页面」,这里不重复控件 ID。 #}
@@ -328,6 +328,7 @@ document.documentElement.classList.add('nav-guest-mode');
             </div>
         </div>
         <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navBulkToggle" data-tip="多选模式&#10;勾选卡片后可批量打开、收藏、分类或删除" aria-label="批量选择" aria-pressed="false"><i class="fas fa-check-square"></i><span>多选</span></button>
+        <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navFocusToggle" data-tip="专注模式&#10;只留卡片：顶栏、目录、搜索、最近使用都收起" aria-label="进入专注模式" aria-pressed="false"><i class="fas fa-expand"></i><span>专注</span></button>
         {% if nav_guest_mode %}
         <span class="nav-view-identity" data-tip="当前为访客态"><i class="fas fa-user"></i><span>访客态</span></span>
         {% else %}
@@ -711,7 +712,6 @@ document.documentElement.classList.add('nav-guest-mode');
 <script src="{% static 'js/nav-sites.js' %}?v={{ static_version }}"></script>
 {# 目录滚动高亮 / 回到顶部 / 新站红点(2026-11-12) #}
 <script type="text/plain" data-nav-lazy="{% static 'js/nav-ux.js' %}?v={{ static_version }}"></script>
-<script type="text/plain" data-nav-lazy="{% static 'js/nav-fixbar.js' %}?v={{ static_version }}"></script>
 {# 统一 Tooltip(2026-11-13):只认 data-tip,纯图标按钮/状态点/收藏星/搜索问号共用一套手感；纯 DOM,无依赖 #}
 <script type="text/plain" data-nav-lazy="{% static 'js/nav-tip.js' %}?v={{ static_version }}"></script>
 {# 卡片右键/长按菜单(2026-11-12):取代卡片级拖拽 #}
@@ -1268,17 +1268,7 @@ document.documentElement.classList.add('nav-guest-mode');
                     </div>
                     </div>
                     <div class="nav-set-card">
-                        <div class="nav-set-h">快捷工具条位置</div>
-                    <div class="btn-group btn-group-sm w-100 mb-1" role="group" id="navSettingsDockGroup" aria-label="快捷工具条位置">
-                        <button type="button" class="btn btn-outline-secondary" data-settings-dock="top" title="横排贴右上，放在顶栏下方">顶部</button>
-                        <button type="button" class="btn btn-outline-secondary" data-settings-dock="bottom-left" title="竖排贴左下角（默认）">左下角</button>
-                        <button type="button" class="btn btn-outline-secondary" data-settings-dock="bottom-right" title="竖排贴右下角，抬高避开回顶钮">右下角</button>
-                    </div>
-                    <div class="form-text small mb-2">管的是左下那组圆按钮；顶栏齿轮固定不动。</div>
-                    <div class="nav-set-h">快捷工具条动作</div>
-                    <div id="navFixbarActionList" class="mb-1"></div>
-                    <div class="form-text small mb-2">勾选要在展开态显示的动作，至少保留一个；收起后只显示展开钮。</div>
-                    <div class="nav-set-h">交互</div>
+                        <div class="nav-set-h">交互</div>
                     <div class="form-text small mb-1">卡片操作：右键(触屏长按)打开菜单，可编辑 / 置顶 / 上移下移 / 换分类 / 删除</div>
                     </div>
                     </div>
