@@ -76,6 +76,21 @@ class NavSiteTests(TestCase):
             self.assertIn('class="nav-set-h">' + label, html)
         self.assertEqual(20, html.count('class="nav-set-h"'))
 
+    def test_theme_and_layout_presets_have_wireframe_thumbnails(self):
+        """2026-12-12:皮肤 / 布局预设不再只有文字,每个按钮都有 CSS 线框缩略图。"""
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        for theme in ('default', 'aurora', 'paper', 'ink', 'study', 'custom'):
+            self.assertIn('nav-skin-thumb--%s' % theme, html)
+        for preset in ('classic', 'compact', 'portal', 'gallery', 'app-first'):
+            self.assertIn('nav-preset-thumb--%s' % preset, html)
+        self.assertEqual(6, html.count('class="nav-skin-thumb '))
+        self.assertEqual(5, html.count('class="nav-preset-thumb '))
+        self.assertEqual(6, html.count('class="nav-skin-label"'))
+        self.assertEqual(5, html.count('class="preset-label"'))
+        css = static_text('css/nav-sites.css')
+        self.assertIn('.nav-skin-thumb {', css)
+        self.assertIn('.nav-preset-thumb {', css)
+
     def test_settings_tabs_use_card_grid(self):
         """设置收为 3 个页签后,每个页签仍走卡片网格;居中双栏,抽屉单列。"""
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')

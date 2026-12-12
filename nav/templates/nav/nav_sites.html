@@ -931,14 +931,14 @@ document.documentElement.classList.add('nav-guest-mode');
                             </div>
                             <div class="nav-set-h">主题皮肤</div>
                             <div class="form-text small mb-1">整页外观，差异明显</div>
-                            {# 7 个皮肤拆成可换行的独立小胶囊(btn-group 会把它们粘成一条，选中态看不出来) #}
+                            {# 6 个皮肤拆成可换行的独立小胶囊(btn-group 会把它们粘成一条，选中态看不出来) #}
                             <div class="nav-skin-pick mb-2" role="group" id="navThemeGroup">
-                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="default" title="跟随站点明暗设置">默认</button>
-                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="aurora" title="暗色极光流动背景">极光</button>
-                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="paper" title="护眼米白纸感">纸质</button>
-                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="ink" title="宣纸为底，浓淡墨晕，印章红点睛">水墨</button>
-                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="study" title="墨绿书房：沉稳不冷淡，黄铜点缀">书房</button>
-                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="custom" title="自定义主色/页面底/卡片底/文字色/圆角，还能写一段 CSS">自定义</button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="default" title="跟随站点明暗设置"><span class="nav-skin-thumb nav-skin-thumb--default" aria-hidden="true"></span><span class="nav-skin-label">默认</span></button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="aurora" title="暗色极光流动背景"><span class="nav-skin-thumb nav-skin-thumb--aurora" aria-hidden="true"></span><span class="nav-skin-label">极光</span></button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="paper" title="护眼米白纸感"><span class="nav-skin-thumb nav-skin-thumb--paper" aria-hidden="true"></span><span class="nav-skin-label">纸质</span></button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="ink" title="宣纸为底，浓淡墨晕，印章红点睛"><span class="nav-skin-thumb nav-skin-thumb--ink" aria-hidden="true"></span><span class="nav-skin-label">水墨</span></button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="study" title="墨绿书房：沉稳不冷淡，黄铜点缀"><span class="nav-skin-thumb nav-skin-thumb--study" aria-hidden="true"></span><span class="nav-skin-label">书房</span></button>
+                                <button type="button" class="btn btn-outline-secondary" data-nav-theme="custom" title="自定义主色/页面底/卡片底/文字色/圆角，还能写一段 CSS"><span class="nav-skin-thumb nav-skin-thumb--custom" aria-hidden="true"></span><span class="nav-skin-label">自定义</span></button>
                             </div>
                             <div class="d-none mb-2" id="navCustomSkinBox">
                                 <div class="form-text small mb-1">颜色与 CSS 都只存这台浏览器；切到「自定义」才生效</div>
@@ -1015,11 +1015,11 @@ document.documentElement.classList.add('nav-guest-mode');
                         <div class="nav-set-card-h">布局预设与卡片</div>
                         <div class="form-text small mb-1 text-muted">布局预设</div>
                     <div class="btn-group btn-group-sm w-100 mb-2 nav-btn-grid nav-preset-grid" role="group" id="navPresetGroup" aria-label="布局预设">
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="classic" aria-pressed="false" title="分类深、桌面主导的常规浏览">经典目录</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="compact" aria-pressed="false" title="一屏更多的高频工具型浏览">紧凑效率</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="portal" aria-pressed="false" title="分类行标签 + 多列密排，参考 0x3 门户">门户密度</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="gallery" aria-pressed="false" title="封面/视觉导向橱窗浏览">橱窗展示</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="app-first" aria-pressed="false" title="手机端为主、两层导航分离">移动优先</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="classic" aria-pressed="false" title="分类深、桌面主导的常规浏览"><span class="nav-preset-thumb nav-preset-thumb--classic" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">经典目录</span></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="compact" aria-pressed="false" title="一屏更多的高频工具型浏览"><span class="nav-preset-thumb nav-preset-thumb--compact" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="preset-label">紧凑效率</span></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="portal" aria-pressed="false" title="分类行标签 + 多列密排，参考 0x3 门户"><span class="nav-preset-thumb nav-preset-thumb--portal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">门户密度</span></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="gallery" aria-pressed="false" title="封面/视觉导向橱窗浏览"><span class="nav-preset-thumb nav-preset-thumb--gallery" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">橱窗展示</span></button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="app-first" aria-pressed="false" title="手机端为主、两层导航分离"><span class="nav-preset-thumb nav-preset-thumb--app-first" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">移动优先</span></button>
                     </div>
                     <div class="nav-set-h">卡片布局</div>
                     <div class="btn-group btn-group-sm w-100 mb-2 flex-wrap nav-btn-grid nav-layout-grid" role="group" id="navLayoutGroup">

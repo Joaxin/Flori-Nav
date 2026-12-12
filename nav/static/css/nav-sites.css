@@ -2874,11 +2874,49 @@ body.bulk-mode .ms-sel {
    选中态 = 主色描边 + 主色文字 + 浅主色底,一眼能看出选了哪个(2026-11-14) */
 .nav-skin-pick { display: flex; flex-wrap: wrap; gap: 6px; }
 .nav-skin-pick .btn {
-    border-radius: var(--nav-r-sm); padding: 4px 10px; line-height: 1.4;
+    border-radius: var(--nav-r-sm); padding: 5px 8px 4px; line-height: 1.2;
     border: 1px solid var(--bs-border-color); background: var(--bs-body-bg);
     color: var(--bs-body-color); font-size: inherit;
+    display: inline-flex; flex-direction: column; align-items: center; gap: 4px;
+    min-width: 62px;
 }
 .nav-skin-pick .btn:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--bs-border-color)); }
+/* 2026-12-12:皮肤按钮加一块 52×28 的 CSS 线框缩略图,先用颜色/卡面区分,
+   不用点开才知道「极光」「水墨」「书房」长什么样。 */
+.nav-skin-thumb {
+    --skin-ink: #64748b;
+    --skin-card: #ffffff;
+    --skin-line: #d8e0ec;
+    --skin-bg: linear-gradient(135deg, #f8fafc, #eef2ff);
+    position: relative; display: block; width: 52px; height: 28px; box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--bs-border-color) 80%, transparent);
+    border-radius: var(--nav-r-xs); overflow: hidden; background: var(--skin-bg);
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .18);
+}
+.nav-skin-thumb::before {
+    content: ""; position: absolute; left: 6px; top: 7px; width: 16px; height: 3px;
+    border-radius: var(--nav-r-xs); background: var(--skin-ink); opacity: .8;
+    box-shadow: 0 6px 0 var(--skin-ink), 0 12px 0 color-mix(in srgb, var(--skin-ink) 45%, transparent);
+}
+.nav-skin-thumb::after {
+    content: ""; position: absolute; right: 6px; top: 6px; width: 16px; height: 16px;
+    border-radius: var(--nav-r-xs); background: var(--skin-card); border: 1px solid var(--skin-line);
+}
+.nav-skin-thumb--default { --skin-bg: linear-gradient(135deg, #f8fafc, #eef2ff); --skin-ink: #64748b; --skin-card: #ffffff; --skin-line: #d8e0ec; }
+.nav-skin-thumb--aurora {
+    --skin-bg: radial-gradient(circle at 18% 22%, rgba(56, 189, 248, .7), transparent 33%), radial-gradient(circle at 85% 12%, rgba(167, 139, 250, .55), transparent 30%), linear-gradient(135deg, #0b1224, #1e1b4b 55%, #064e3b);
+    --skin-ink: #a5f3fc; --skin-card: rgba(255, 255, 255, .2); --skin-line: rgba(255, 255, 255, .3);
+}
+.nav-skin-thumb--paper { --skin-bg: linear-gradient(135deg, #faf5e9, #efe4cf); --skin-ink: #9a7446; --skin-card: #fffaf0; --skin-line: #e4d5bb; }
+.nav-skin-thumb--ink {
+    --skin-bg: radial-gradient(ellipse at 72% 18%, rgba(15, 23, 42, .2), transparent 48%), linear-gradient(135deg, #f8f7f2, #e7e3d8);
+    --skin-ink: #1f2937; --skin-card: #fbfaf6; --skin-line: #c9c4b7;
+}
+.nav-skin-thumb--study { --skin-bg: linear-gradient(135deg, #1c3a32, #0e211c); --skin-ink: #d6b36a; --skin-card: rgba(255, 255, 255, .13); --skin-line: rgba(214, 179, 106, .38); }
+.nav-skin-thumb--custom { --skin-bg: conic-gradient(from 210deg at 32% 26%, #635bff, #22d3ee, #f59e0b, #f472b6, #635bff); --skin-ink: #ffffff; --skin-card: rgba(255, 255, 255, .24); --skin-line: rgba(255, 255, 255, .45); }
+.nav-skin-label { font-size: .72rem; line-height: 1.1; white-space: nowrap; }
+.nav-skin-pick .btn.btn-secondary .nav-skin-thumb,
+.nav-skin-pick .btn.active .nav-skin-thumb { box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent); }
 .nav-skin-pick .btn-secondary,
 .nav-skin-pick .btn.active {
     background: color-mix(in srgb, var(--accent) 10%, var(--bs-body-bg)) !important;
@@ -3941,6 +3979,30 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     color: var(--accent, var(--nav-accent)) !important;
     font-weight: 600;
 }
+/* 2026-12-12:布局预设加 CSS 线框缩略图,用不同骨架区分「门户密度」「橱窗」「移动优先」。 */
+.nav-preset-thumb {
+    --preset-bg: var(--bs-tertiary-bg, #f1f5f9);
+    --preset-card: color-mix(in srgb, var(--bs-body-bg) 72%, var(--bs-secondary-color) 12%);
+    --preset-line: color-mix(in srgb, var(--bs-border-color) 80%, transparent);
+    --preset-accent: color-mix(in srgb, var(--accent, var(--nav-accent)) 62%, var(--preset-card));
+    display: grid; gap: 3px; padding: 4px; width: 100%; height: 34px; box-sizing: border-box;
+    grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr));
+    background: var(--preset-bg); border: 1px solid var(--preset-line); border-radius: var(--nav-r-xs); overflow: hidden;
+}
+.nav-preset-thumb i { display: block; min-width: 0; min-height: 0; border-radius: var(--nav-r-xs); background: var(--preset-card); }
+.nav-preset-thumb--classic { grid-template-columns: 9px 1fr 1fr; }
+.nav-preset-thumb--classic i:first-child { grid-row: 1 / 3; background: var(--preset-accent); }
+.nav-preset-thumb--compact { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 2px; }
+.nav-preset-thumb--compact i { background: var(--preset-accent); opacity: .72; }
+.nav-preset-thumb--portal { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: 6px 1fr; }
+.nav-preset-thumb--portal i:first-child { grid-column: 1 / -1; background: var(--preset-accent); }
+.nav-preset-thumb--gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); }
+.nav-preset-thumb--gallery i { background: linear-gradient(135deg, var(--preset-accent), var(--preset-card)); }
+.nav-preset-thumb--app-first { grid-template-columns: 13px 1fr; grid-template-rows: repeat(3, minmax(0, 1fr)); }
+.nav-preset-thumb--app-first i:first-child { grid-row: 1 / 4; background: var(--preset-accent); border-radius: var(--nav-r-xs); }
+#navPresetGroup.nav-preset-grid .preset-btn { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 6px 5px; white-space: normal; overflow: visible; text-overflow: clip; }
+#navPresetGroup .preset-label { font-size: calc(.7rem * var(--nav-fs, 1)); line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.preset-btn.active .nav-preset-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
 /* 2026-12-12:设置里的分段组(密度/简介行数/字号/目录形态/窗口模式等)统一选中态。
    此前只有 preset-btn / skin 有样式,其余按钮点完看不出选了哪个。 */
 #navSettingsMenu .btn-group .btn.active,
