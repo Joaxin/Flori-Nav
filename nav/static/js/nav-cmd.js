@@ -4,7 +4,7 @@
    用 Ctrl/Cmd+K 在任意位置唤起,输入同时镜像进 #navSearch —— 站内过滤、多词 AND、
    拼音首字母、空分类隐藏全部还是 stars-filter.js 那一条管道,不再重写一套匹配。
    结果面板只是同一份索引的可视化:先列命令(足迹/备份/外观开关),再列命中的站点;
-   回车打开站点走真实卡片 click(点击埋点、子页选择弹窗都跟着生效),不另开 window.open。
+   回车打开站点走真实卡片 click(点击埋点跟着生效；子页从卡片胶囊打开),不另开 window.open。
 
    键盘约定与 nav-search.js 一致:↑↓ 选、Enter 执行、Esc 关闭;输入法组合期间
    (isComposing / keyCode 229)整段跳过,避免把候选词操作抢走。
@@ -183,7 +183,7 @@
             $q.val(old);
             return;
         }
-        // 站点:走真实卡片 click,点击埋点/子页弹窗都生效
+        // 站点:走真实卡片 click,点击埋点跟着生效；子页入口在卡片胶囊上
         var card = null;
         $('[data-site-item]').each(function () {
             if (this.getAttribute('data-url') === r.url) {

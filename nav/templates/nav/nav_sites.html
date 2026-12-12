@@ -3319,11 +3319,15 @@ document.documentElement.classList.add('nav-guest-mode');
         var row = document.createElement('div');
         row.className = 'site-tags';
         if (subs) {
-            var b1 = document.createElement('span'); b1.className = 'badge site-tag';
+            var b1 = document.createElement('span'); b1.className = 'badge site-tag site-tag--link';
+            b1.setAttribute('data-subpages', '1'); b1.setAttribute('role', 'button'); b1.tabIndex = 0;
+            b1.title = {% if nav_lang == 'en' %}'View sub-pages and mirrors (does not open the main site)'{% else %}'查看子页与备用（不打开主站）'{% endif %};
             b1.textContent = {% if nav_lang == 'en' %}(subs + ' subs'){% else %}('子页 ' + subs){% endif %}; row.appendChild(b1);
         }
         if (alts) {
-            var b2 = document.createElement('span'); b2.className = 'badge site-tag';
+            var b2 = document.createElement('span'); b2.className = 'badge site-tag site-tag--link';
+            b2.setAttribute('data-subpages', '1'); b2.setAttribute('role', 'button'); b2.tabIndex = 0;
+            b2.title = {% if nav_lang == 'en' %}'View sub-pages and mirrors (does not open the main site)'{% else %}'查看子页与备用（不打开主站）'{% endif %};
             b2.textContent = {% if nav_lang == 'en' %}(alts + ' alt'){% else %}('备用 ' + alts){% endif %}; row.appendChild(b2);
         }
         tags.forEach(function (t) {
@@ -3417,6 +3421,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         else if (a) a.appendChild(descEl);
                     }
                     descEl.textContent = p.description;
+                    descEl.removeAttribute('data-nav-pretty-desc');
                 } else if (descEl) { descEl.remove(); }
                 var editDesc = col.querySelector('.site-edit'); if (editDesc) editDesc.setAttribute('data-desc', p.description);
             }

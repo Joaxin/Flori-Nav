@@ -120,10 +120,10 @@
             '<button type="button" class="btn btn-sm btn-link p-0 mb-1 nge-adv-toggle" aria-expanded="false">' +
             '<i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>' +
             '<div class="collapse nge-adv mb-1">' +
-            '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点击卡片时弹窗选择)</span></label>' +
+            '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择)</span></label>' +
             '<div class="nge-children"></div>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-child"><i class="fas fa-plus me-1"></i>添加子页</button>' +
-            '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点资源站/备份/新域名等,卡片弹窗可选)</span></label>' +
+            '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点资源站/备份/新域名等,点胶囊选择)</span></label>' +
             '<div class="nge-alts"></div>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-alt"><i class="fas fa-plus me-1"></i>添加备用网址</button>' +
             '<input type="hidden" class="nge-title"><input type="hidden" class="nge-favicon">' +

@@ -713,6 +713,9 @@
     .nav-hub .nav-tabs .nav-link.active { color: var(--accent); border-bottom-color: var(--accent); }
     /* ===== B:观感打磨 —— badge/图标跟色统一、暗色阴影分级 ===== */
     .nav-hub .site-tag { background: color-mix(in srgb, var(--accent) 9%, var(--bs-body-bg)); border: 1px solid color-mix(in srgb, var(--accent) 32%, transparent); color: var(--accent); font-size:.62rem; font-weight:500; border-radius: var(--nav-r-xs); }
+.site-tag--link { cursor: pointer; }
+.site-tag--link:hover { background: color-mix(in srgb, var(--accent) 18%, var(--bs-body-bg)); }
+.site-tag--link:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
     /* 上次体检打不开的记录角标:纯说明,不可点 */
     .nav-hub .site-check-bad { background: color-mix(in srgb, #dc3545 12%, var(--bs-body-bg)); border-color: color-mix(in srgb, #dc3545 42%, transparent); color: color-mix(in srgb, #dc3545 78%, var(--bs-body-color)); }
     .acc-ico { color: var(--nav-accent); }
@@ -756,9 +759,9 @@
     #toolsEmpty .nav-help { color: var(--bs-secondary-color); cursor: pointer; }
     /* 最近使用:超长的历史项原来会把后面的项顶出可视区(且被白边硬切)。
        现在单条最多 120px + 省略号,整行右端用渐变淡出,像一条横向滚动的杂志栏。 */
-    #navRecentRow { -webkit-mask-image: linear-gradient(to right, #000 88%, transparent 100%);
-                    mask-image: linear-gradient(to right, #000 88%, transparent 100%); }
-    #navRecentRow .nav-chip { max-width: 120px; min-width: 0; }
+    #navRecentRow.is-overflow { -webkit-mask-image: linear-gradient(to right, #000 94%, transparent 100%);
+                    mask-image: linear-gradient(to right, #000 94%, transparent 100%); }
+    #navRecentRow .nav-chip { flex: 0 0 auto; max-width: 120px; min-width: 0; }
     #navRecentRow .nav-chip > span:not(.chip-x) {
         overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0;
     }
@@ -777,7 +780,7 @@
     /* ===== 第二行:引擎搜索框 + 星标/最近 chips 同行(标题内联,超宽横向滚动) ===== */
     #navQuickRow .nav-mini-sec { display: flex; align-items: center; gap: .4rem; min-width: 0; }
     #navQuickRow .mini-title { margin-bottom: 0; white-space: nowrap; }
-    #navQuickRow .nav-mini-row { flex-wrap: nowrap; overflow-x: auto; max-width: 42vw; scrollbar-width: none; }
+    #navQuickRow .nav-mini-row { flex-wrap: nowrap; overflow-x: auto; max-width: min(92vw, 980px); scrollbar-width: none; }
     #navQuickRow .nav-mini-row::-webkit-scrollbar { display: none; }
     /* ===== 折叠箭头弱化:悬停标题才显现,折叠状态常显 ===== */
     .cheve, .toc-cheve { opacity: 0; transition: opacity .15s ease, transform .15s ease; }
@@ -1045,18 +1048,32 @@
         border-color: color-mix(in srgb, var(--nav-accent) 45%, transparent);
     }
     #subModalBody .sub-ico {
-        width: 32px; height: 32px; border-radius: var(--nav-r-md); flex-shrink: 0;
+        position: relative; width: 32px; height: 32px; border-radius: var(--nav-r-md); flex-shrink: 0;
         display: flex; align-items: center; justify-content: center; overflow: hidden;
         background: color-mix(in srgb, var(--nav-accent) 10%, transparent);
         font-size: .78rem; color: var(--nav-accent);
     }
-    #subModalBody .sub-ico-img { width: 20px; height: 20px; object-fit: contain; }
+    #subModalBody .sub-ico > i { position: absolute; inset: 0; display: grid; place-items: center; transition: opacity .12s ease; }
+    #subModalBody .sub-ico-letter {
+        position: absolute; inset: 0; display: grid; place-items: center;
+        color: #fff; font-size: .82rem; font-weight: 700; line-height: 1;
+        transition: opacity .12s ease;
+    }
+    #subModalBody .sub-ico-img { position: relative; z-index: 1; width: 20px; height: 20px; object-fit: contain; border-radius: var(--nav-r-xs); background: #fff; opacity: 0; transition: opacity .12s ease; }
+    #subModalBody .sub-ico.fav-loaded > i { opacity: 0; }
+    #subModalBody .sub-ico.fav-loaded .sub-ico-letter { opacity: 0; }
+    #subModalBody .sub-ico.fav-loaded .sub-ico-img { opacity: 1; }
     #subModalBody .sub-item-name { font-size: .86rem; font-weight: 500; }
     #subModalBody .sub-item-url { font-size: .68rem; color: var(--bs-secondary-color); }
     #subModalBody .sub-tag {
         flex-shrink: 0; font-size: .62rem; padding: 2px 8px; border-radius: var(--nav-r-pill);
         background: color-mix(in srgb, var(--nav-accent) 10%, transparent); color: var(--nav-accent);
     }
+    #subModalBody .sub-open {
+        flex-shrink: 0; margin-left: .1rem; font-size: .65rem; color: var(--bs-secondary-color);
+        opacity: .35; transition: opacity .15s ease, color .15s ease;
+    }
+    #subModalBody .list-group-item:hover .sub-open { opacity: .85; color: var(--nav-accent); }
     .nav-help { color: var(--bs-secondary-color); cursor: help; margin-left: 4px; font-size: .78rem; }
     .nav-help:hover { color: var(--nav-accent); }
     /* .nav-help-bubble 已删除(2026-11-14):问号统一用 .nav-tip,不再有第三套气泡 */

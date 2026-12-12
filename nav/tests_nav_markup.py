@@ -49,6 +49,20 @@ class NavCardMarkupTests(TestCase):
         self.assertIn('href="https://main.example"', html)
         self.assertNotIn('href="#"', html)
 
+    def test_subpage_badges_are_keyboard_targets(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('data-subpages="1"', html)
+        self.assertIn('site-tag--link', html)
+        self.assertIn('role="button" tabindex="0"', html)
+
+    def test_card_body_direct_open_but_badge_opens_submodal(self):
+        stars = static_text('js/stars-filter.js')
+        self.assertIn('function openSubModal', stars)
+        self.assertIn("closest('.site-tag[data-subpages]')", stars)
+        self.assertIn('subFaviconFor(url)', stars)
+        self.assertIn('sub-open', stars)
+        self.assertIn('sub-ico-letter', stars)
+
     def test_modifier_click_guard_exists(self):
         js = static_text('js/nav-sites.js')
         self.assertIn('ctrlKey', js)
@@ -73,6 +87,11 @@ class NavCardMarkupTests(TestCase):
         self.assertIn("subItem('主站'", js)
         self.assertNotIn('sub-open-main', js)
         self.assertNotIn('打开主站', js)
+
+    def test_subcat_capsule_uses_leaf_label(self):
+        js = static_text('js/nav-sites.js')
+        self.assertIn('parts[parts.length - 1]', js)
+        self.assertIn(".attr('title', full)", js)
 
     def test_third_level_toc_collapsed_by_default(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
@@ -157,6 +176,19 @@ class SearchBoxMarkupTests(TestCase):
         self.assertIn('favicon.im/', js)
         self.assertIn('eng-chip__fav', js)
         self.assertIn("img.addEventListener('error'", js)
+
+    def test_recent_row_widens_and_fades_only_when_overflowing(self):
+        css = static_text('css/nav-sites.css')
+        self.assertIn('max-width: min(92vw, 980px)', css)
+        self.assertIn('#navRecentRow.is-overflow', css)
+        self.assertIn('flex: 0 0 auto; max-width: 120px', css)
+        js = static_text('js/stars-filter.js')
+        self.assertIn('navMarkMiniOverflow', js)
+
+    def test_card_description_normalizes_cjk_comma(self):
+        js = static_text('js/nav-sites.js')
+        self.assertIn('navTidyDescriptions', js)
+        self.assertIn('$1 · ', js)
 
     def test_placeholder_no_longer_teaches_the_other_box(self):
         """两个搜索框并用时,占位符只能靠长句教用户去看顶栏 —— 短到能读完才算合并完成。"""

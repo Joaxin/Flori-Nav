@@ -1644,10 +1644,10 @@ $(function() {
            降低「打开弹窗就被一堆字段吓退」的摩擦;编辑已有子页/备用时自动展开 */
         + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>'
         + '<div class="collapse f-adv mb-1">'
-        + '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点击卡片时弹窗选择)</span></label>'
+        + '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择)</span></label>'
         + '<div class="f-subrows"></div>'
         + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addsub"><i class="fas fa-plus me-1"></i>添加子页</button>'
-        + '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点资源站/备份/新域名等,卡片弹窗可选)</span></label>'
+        + '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点资源站/备份/新域名等,点胶囊选择)</span></label>'
         + '<div class="f-altrows"></div>'
         + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addalt"><i class="fas fa-plus me-1"></i>添加备用网址</button>'
         + '</div>'
@@ -2977,16 +2977,6 @@ $(function() {
     // 右键会在同一位置弹出两层菜单(1080 / 1085),看起来就是"菜单打架"。
     // 现在只保留功能更全的那一套(打开/编辑/星标/复制/排序/删除 + 触屏长按)。
 
-    // 含子页的卡片 a 现在指向真实主站地址(href="#" 会吞掉 Ctrl/中键打开)。
-    // 普通左键仍由 stars-filter.js 的 `.site-card[data-has-sub]` 委托拦成「主站 + 子页」弹窗,
-    // 但那边没判组合键、一律 preventDefault —— 所以这里在捕获阶段先截住带修饰键的点击,
-    // 让浏览器自己的「新标签页打开主站」照常发生(默认行为不受 stopPropagation 影响)。
-    document.addEventListener('click', function(e) {
-        if (e.button !== 0) return;                       // 只处理主键(中键另有 auxclick,本来就不拦)
-        if (!(e.ctrlKey || e.metaKey || e.shiftKey || e.altKey)) return;
-        if (!e.target.closest('.nav-hub a.site-card[data-has-sub]')) return;
-        e.stopPropagation();                              // 只挡委托拦截,不挡浏览器默认动作
-    }, true);
 
     // 卡片 ✎ 编辑:单表单预填(含小分类与子网页)
     $('.nav-hub').on('click', '.site-edit', function(e) {
@@ -3637,19 +3627,11 @@ $(function() {
             const titleEl = bl.querySelector('.nav-sub-title, .nav-sub2-title');
             return titleText(titleEl || bl);
         }
-        // 按首个「 / 」或「 > 」拆两段(第一段=二级,第二段=三级);无分隔符或拆出某侧为空时保持一段。
+        // 按「 / 」或「 > 」拆层级;胶囊只显示最后一段,父级已经由上方面包屑承担。
         function splitDepth(txt) {
             const s = (txt || '').trim();
             if (!s) return [];
-            const seps = [' / ', ' > '];
-            for (let k = 0; k < seps.length; k++) {
-                const i = s.indexOf(seps[k]);
-                if (i >= 0) {
-                    const a = s.slice(0, i).trim(), b = s.slice(i + seps[k].length).trim();
-                    return a && b ? [a, b] : [s];
-                }
-            }
-            return [s];
+            return s.split(/\s+[\/>]\s+/).map(function(x) { return x.trim(); }).filter(Boolean);
         }
         function groupFromAnchor(href) {
             if (!href) return null;
@@ -3679,11 +3661,13 @@ $(function() {
             $cap.empty();
             if (!subs.length) { $cap.addClass('d-none'); if (!document.getElementById(lastGroupId)) lastGroupId = ''; return; }
             subs.forEach(function(bl) {
+                const full = subcatFull(bl);
+                const parts = splitDepth(full);
+                const short = parts.length > 1 ? parts[parts.length - 1] : parts[0];
                 const $btn = $('<button type="button" class="nav-sub-capsule">')
-                    .attr('data-capsule-target', bl.id);
-                splitDepth(subcatFull(bl)).forEach(function(part) {
-                    if (part) $('<span class="nav-sub-capsule-seg"></span>').text(part).appendTo($btn);
-                });
+                    .attr('data-capsule-target', bl.id)
+                    .attr('title', full);
+                $('<span class="nav-sub-capsule-seg"></span>').text(short || full).appendTo($btn);
                 $btn.appendTo($cap);
             });
             $cap.removeClass('d-none');
@@ -3888,6 +3872,21 @@ $(function() {
             }
         }
     }
+
+    // 卡片简介:数据里常见「Anthropic 对话,当前…」这种中文后接半角逗号的写法,
+    // 展示时统一成「 · 」;只动中文后紧跟内容的逗号,英文逗号/千分位不碰。
+    function navTidyDescriptions(root) {
+        // 只看还没处理过的简介:懒加载/筛选时 MutationObserver 会频繁触发,全量扫描 2000 张卡没有必要。
+        $(root || document).find('.site-desc:not([data-nav-pretty-desc]), .site-meta:not([data-nav-pretty-desc])').each(function() {
+            const $el = $(this);
+            const raw = $el.text();
+            const pretty = raw.replace(/([\u4e00-\u9fff]),\s*(?=\S)/g, '$1 · ');
+            if (pretty !== raw) $el.text(pretty);
+            $el.attr('data-nav-pretty-desc', '1');
+        });
+    }
+    navTidyDescriptions();
+    navGroupsMutateSync.push(function() { navTidyDescriptions(); });
 
     // ----- R-16 开发态测试钩子:仅 ?navTest=1 挂载;无网络请求、不写存储、无参数访问零差异 -----
     function initP1TestHooks() {

@@ -63,11 +63,23 @@ jQuery(function ($) {
             frag.appendChild($a[0]);
         });
         $row.append(frag);
+        navMarkMiniOverflow($row);
+    }
+    function navMarkMiniOverflow($row) {
+        const el = $row && $row[0];
+        if (!el) return;
+        requestAnimationFrame(function() {
+            if (!el.isConnected) return;
+            $row.toggleClass('is-overflow', el.scrollWidth > el.clientWidth + 1);
+        });
     }
     function renderNavStars() { navRenderMini($('#navStarSec'), $('#navStarRow'), navLsGet('navStars'), 'star'); }
     window.navCardInfo = navCardInfo; window.renderNavStars = renderNavStars; window.navTouchRecent = navTouchRecent;   // pet.js 取用
     window.syncStarButtons = syncStarButtons;   // 批量收藏后刷新星标状态(函数声明已提升,此处赋值即可)
     window.navSyncStarButtons = syncStarButtons;   // 懒加载插入卡片后补星标状态
+    $(window).on('resize', function() {
+        $('.nav-mini-row').each(function() { navMarkMiniOverflow($(this)); });
+    });
     function renderNavRecent() {
         if (localStorage.getItem('navShowRecent') === '0') { $('#navRecentSec').addClass('d-none'); return; }
         navRenderMini($('#navRecentSec'), $('#navRecentRow'),
@@ -912,29 +924,64 @@ jQuery(function ($) {
         $w.children('.collapsible').children('.cheve').addClass('rot');
     });
 
-    // 含子网页的站点:点击卡片弹窗选择(主站 + 各子页)。
-    // 2026-11-26:删掉底部重复的主站按钮和 30 秒计时 —— 弹窗第一行就是主站,
-    // 再放一个同样的入口既重复又占高度;倒计时提示也一并去掉。
-    $('.nav-hub').on('click', '.site-card[data-has-sub]', function(e) {
-        if ($(e.target).closest('.site-edit, .site-del').length) return;
-        e.preventDefault();
-        const $card = $(this);
+    // 含子页/备用的站点:卡片主体直接进主站(高频路径不再多点一次),
+    // 只有底部「子页 N / 备用 N」胶囊才打开选择弹窗。
+    function subFaviconFor(url) {
+        try {
+            const u = new URL(String(url || ''));
+            if (!/^https?:$/.test(u.protocol)) return '';
+            return 'https://favicon.im/' + encodeURIComponent(u.hostname.replace(/^www\./i, ''));
+        } catch (e) {
+            return '';
+        }
+    }
+    function subInitial(name) {
+        const s = String(name || '?').trim();
+        const m = s.match(/[A-Za-z0-9\u4e00-\u9fff]/);
+        return (m ? m[0] : '?').toUpperCase();
+    }
+    function subTone(name) {
+        const palette = ['#5850ec', '#0ea5e9', '#0d9488', '#d97706', '#db2777', '#7c3aed'];
+        let h = 0;
+        String(name || '').split('').forEach(function(ch) { h = (h * 31 + ch.charCodeAt(0)) >>> 0; });
+        return palette[h % palette.length];
+    }
+    function openSubModal($card) {
         const name = String($card.data('name') || '');
         $('#subModalTitle').text(name);
         const $body = $('#subModalBody').empty();
         const mainUrl = String($card.data('main-url') || '');
         const favSrc = $card.closest('[data-site-item]').find('img.site-fav').attr('src') || '';
-        // 富行:图标 + 名称 + 网址小字 + 类型徽章(借鉴发现导航 web-more-menu)
+        // 富行:图标 + 名称 + 网址小字 + 类型徽章 + 外链箭头。
+        // 主站沿用父卡图标；子页/备用按各自 URL 拉 favicon，失败则保留名称首字色块。
         function subItem(tag, name, url, ico) {
             const $a = $('<a class="list-group-item list-group-item-action sub-item-row" target="_blank" rel="noopener noreferrer">')
                 .attr('href', url);
             const $ico = $('<span class="sub-ico">');
-            if (favSrc) $ico.append($('<img class="sub-ico-img">').attr('src', favSrc));
-            else $ico.append($('<i class="fas ' + ico + '">'));
+            const rowFav = tag === '主站' ? favSrc : subFaviconFor(url);
+            // 主站用父卡图标/房子；子页与备用先用各自名称首字色块，favicon 成功后再覆盖。
+            // 这样同域名（如多个 Grok 入口）即使 favicon 相同，离线或抓取失败时也不会多行一模一样。
+            if (tag === '主站') {
+                $ico.append($('<i class="fas ' + ico + '">'));
+            } else {
+                $ico.append($('<span class="sub-ico-letter">')
+                    .text(subInitial(name))
+                    .css('background', subTone(name)));
+            }
+            if (rowFav) {
+                const $img = $('<img class="sub-ico-img">').attr('src', rowFav)
+                    .attr('loading', 'lazy').attr('decoding', 'async').attr('alt', '')
+                    .attr('referrerpolicy', 'no-referrer');
+                $img.on('load', function() { $ico.addClass('fav-loaded'); });
+                $img.on('error', function() { $(this).remove(); });
+                $ico.append($img);
+            }
             const $txt = $('<div class="min-w-0 flex-grow-1">');
             $txt.append($('<div class="sub-item-name text-truncate">').text(name));
             $txt.append($('<div class="sub-item-url text-truncate">').text(url));
-            $a.append($ico, $txt, $('<span class="sub-tag">').text(tag));
+            $a.append($ico, $txt,
+                $('<span class="sub-tag">').text(tag),
+                $('<i class="fas fa-arrow-up-right-from-square sub-open" aria-hidden="true">'));
             return $a;
         }
         if (mainUrl) {
@@ -960,6 +1007,17 @@ jQuery(function ($) {
             $body.append($note);
         }
         bootstrap.Modal.getOrCreateInstance($('#subModal')[0]).show();
+    }
+    $('.nav-hub').on('click', '.site-card[data-has-sub]', function(e) {
+        if (!$(e.target).closest('.site-tag[data-subpages]').length) return; // 卡片主体交给原生 <a> 打开
+        e.preventDefault();
+        openSubModal($(this));
+    });
+    $('.nav-hub').on('keydown', '.site-tag[data-subpages]', function(e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        openSubModal($(this).closest('.site-card'));
     });
 
     // ===== 快捷键直达:Alt+1~9 打开前九个常用站(读 navRecent;2026-10-25 brainstorm 落地) =====
