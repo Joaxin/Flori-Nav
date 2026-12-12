@@ -129,6 +129,35 @@ class SearchBoxMarkupTests(TestCase):
         self.assertLess(go, menu)                 # 箭头按钮在菜单之前
         self.assertIn('nav-search__go', tpl)
 
+    def test_engine_modal_add_button_sits_next_to_url_and_copy_is_fixed(self):
+        tpl = tpl_text('nav/nav_sites.html')
+        url = tpl.find('id="engUrl"')
+        add = tpl.find('id="engAddBtn"')
+        footer = tpl.find('<div class="modal-footer">', add)
+        self.assertGreater(url, 0)
+        self.assertGreater(add, url)              # 添加按钮紧跟网址模板输入框
+        self.assertGreater(footer, add)           # 页脚只留关闭，不再让按钮隔着整张列表
+        self.assertIn('https://www.ecosia.org/search?q={query}', tpl)
+        self.assertNotIn('https://www.ecosia.org/search?aq={query}', tpl)
+        self.assertIn('开启显示，关闭即隐藏', tpl)
+        self.assertNotIn('勾选显示，取消勾选即隐藏', tpl)
+
+    def test_all_builtin_engine_icons_are_inline_svgs(self):
+        js = static_text('js/nav-sites.js')
+        for key in ('google', 'bing', 'baidu', 'yandex', 'duckduckgo',
+                    'perplexity', 'sogou'):
+            self.assertIn(key + ": '<svg", js)
+        self.assertIn("'360 搜索': '<svg", js)
+        self.assertIn("'夸克': '<svg", js)
+        self.assertIn("NAV_ENG_ICONS['360']", js)
+        self.assertIn('NAV_ENG_ICONS.quark', js)
+
+    def test_custom_engine_tries_favicon_and_keeps_letter_fallback(self):
+        js = static_text('js/nav-sites.js')
+        self.assertIn('favicon.im/', js)
+        self.assertIn('eng-chip__fav', js)
+        self.assertIn("img.addEventListener('error'", js)
+
     def test_placeholder_no_longer_teaches_the_other_box(self):
         """两个搜索框并用时,占位符只能靠长句教用户去看顶栏 —— 短到能读完才算合并完成。"""
         tpl = tpl_text('nav/nav_sites.html')

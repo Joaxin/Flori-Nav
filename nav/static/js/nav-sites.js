@@ -1177,7 +1177,7 @@ $(function() {
                 .prop('disabled', visible && navVisibleEngItems().length === 1);
             $row.append($cb);
             const $chip = $('<span class="eng-chip" aria-hidden="true">');
-            paintEngChip($chip[0], name);
+            paintEngChip($chip[0], name, url);
             $row.append($chip);
             $row.append($('<span class="flex-grow-1 text-truncate">').text(name));
             $row.append($('<span class="badge text-bg-light">').text(custom ? '自定义' : '内置'));
@@ -1204,10 +1204,11 @@ $(function() {
         renderEngOptions();
     }
     function renderEngOptions() {
-        const cur = String($engineSel.val() || '');
+        // 本机上次选的引擎优先于服务端默认值；否则自定义引擎每次刷新都会被 Google 顶回去。
+        const cur = String(localStorage.getItem('navSearchEngine') || $engineSel.val() || '');
         const $menu = $('#navEngineMenu');
         $menu.find('.dropdown-item[data-url]').each(function() {
-            paintEngChip(this.querySelector('.eng-chip'), this.getAttribute('data-name'));
+            paintEngChip(this.querySelector('.eng-chip'), this.getAttribute('data-name'), this.getAttribute('data-url'));
         });
         $menu.find('.eng-custom').remove();
         // 自定义引擎插在「分隔线 + 添加搜索引擎」之前(2026-11-13):
@@ -1218,7 +1219,7 @@ $(function() {
                 .attr('data-url', en.url).attr('data-name', en.name || en.url)
                 .append('<span class="eng-chip" aria-hidden="true"></span>')
                 .append($('<span>').text(en.name || en.url));
-            paintEngChip($item.find('.eng-chip')[0], en.name || en.url);
+            paintEngChip($item.find('.eng-chip')[0], en.name || en.url, en.url);
             if ($tail.length) $item.insertBefore($tail); else $item.appendTo($menu);
         });
         applyEngineVisibility();
@@ -1264,28 +1265,75 @@ $(function() {
         duckduckgo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#DE5833" d="M12 0C5.37 0 0 5.37 0 12s5.37 12 12 12 12-5.37 12-12S18.63 0 12 0zm0 .984C18.083.984 23.016 5.916 23.016 12S18.084 23.016 12 23.016.984 18.084.984 12C.984 5.917 5.916.984 12 .984zm0 .938C6.434 1.922 1.922 6.434 1.922 12c0 4.437 2.867 8.205 6.85 9.55-.237-.82-.776-2.753-1.6-6.052-1.184-4.741-2.064-8.606 2.379-9.813.047-.011.064-.064.03-.093-.514-.467-1.382-.548-2.233-.38a.06.06 0 0 1-.07-.058c0-.011 0-.023.011-.035.205-.286.572-.507.822-.64a1.843 1.843 0 0 0-.607-.335c-.059-.022-.059-.12-.006-.144.006-.006.012-.012.024-.012 1.749-.233 3.586.292 4.49 1.448.011.011.023.017.035.023 2.968.635 3.509 4.837 3.328 5.998a9.607 9.607 0 0 0 2.346-.576c.746-.286 1.008-.222 1.101-.053.1.193-.018.513-.28.81-.496.567-1.393 1.01-2.974 1.137-.546.044-1.029.024-1.445.006-.789-.035-1.339-.059-1.633.39-.192.298-.041.998 1.487 1.22 1.09.157 2.078.047 2.798-.034.643-.07 1.073-.118 1.172.069.21.402-.996 1.207-3.066 1.224-.158 0-.315-.006-.467-.011-1.283-.065-2.227-.414-2.816-.735a.094.094 0 0 1-.035-.017c-.105-.059-.31.045-.188.267.07.134.444.478 1.004.776-.058.466.087 1.184.338 2l.088-.016c.041-.009.087-.019.134-.025.507-.082.775.012.926.175.717-.536 1.913-1.294 2.03-1.154.583.694.66 2.332.53 2.99-.004.012-.017.024-.04.035-.274.117-1.783-.296-1.783-.511-.059-1.075-.26-1.173-.493-1.225h-.156c.006.006.012.018.018.03l.052.12c.093.257.24 1.063.13 1.26-.112.199-.835.297-1.284.303-.443.006-.543-.158-.637-.408-.07-.204-.103-.675-.103-.95a.857.857 0 0 1 .012-.216c-.134.058-.333.193-.397.281-.017.262-.017.682.123 1.149.07.221-1.518 1.164-1.74.99-.227-.181-.634-1.952-.459-2.67-.187.017-.338.075-.42.191-.367.508.093 2.933.582 3.248.257.169 1.54-.553 2.176-1.095.105.145.305.158.553.158.326-.012.782-.06 1.103-.158.192.45.423.972.613 1.388 4.47-1.032 7.803-5.037 7.803-9.82 0-5.566-4.512-10.078-10.078-10.078zm1.791 5.646c-.42 0-.678.146-.795.332-.023.047.047.094.094.07.14-.075.357-.161.701-.156.328.006.516.09.67.159l.023.01c.041.017.088-.03.059-.065-.134-.18-.332-.35-.752-.35zm-5.078.198a1.24 1.24 0 0 0-.522.082c-.454.169-.67.526-.67.76 0 .051.112.057.141.011.081-.123.21-.31.617-.478.408-.17.73-.146.951-.094.047.012.083-.041.041-.07a.989.989 0 0 0-.558-.211zm5.434 1.423a.651.651 0 0 0-.655.647.652.652 0 0 0 1.307 0 .646.646 0 0 0-.652-.647zm.283.262h.008a.17.17 0 0 1 .17.17c0 .093-.077.17-.17.17a.17.17 0 0 1-.17-.17c0-.09.072-.165.162-.17zm-5.358.076a.752.752 0 0 0-.758.758c0 .42.338.758.758.758s.758-.337.758-.758a.756.756 0 0 0-.758-.758zm.328.303h.01c.112 0 .2.089.2.2 0 .11-.088.197-.2.197a.195.195 0 0 1-.197-.198c0-.107.082-.194.187-.199z"/></svg>',
         perplexity: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#1FB8CD" d="M22.3977 7.0896h-2.3106V.0676l-7.5094 6.3542V.1577h-1.1554v6.1966L4.4904 0v7.0896H1.6023v10.3976h2.8882V24l6.932-6.3591v6.2005h1.1554v-6.0469l6.9318 6.1807v-6.4879h2.8882V7.0896zm-3.4657-4.531v4.531h-5.355l5.355-4.531zm-13.2862.0676 4.8691 4.4634H5.6458V2.6262zM2.7576 16.332V8.245h7.8476l-6.1149 6.1147v1.9723H2.7576zm2.8882 5.0404v-3.8852h.0001v-2.6488l5.7763-5.7764v7.0111l-5.7764 5.2993zm12.7086.0248-5.7766-5.1509V9.0618l5.7766 5.7766v6.5588zm2.8882-5.0652h-1.733v-1.9723L13.3948 8.245h7.8478v8.087z"/></svg>',
         sogou: '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#FB6022" d="M16.801 22.74L17.79 24c1.561-.676 2.926-1.62 4.051-2.851l-.946-1.318c-1.11 1.289-2.475 2.279-4.08 2.909h-.014zM12 22.199c-5.775 0-10.455-4.619-10.455-10.35C1.545 6.15 6.225 1.53 12 1.53s10.456 4.65 10.456 10.35c0 2.55-.946 4.891-2.507 6.69l.945 1.261C22.801 17.729 24 14.939 24 11.88 24 5.295 18.63 0 12 0S0 5.311 0 11.85c0 6.57 5.37 11.88 12 11.88 1.71 0 3.33-.346 4.801-.99l-.961-1.26c-1.2.45-2.49.719-3.84.719zM18 12.646c-2.25-1.86-5.34-2.101-7.801-3.556-.75-.479-.148-1.395.602-1.425 2.699-.45 5.369.63 7.889 1.5l.151-2.655c-3.151-1.14-6.57-1.875-9.901-1.35-1.2.3-2.4.675-3.254 1.56-1.171 1.2-.961 3.36.389 4.32 2.236 1.755 5.176 2.011 7.621 3.36.96.39.555 1.68-.391 1.77-2.925.555-5.805-.721-8.325-2.1-.03 1.02-.06 2.01-.06 3 3.195 1.409 6.75 2.069 10.2 1.529 1.17-.225 2.37-.6 3.225-1.454 1.229-1.2 1.111-3.511-.33-4.5H18z"/></svg>',
+        '360 搜索': '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#1A9E57" d="M12 1.5 20.4 4.9v6.9c0 5.2-3.5 8.9-8.4 10.4-4.9-1.5-8.4-5.2-8.4-10.4V4.9L12 1.5z"/><text x="12" y="15.7" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="8" font-weight="700" fill="#fff">360</text></svg>',
+        '夸克': '<svg viewBox="0 0 24 24" aria-hidden="true"><defs><linearGradient id="quarkGrad" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#6D5BFF"/><stop offset="1" stop-color="#22C7F2"/></linearGradient></defs><circle cx="12" cy="12" r="9" fill="url(#quarkGrad)"/><circle cx="11.4" cy="11.4" r="4.5" fill="#fff"/><circle cx="16.5" cy="16.5" r="2.5" fill="#fff"/></svg>',
     };
     NAV_ENG_ICONS['百度'] = NAV_ENG_ICONS.baidu;
     NAV_ENG_ICONS['搜狗'] = NAV_ENG_ICONS.sogou;
-    function paintEngChip(el, name) {
+    NAV_ENG_ICONS['360'] = NAV_ENG_ICONS['360 搜索'];
+    NAV_ENG_ICONS.quark = NAV_ENG_ICONS['夸克'];
+    function navEngDomain(url) {
+        try {
+            const u = new URL(String(url || '').replace(/\{query\}/g, ''));
+            if (!/^https?:$/.test(u.protocol)) return '';
+            return u.hostname.replace(/^www\./i, '');
+        } catch (e) {
+            return '';
+        }
+    }
+    let navEngIconUid = 0;
+    function paintEngChip(el, name, url) {
         if (!el) return;
         const raw = String(name || '').trim();
         const key = raw.toLowerCase();
         const icon = NAV_ENG_ICONS[key] || NAV_ENG_ICONS[raw];
         const b = navEngBadge(name);
+        el.classList.remove('eng-chip--fav-loaded');
         el.dataset.eng = icon ? key : '';
         el.classList.toggle('eng-chip--brand', !!icon);
         if (icon) {
             el.innerHTML = icon;
+            // 同一枚带渐变的内联 SVG 会在下拉、管理列表和顶部各渲染一次；
+            // 复用 id 时浏览器只认第一份渐变，后面的图标会变成空白。
+            const grad = el.querySelector('linearGradient[id]');
+            if (grad) {
+                const oldId = grad.id;
+                const newId = oldId + '-' + (++navEngIconUid);
+                grad.id = newId;
+                el.querySelectorAll('[fill], [stroke]').forEach(function (node) {
+                    ['fill', 'stroke'].forEach(function (attr) {
+                        if (node.getAttribute(attr) === 'url(#' + oldId + ')') {
+                            node.setAttribute(attr, 'url(#' + newId + ')');
+                        }
+                    });
+                });
+            }
             el.style.background = '';
             el.style.color = '';
             el.style.removeProperty('--eng-color');
-        } else {
-            el.textContent = b.t;
-            el.style.background = '';
-            el.style.color = '';
-            el.style.setProperty('--eng-color', b.bg);
+            return;
         }
+        // 自定义引擎：先放品牌色首字母兜底，再尝试拉站点 favicon；失败就保留首字母，
+        // 不依赖外网也能用。只对内联常量用 innerHTML，用户输入始终走 textContent。
+        el.innerHTML = '<span class="eng-chip__letter"></span>';
+        const letter = el.querySelector('.eng-chip__letter');
+        letter.textContent = b.t;
+        el.style.background = '';
+        el.style.color = '';
+        el.style.setProperty('--eng-color', b.bg);
+        const host = navEngDomain(url);
+        if (!host) return;
+        const img = document.createElement('img');
+        img.className = 'eng-chip__fav';
+        img.alt = '';
+        img.loading = 'lazy';
+        img.setAttribute('referrerpolicy', 'no-referrer');
+        img.src = 'https://favicon.im/' + encodeURIComponent(host);
+        img.addEventListener('load', function () {
+            if (img.naturalWidth) el.classList.add('eng-chip--fav-loaded');
+        });
+        img.addEventListener('error', function () { img.remove(); });
+        el.appendChild(img);
     }
     function navEngineSelect(v) {
         if (!v) return;
@@ -1296,7 +1344,7 @@ $(function() {
         const engName = $item.attr('data-name') || $item.text();
         $engineSel.val(v);
         $('#navEngineLabel').text(engName);
-        paintEngChip(document.getElementById('navEngineIcon'), engName);
+        paintEngChip(document.getElementById('navEngineIcon'), engName, v);
         $('#navEngineMenu .dropdown-item').removeClass('active');
         $item.addClass('active');
         localStorage.setItem('navSearchEngine', v);

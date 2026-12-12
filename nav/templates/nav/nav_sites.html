@@ -693,18 +693,22 @@ document.documentElement.classList.add('nav-guest-mode');
                 <div class="mb-2"><label class="form-label small mb-1" for="engName">名称</label>
                     <input class="form-control form-control-sm" id="engName" maxlength="20" placeholder="例如：360 搜索">
                 </div>
-                <div class="mb-1"><label class="form-label small mb-1" for="engUrl">搜索网址模板 <span class="text-danger">*</span></label>
-                    <input class="form-control form-control-sm font-monospace" id="engUrl" maxlength="300" placeholder="https://www.so.com/s?q={query}">
+                <div class="d-flex gap-2 align-items-end mb-1">
+                    <div class="flex-grow-1 min-w-0">
+                        <label class="form-label small mb-1" for="engUrl">搜索网址模板 <span class="text-danger">*</span></label>
+                        <input class="form-control form-control-sm font-monospace" id="engUrl" maxlength="300" placeholder="https://www.so.com/s?q={query}">
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm flex-shrink-0" id="engAddBtn"><i class="fas fa-plus me-1"></i>添加</button>
                 </div>
-                <div class="form-text mb-2">语法：把搜索词所在的位置写成 <code>{query}</code>,搜索时自动替换成关键词。例:<code>https://www.so.com/s?q={query}</code>、<code>https://www.ecosia.org/search?aq={query}</code></div>
+                <div class="form-text mb-2">语法：把搜索词所在的位置写成 <code>{query}</code>,搜索时自动替换成关键词。例:<code>https://www.so.com/s?q={query}</code>、<code>https://www.ecosia.org/search?q={query}</code></div>
                 <div class="text-danger small mb-2 d-none" id="engError"></div>
                 <div class="d-flex justify-content-between align-items-center mb-1">
-                    <span class="form-text mb-0">全部引擎：勾选显示，取消勾选即隐藏</span>
+                    <span class="form-text mb-0">全部引擎：开启显示，关闭即隐藏</span>
                     <span class="form-text mb-0" id="engVisibleHint">至少保留一个</span>
                 </div>
                 <div id="engCustomList" style="font-size:.82rem; max-height: 300px; overflow:auto;"></div>
             </div>
-            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button><button type="button" class="btn btn-primary" id="engAddBtn"><i class="fas fa-plus me-1"></i>添加</button></div>
+            <div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
         </div>
     </div>
 </div>
