@@ -302,6 +302,19 @@ class GuestLocalToolingTests(TestCase):
         # 纯本机:不得出现任何 /api/nav/ 写端点
         self.assertNotIn('/api/nav/', js)
 
+    def test_footprint_heatmap_uses_compact_axis_grid(self):
+        """2026-12-12:热力图从 45px 大方块改为 18px 格 + 星期/月份轴,面板按内容收高。"""
+        js = self.scripts['footprint.js']
+        for frag in ('nav-foot__heatwrap', 'nav-foot__wd', 'nav-foot__heatcol',
+                     'navFootMonths', "nav-foot__cell l", 'getMonth() + 1'):
+            self.assertIn(frag, js)
+        css = (Path(__file__).resolve().parent / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
+        for frag in ('--nav-foot-cell: 18px',
+                     'grid-template-columns: repeat(12, var(--nav-foot-cell))',
+                     'width: min(460px, calc(100vw - 28px))',
+                     '#navFootPanel .nav-foot__box'):
+            self.assertIn(frag, css)
+
     def test_full_pack_backup_and_restore(self):
         js = self.scripts['nav-backup.js']
         self.assertIn('pinsflora-nav-local', js)

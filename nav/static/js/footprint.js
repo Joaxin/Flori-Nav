@@ -117,7 +117,7 @@
     }
 
     // ---------- 面板 ----------
-    var panel = null, listBox = null, statsBox = null, topBox = null;
+    var panel = null, listBox = null, statsBox = null, topBox = null, monthsBox = null;
 
     function levelOf(count) {
         if (!count) return 0;
@@ -164,6 +164,24 @@
         }).join('');
         listBox.setAttribute('data-days', String(cells.length));
 
+        // 12 列月轴：每个格是一周,标出这周里出现的月初;第一列没跨月时补当前月。
+        if (monthsBox) {
+            var labels = [];
+            for (var w = 0; w < 12; w++) {
+                var label = '';
+                for (var d = 0; d < 7; d++) {
+                    var probe = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
+                    if (probe.getDate() === 1) label = (probe.getMonth() + 1) + '月';
+                }
+                if (!label && w === 0) {
+                    var first = new Date(start.getFullYear(), start.getMonth(), start.getDate());
+                    label = (first.getMonth() + 1) + '月';
+                }
+                labels.push(label);
+            }
+            monthsBox.innerHTML = labels.map(function (m) { return '<span>' + esc(m) + '</span>'; }).join('');
+        }
+
         var top = topSites(8);
         if (!top.length) {
             topBox.innerHTML = '<div class="nav-foot__empty">还没有记录:点开任意站点卡片就会开始记。</div>';
@@ -190,7 +208,13 @@
             '    <span class="nav-foot__tag">仅本机</span>' +
             '    <button type="button" class="btn-close ms-auto" aria-label="关闭" data-foot-close></button></div>' +
             '  <div class="nav-foot__stats" id="navFootStats"></div>' +
-            '  <div class="nav-foot__heat" id="navFootHeat" aria-label="最近 12 周每日打开次数"></div>' +
+            '  <div class="nav-foot__heatwrap">' +
+            '    <div class="nav-foot__wd" aria-hidden="true"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div>' +
+            '    <div class="nav-foot__heatcol">' +
+            '      <div class="nav-foot__months" id="navFootMonths" aria-hidden="true"></div>' +
+            '      <div class="nav-foot__heat" id="navFootHeat" aria-label="最近 12 周每日打开次数"></div>' +
+            '    </div>' +
+            '  </div>' +
             '  <div class="nav-foot__legend"><span>少</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>多</span></div>' +
             '  <div class="nav-foot__sub">最常打开的站</div>' +
             '  <div class="nav-foot__top" id="navFootTop"></div>' +
@@ -200,6 +224,7 @@
         document.body.appendChild(panel);
         statsBox = panel.querySelector('#navFootStats');
         listBox = panel.querySelector('#navFootHeat');
+        monthsBox = panel.querySelector('#navFootMonths');
         topBox = panel.querySelector('#navFootTop');
 
         panel.addEventListener('click', function (e) {
