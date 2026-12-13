@@ -116,6 +116,28 @@
         '界面语言': 'Interface language',
         '切换后整页刷新，只影响这台设备': 'Reloads the page; affects this device only',
 
+        /* 整理模式（2026-12-13 主区视图条「整理」） */
+        '整理': 'Tidy',
+        '撤销': 'Undo',
+        '展开目录': 'Show sidebar',
+        '完成': 'Done',
+        '整理模式': 'Tidy mode',
+        '整理站点顺序': 'Tidy site order',
+        '退出整理模式': 'Exit tidy mode',
+        '页面上的卡片直接拖拽换位，松手自动保存': 'Drag cards to reorder; drop to save',
+        '拖到左侧目录条目可直接换分类；Esc 或再点一次退出':
+            'Drop on a sidebar entry to move category; Esc or click again to exit',
+        '整理模式 · ': 'Tidy mode · ',
+        '拖拽卡片换位，松手自动保存；拖到左侧目录条目可直接换分类':
+            'Drag to reorder, drop to save; drop on a sidebar entry to move category',
+        '拖拽卡片换位，松手自动保存；目录已收起，展开左侧目录或右键卡片「换分类」再换组':
+            'Drag to reorder, drop to save; the sidebar is hidden — open it or use “Move category” on the card',
+        '保存中…': 'Saving…',
+        '已保存': 'Saved',
+        '排序已保存': 'Order saved',
+        '移动中…': 'Moving…',
+        '正在加载分类…': 'Loading categories…',
+
         /* 设置面板 tab 与小节 */
         '布局': 'Layout',
         '效果': 'Effects',
@@ -664,6 +686,7 @@
         '已复制 {n} 条链接': 'Copied {n} links',
         '已移动到 {cat}': 'Moved to {cat}',
         '已删除 {n} 个站点': 'Deleted {n} sites',
+        '已恢复 {n} 个站点': 'Restored {n} sites',
         '已换分类 {n} 个': 'Moved {n} sites',
         '已加标签 {n} 个': 'Tagged {n} sites',
         '已批量恢复,刷新看看': 'Restored; refresh to see changes',

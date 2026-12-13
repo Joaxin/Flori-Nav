@@ -18,6 +18,7 @@ import os
 import re
 
 from django.test import TestCase
+from django.urls import reverse
 
 NAV_DIR = os.path.dirname(os.path.abspath(__file__))
 _JS_PATH = os.path.join(NAV_DIR, 'static', 'js', 'nav-widgets.js')
@@ -242,6 +243,39 @@ class NavRelocatedViewControlsTests(TestCase):
         self.assertIn('id="navFocusToggle"', bar)
         self.assertIn('<span>专注</span>', bar)
 
+    def test_sort_toggle_lives_in_view_bar(self):
+        """2026-12-13:排序改主页所见即所得,视图条「整理」是唯一开关;访客态不出现。"""
+        bar = self.tpl[self.tpl.index('id="navViewBar"'):self.tpl.index('id="navLoadRing"')]
+        self.assertIn('id="navSortToggle"', bar)
+        self.assertIn('<span>整理</span>', bar)
+        self.assertIn('id="navSortToggle"', self.rendered)
+        guest = self.client.get('/nav/guest/').content.decode('utf-8')
+        self.assertNotIn('navSortToggle', guest)
+
+    def test_sort_toggle_survives_lazy_script(self):
+        """排序脚本是懒加载的;首屏点「整理」要先踢装载,再补执行那一下。"""
+        js = open(os.path.join(NAV_DIR, 'static', 'js', 'nav-sites.js'), encoding='utf-8').read()
+        for frag in ('navSortToggle', 'window.navSiteSort.beginAll()',
+                     'window.navLoadDeferred'):
+            self.assertIn(frag, js)
+        sort_js = open(os.path.join(NAV_DIR, 'static', 'js', 'nav-site-sort.js'),
+                       encoding='utf-8').read()
+        self.assertIn('beginAll: beginAll', sort_js)
+
+    def test_sort_drag_onto_toc_moves_category(self):
+        """2026-12-13:整理模式下把卡片拖到左侧目录条目 = 换分类(走 nav_move)。"""
+        sort_js = open(os.path.join(NAV_DIR, 'static', 'js', 'nav-site-sort.js'),
+                       encoding='utf-8').read()
+        for frag in ('/api/nav/move/', 'site-sort-toc-hit', 'tocTargetOf',
+                     'directRow', 'subcatOfContainer'):
+            self.assertIn(frag, sort_js)
+        css = open(os.path.join(NAV_DIR, 'static', 'css', 'nav-sites.css'),
+                   encoding='utf-8').read()
+        self.assertIn('.site-sort-toc-hit', css)
+        # 目录条目本身就是落点,不需要给整列目录加可拖属性
+        self.assertIn('tocEl.addEventListener(\'drop\'', sort_js)
+        self.assertEqual(reverse('api_nav_move'), '/api/nav/move/')
+
     def test_toc_quick_toggle_lives_in_toc_header(self):
         header = self.tpl[self.tpl.index('<div class="toc-title'):self.tpl.index('<div class="toc-scroll">')]
         self.assertIn('id="tocQuickToggle"', header)
@@ -276,3 +310,87 @@ class NavRelocatedViewControlsTests(TestCase):
                      '#navFocusExit {',
                      '.toc-quick {'):
             self.assertIn(frag, css)
+
+
+class NavDeleteUndoTests(TestCase):
+    """2026-12-13：删站点后的「撤销」必须原地放回，不再整页刷新。
+
+    以前恢复成功直接 location.reload()，为一张卡片付一次白屏，滚动位置、展开的
+    折叠、正在用的弹窗全丢。现在删除前记位置、detach 保留节点，撤销时按记录插回。
+    """
+
+    def _js(self, name):
+        return open(os.path.join(NAV_DIR, 'static', 'js', name), encoding='utf-8').read()
+
+    def test_single_restore_puts_card_back_in_place(self):
+        js = self._js('nav-sites.js')
+        self.assertIn('window.navCardTake = navCardTake', js)
+        self.assertIn('window.navCardPutBack = navCardPutBack', js)
+        block = js[js.index("url: NAV_SITE_URLS.restore"):]
+        block = block[:block.index('error:')]
+        # 只有"放不回去"（整理模式/切视图把节点换掉）才退回整页刷新
+        self.assertIn('if (!navCardPutBack(rec, r && r.id)) { location.reload(); return; }',
+                      block)
+
+    def test_batch_delete_reuses_in_place_helpers(self):
+        js = self._js('batch.js')
+        self.assertIn('window.navCardTake', js)
+        self.assertIn('window.navCardPutBack', js)
+        # 撤销完不再 setTimeout 刷新（那等于把刚放回的卡片再白屏一次）
+        self.assertNotIn('setTimeout(() => location.reload(), 900)', js)
+
+    def test_deleted_card_is_detached_after_server_confirms(self):
+        js = self._js('nav-sites.js')
+        block = js[js.index("$('.nav-hub').on('click', '.site-del'"):]
+        block = block[:block.index("$('.nav-hub').on('click', '.tool-edit'")]
+        # 取位置/摘卡必须在 success 里：请求失败时卡片要原样留在页面上
+        self.assertIn('const rec = navCardTake(cardEl);', block)
+        self.assertLess(block.index('success: function(resp)'),
+                        block.index('const rec = navCardTake(cardEl);'))
+
+
+class NavTidyModePolishTests(TestCase):
+    """2026-12-13 整理模式的三个补丁：并发展开、未分类锚点、i18n 词条。"""
+
+    def _js(self, name):
+        return open(os.path.join(NAV_DIR, 'static', 'js', name), encoding='utf-8').read()
+
+    def test_lazy_categories_load_in_parallel(self):
+        js = self._js('nav-site-sort.js')
+        self.assertIn('var LANES = 4;', js)
+        self.assertIn('Promise.all(lanes)', js)
+        self.assertNotIn('chain = chain.then', js)   # 旧的串行链已拆
+
+    def test_unclassified_block_has_anchor(self):
+        from .views_nav_sites import _build_subcat_tree
+        tree = _build_subcat_tree({'': [1], '甲 / 乙': [2]}, 4)
+        self.assertEqual('navSubU4', tree[0]['anchor'])
+
+    def test_tidy_mode_strings_have_english_entries(self):
+        js = self._js('nav-i18n.js')
+        for frag in ("'整理': 'Tidy'", "'完成': 'Done'"):
+            self.assertIn(frag, js)
+
+
+class NavUnclassifiedAnchorTests(TestCase):
+    """三级模式下「未分类」块必须带锚点：目录「未分类」条目和整理模式拖拽都靠它。"""
+
+    def test_rendered_block_has_anchor(self):
+        from .models import NavSite
+        NavSite.objects.all().delete()
+        NavSite.objects.create(name='甲', url='https://a.example', category='工具', subcat='')
+        NavSite.objects.create(name='乙', url='https://b.example', category='工具', subcat='父 / 子')
+        html = self.client.get('/nav/').content.decode('utf-8')
+        self.assertIn('id="navSubU1"', html)
+        # 目录里不能再出现 href="#"（点一下跳到页顶、整理模式也找不到落点）
+        toc = html[html.index('id="navToc"'):]
+        toc = toc[:toc.index('</nav>')]
+        self.assertNotIn('href="#"', toc)
+
+    def test_two_level_unclassified_block_has_anchor_too(self):
+        from .models import NavSite
+        NavSite.objects.all().delete()
+        NavSite.objects.create(name='甲', url='https://a.example', category='工具', subcat='')
+        NavSite.objects.create(name='乙', url='https://b.example', category='工具', subcat='初询')
+        html = self.client.get('/nav/').content.decode('utf-8')
+        self.assertIn('id="navSubU1"', html)

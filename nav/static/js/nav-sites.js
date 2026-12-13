@@ -215,7 +215,7 @@ $(function() {
         {k: 'descLines', key: 'navCardDescLines', def: '2', enum: true, values: ['1', '2', '3'],
          input: '#navDescLinesGroup', apply: v => paintNavDescLines(v)},
         // R-14 目录宽度档:枚举型偏好(auto|narrow|card),与六档 tocStyle 并存不互斥。
-        {k: 'tocWidth', key: 'navTocWidth', def: 'auto', enum: true, values: ['auto', 'narrow', 'card'],
+        {k: 'tocWidth', key: 'navTocWidth', def: 'auto', enum: true, values: ['auto', 'narrow'],
          input: '#tocWidthGroup', apply: v => paintTocWidth(v)},
     ];
     // localStorage 读写收口:禁用/隐私模式等异常静默回落,不抛错、不发请求(同 nav-presets.js 风格)
@@ -320,6 +320,25 @@ $(function() {
     const focusToggle = document.getElementById('navFocusToggle');
     if (focusToggle) focusToggle.addEventListener('click', navToggleFocus);
     navPaintFocusToggle();
+    // 2026-12-13:视图条「整理」代管 nav-site-sort.js 的开关。
+    // 排序脚本是懒加载的,首屏 1.5 秒内点按钮时先踢一次装载,等它挂上 API 再补执行这一下。
+    const sortToggle = document.getElementById('navSortToggle');
+    if (sortToggle) {
+        sortToggle.addEventListener('click', function () {
+            const run = function () {
+                if (!window.navSiteSort) return false;
+                if (window.navSiteSort.isOn()) window.navSiteSort.exit();
+                else window.navSiteSort.beginAll();
+                return true;
+            };
+            if (run()) return;
+            if (window.navLoadDeferred) window.navLoadDeferred();
+            let tries = 0;
+            const timer = setInterval(function () {
+                if (run() || ++tries > 60) clearInterval(timer);
+            }, 60);
+        });
+    }
     document.addEventListener('keydown', function(e) {
         if (e.key === 'Escape' && navUiModeNow() === 'zen') navToggleFocus();
     });
@@ -549,19 +568,26 @@ $(function() {
         const toc = document.getElementById('navToc');
         if (!toc) return;
         toc.classList.remove('seeseed', 'toc-style-timeline', 'toc-style-pill',
-                              'toc-style-soft', 'toc-style-ribbon');
+                              'toc-style-soft', 'toc-style-ribbon', 'toc-style-card');
         const styleClass = {
             seeseed: 'seeseed',
             timeline: 'toc-style-timeline',
             pill: 'toc-style-pill',
             soft: 'toc-style-soft',
-            ribbon: 'toc-style-ribbon'
+            ribbon: 'toc-style-ribbon',
+            card: 'toc-style-card'
         }[v];
         if (styleClass) toc.classList.add(styleClass);
         $('#tocStyleGroup .btn').each(function() {
             const on = String($(this).data('toc-style')) === (v || 'default');
             $(this).toggleClass('btn-secondary', on).toggleClass('btn-outline-secondary', !on);
         });
+    }
+    // 白卡从「目录宽度」搬到「列表样式」(2026-12-13):它本来就是表面样式,不是宽度档。
+    // 旧存储里 navTocWidth=card 的,一次性折进 navTocStyle,宽度回到自适应。
+    if (localStorage.getItem('navTocWidth') === 'card') {
+        localStorage.setItem('navTocStyle', 'card');
+        localStorage.setItem('navTocWidth', 'auto');
     }
     // 旧版存过 'cards' 的浏览器:选项已不存在,回落到默认,否则目录会「没有任何按钮选中」
     let tocStyleSaved = localStorage.getItem('navTocStyle') || 'default';
@@ -575,8 +601,9 @@ $(function() {
         localStorage.setItem('navTocStyle', v);
         applyTocStyle(v);
     });
-    // ===== R-14 目录宽度档(auto|narrow|card):档位类挂 #navToc,与六档 tocStyle 叠加并存 =====
+    // ===== R-14 目录宽度档(auto|narrow):档位类挂 #navToc,与六档 tocStyle 叠加并存 =====
     // 存储键 navTocWidth,默认 auto;applyTocStyle 只摘/挂 toc-style-* 类,不碰宽度类,互不覆盖。
+    // 白卡(2026-12-13)不再是宽度档,已并入 #tocStyleGroup 的 data-toc-style="card"。
     // 窄栏档(2026-11-23 返工):每个目录链接的首字写进 data-ini,CSS 用它渲染字块;
     // 整名写进 title,悬停仍可读全称。中英切换后由 MutationObserver 重算。
     function tocPaintIni() {
@@ -602,7 +629,7 @@ $(function() {
     })();
     window.navTocPaintIni = tocPaintIni;
     function paintTocWidth(v) {
-        v = ['auto', 'narrow', 'card'].indexOf(String(v)) >= 0 ? String(v) : 'auto';
+        v = ['auto', 'narrow'].indexOf(String(v)) >= 0 ? String(v) : 'auto';
         const toc = document.getElementById('navToc');
         if (toc) {
             toc.classList.remove('toc-width-narrow', 'toc-width-card');
@@ -617,7 +644,7 @@ $(function() {
     }
     function initTocWidth() {
         const key = 'navTocWidth', def = 'auto';
-        function read() { const v = navSafeGet(key); return ['auto', 'narrow', 'card'].indexOf(v) >= 0 ? v : def; }
+        function read() { const v = navSafeGet(key); return ['auto', 'narrow'].indexOf(v) >= 0 ? v : def; }
         paintTocWidth(read());
         $('#tocWidthGroup').on('click', '.btn', function() {
             const v = String($(this).data('toc-width'));
@@ -2265,6 +2292,45 @@ $(function() {
     function navCfgUrls() {
         try { return JSON.parse(document.getElementById('navStarsUrls').textContent) || {}; } catch (e) { return {}; }
     }
+    // 本页会话内被隐藏的分类块:再点眼睛显示时直接放回,不必为「看不见」的分类整页刷新
+    const navCatStash = {};
+    function navApplyCategoryOrder(rows) {
+        const groupsEl = document.getElementById('navGroups');
+        const tocScroll = document.querySelector('#navToc .toc-scroll');
+        if (!groupsEl) return false;
+        let missing = false;
+        rows.forEach(function (row, idx) {
+            const name = String(row.name || '');
+            const hidden = !!row.hidden;
+            let catEl = null, tocEl = null;
+            Array.prototype.forEach.call(groupsEl.children, function (el) {
+                if (!catEl && el.classList && el.classList.contains('nav-cat') &&
+                    String(el.getAttribute('data-collapse-id')) === name) catEl = el;
+            });
+            if (tocScroll) Array.prototype.forEach.call(tocScroll.children, function (el) {
+                if (!tocEl && el.classList && el.classList.contains('toc-item') &&
+                    String(el.getAttribute('data-toc-cat')) === name) tocEl = el;
+            });
+            if (hidden) {
+                if (catEl) {
+                    navCatStash[name] = {cat: catEl, toc: tocEl, pos: idx};
+                    catEl.remove();
+                }
+                if (tocEl) tocEl.remove();
+                return;
+            }
+            if (!catEl) {
+                const st = navCatStash[name];
+                if (!st) { missing = true; return; }
+                catEl = st.cat; tocEl = tocEl || st.toc;
+                delete navCatStash[name];
+            }
+            groupsEl.appendChild(catEl);   // 按 order 顺序依次落到末尾 = 完成重排
+            if (tocEl && tocScroll) tocScroll.appendChild(tocEl);
+        });
+        if (missing) return false;   // 本次会话里没见过这一组(比如第一次取消隐藏),退回刷新
+        return true;
+    }
     function navSaveCategoryOrder() {
         const order = $('#catOrderList li').map(function() {
             return { name: String($(this).data('cat')), hidden: $(this).hasClass('cat-hidden') };
@@ -2274,7 +2340,15 @@ $(function() {
             url: navCfgUrls().categoryOrder, type: 'POST', contentType: 'application/json',
             data: JSON.stringify({ order: order }),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-            success: () => location.reload(),
+            success: function (res) {
+                if (res && res.status && res.status !== 'success' && res.status !== 'ok') {
+                    showToast((res && res.message) || '操作失败,请重试');
+                    return;
+                }
+                // 2026-12-13:排序/隐藏成功后就地重排,不再整页刷新
+                if (!navApplyCategoryOrder(order)) { location.reload(); return; }
+                showToast(delT('已保存分类顺序', 'Category order saved'));
+            },
             error: () => showToast('操作失败,请重试')
         });
     }
@@ -2891,8 +2965,14 @@ $(function() {
                     data: JSON.stringify({ old: cat, new: next }),
                     beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                     success: res => {
-                        if (res && res.status === 'success') location.reload();
-                        else showToast((res && res.message) || '改名失败');
+                        if (!res || res.status !== 'success') {
+                            showToast((res && res.message) || '改名失败');
+                            return;
+                        }
+                        // 2026-12-13:原地换标识与标题;分类没有独立主表,结构本身不变,
+                        // 不必为一个字符串重排整页。
+                        navApplyCategoryRename(cat, next);
+                        showToast(delT('已改名', 'Renamed'));
                     },
                     error: xhr => {
                         let msg = '改名失败';
@@ -2919,8 +2999,12 @@ $(function() {
                     data: JSON.stringify({ category: cat, level: level, parent: parent, leaf: leaf, new: next }),
                     beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                     success: res => {
-                        if (res && res.status === 'success') location.reload();
-                        else showToast((res && res.message) || '改名失败');
+                        if (!res || res.status !== 'success') {
+                            showToast((res && res.message) || '改名失败');
+                            return;
+                        }
+                        navApplySubcatRename(cat, level, parent, leaf, next);
+                        showToast(delT('已改名', 'Renamed'));
                     },
                     error: xhr => {
                         let msg = '改名失败';
@@ -3140,6 +3224,7 @@ $(function() {
         if (editingId) jobs.forEach(j => { j.payload.id = editingId; });
         const apiUrl = editingId ? NAV_SITE_URLS.edit : NAV_SITE_URLS.add;
         let okCount = 0;
+        const newIds = [];
         (function step(i) {
             if (i >= jobs.length) {
                 if (okCount === jobs.length) {
@@ -3152,7 +3237,23 @@ $(function() {
                         return;
                     }
                     try { sessionStorage.setItem('navPetWelcome', jobs.map(j => j.payload.name).slice(0, 3).join('、') + (jobs.length > 3 ? ' 等 ' + jobs.length + ' 个' : '')); } catch (e) {}
-                    location.reload(); return;
+                    // 2026-12-13:保存成功不再整页刷新。编辑:原地换掉那一张卡;
+                    // 新增:把新卡插到目标分类里,原来要等一次白屏才看得到结果。
+                    if (editingId) {
+                        const oldCat = String($('[data-site-item]').filter(function () {
+                            return String($(this).attr('data-id')) === String(editingId);
+                        }).first().attr('data-cat') || '');
+                        navRefreshCard(editingId, {oldCategory: oldCat});
+                        bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).hide();
+                        $btn.prop('disabled', false);
+                        showToast(delT('已保存', 'Saved'));
+                        return;
+                    }
+                    newIds.forEach(function (id) { navRefreshCard(id, {}); });
+                    bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).hide();
+                    $btn.prop('disabled', false);
+                    showToast(delT('已添加 ' + jobs.length + ' 个站点', 'Added ' + jobs.length + ' site(s)'));
+                    return;
                 }
                 $btn.prop('disabled', false);
                 showToast(`成功 ${okCount} 条,失败 ${jobs.length - okCount} 条(见各表单红字)`);
@@ -3163,7 +3264,11 @@ $(function() {
                 url: apiUrl, type: 'POST', contentType: 'application/json',
                 data: JSON.stringify(j.payload),
                 beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-                success: function() { okCount++; step(i + 1); },
+                success: function(res) {
+                    okCount++;
+                    if (res && res.id) newIds.push(res.id);
+                    step(i + 1);
+                },
                 error: function(xhr) {
                     j.$form.find('.f-error').text((xhr.responseJSON && xhr.responseJSON.message) || '保存失败');
                     sfShowPane(j.$pane);
@@ -3176,37 +3281,373 @@ $(function() {
     // 删除站点:不问,直接删。原生 confirm 已全站下线(2026-10-30),而站点删除本来就能恢复
     // ——nav_delete 返回整行、nav_restore 原样建回,下面成功分支那条带「撤销」的 8 秒 toast
     // 就是这道确认的替代品:少一次点击,反悔的机会放在做完之后。
+    // 2026-12-13:撤销不再 location.reload()。以前恢复完就整页重排,用户滚到的位置、
+    // 展开的折叠、正在用的弹窗全丢,为一个站点付一次白屏。现在删除前先把卡片、它所在的
+    // 分类块和两者的原位置记下来,删除用 detach(节点连同子页/备用结构留在内存里),
+    // 撤销时按记录原地插回、把 data-id 换成恢复后的新 id 即可,页面不动。
+    // 这套"原地摘除/放回"也供批量删除复用(见 window.navCardTake / navCardPutBack)。
+    // 删除/撤销的提示里带站点名，词条表对不上整句，这里直接给中英两版（2026-12-13）
+    function delT(zh, en) {
+        try {
+            if (window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en') return en;
+        } catch (e) { /* 双语取不到就走中文 */ }
+        return zh;
+    }
+
+    function navCardTake(cardEl) {
+        if (!cardEl) return null;
+        const rec = {
+            el: cardEl,
+            oldId: String(cardEl.getAttribute('data-id') || ''),
+            gridEl: cardEl.parentNode,
+            prevEl: cardEl.previousElementSibling,   // 必须在 detach 之前取
+        };
+        // 兄弟节点也可能被别人删掉,再记一份下标当兜底
+        rec.gridIndex = rec.gridEl ? Array.prototype.indexOf.call(rec.gridEl.children, cardEl) : -1;
+        const $cat = $(cardEl).closest('[data-category]');
+        rec.catEl = $cat.get(0) || null;
+        rec.catParentEl = rec.catEl ? rec.catEl.parentNode : null;
+        rec.catPrevEl = rec.catEl ? rec.catEl.previousElementSibling : null;
+        rec.catIndex = rec.catParentEl ? Array.prototype.indexOf.call(rec.catParentEl.children, rec.catEl) : -1;
+        $(cardEl).detach();
+        // 一类被删空时连分类块一起摘掉;撤销时按位置放回,否则卡片插进游离节点里,屏幕上看不见
+        if (rec.catEl && !$cat.find('[data-site-item]').length) $cat.detach();
+        return rec;
+    }
+
+    function navCardPutBack(rec, newId) {
+        if (!rec || !rec.el) return false;
+        const catEl = rec.catEl;
+        if (catEl && !document.contains(catEl)) {
+            const parent = rec.catParentEl;
+            if (!parent || !document.contains(parent)) return false;
+            // 页面若已经重新渲染出同一个分类块（懒加载 / 切视图），别再插一份旧节点
+            const catKey = catEl.getAttribute('data-category') ||
+                           catEl.getAttribute('data-collapse-id') || '';
+            if (catKey) {
+                const fresh = Array.prototype.some.call(parent.children, function (el) {
+                    return el !== catEl && (el.getAttribute('data-category') === catKey ||
+                                            el.getAttribute('data-collapse-id') === catKey);
+                });
+                if (fresh) return false;
+            }
+            let ref = (rec.catPrevEl && rec.catPrevEl.parentNode === parent)
+                ? rec.catPrevEl.nextSibling : null;
+            if (!ref && rec.catIndex >= 0) ref = parent.children[rec.catIndex] || null;
+            parent.insertBefore(catEl, ref);   // ref 为 null 时等于 append
+        }
+        let host = (rec.gridEl && document.contains(rec.gridEl)) ? rec.gridEl : null;
+        if (!host && catEl) host = catEl.querySelector('.row, .cat-body');
+        if (!host) return false;
+        // 同一个网址已经在网格里（页面重建过），别再插第二张
+        const url = String(rec.el.getAttribute('data-url') || '');
+        if (url) {
+            const dup = Array.prototype.some.call(
+                host.querySelectorAll('[data-site-item]'),
+                function (el) { return el !== rec.el && el.getAttribute('data-url') === url; });
+            if (dup) return false;
+        }
+        if (rec.prevEl && rec.prevEl.parentNode === host) {
+            host.insertBefore(rec.el, rec.prevEl.nextSibling);
+        } else {
+            // 前一个兄弟也被删了:按下标插回原来的位置,下标也失效就退到末尾
+            const ref = rec.gridIndex >= 0 ? (host.children[rec.gridIndex] || null) : null;
+            if (ref) host.insertBefore(rec.el, ref);
+            else host.appendChild(rec.el);
+        }
+        if (!document.contains(rec.el)) return false;
+        const nid = String(newId || '');
+        if (nid && rec.oldId) {
+            $(rec.el).find('[data-id]').addBack('[data-id]').each(function () {
+                if (String($(this).attr('data-id')) === rec.oldId) $(this).attr('data-id', nid);
+            });
+            rec.oldId = nid;   // 同一张卡连着删/撤两次不会拿旧 id 去比对
+        }
+        return true;
+    }
+    window.navCardTake = navCardTake;
+    window.navCardPutBack = navCardPutBack;
+
+    // ===== 保存站点后原地重绘卡(2026-12-13) =====
+    // 编辑/换分类/新增成功后不再 location.reload()。服务端用首屏同一份
+    // `_nav_site_card.html` 渲染新卡片(/api/nav/site-card/),这里直接换节点:
+    // 视觉与 SSR 同源,滚动位置、折叠状态、打开着的弹窗都不动。
+    function navNormSub(txt) {
+        return String(txt || '').replace(/\s*[\/>]\s*/g, '/').trim();
+    }
+    function navCatByName(name) {
+        const want = String(name || '');
+        if (!want) return null;
+        return $('.nav-cat').filter(function () {
+            return String($(this).attr('data-collapse-id')) === want;
+        }).get(0) || null;
+    }
+    function navRowForSub(catEl, subcat) {
+        const body = catEl.querySelector('.cat-body');
+        if (!body) return null;
+        const want = navNormSub(subcat);
+        if (!want) {
+            // 无小分类:优先复用分类体里的「直属 row」(未分类块 / 三级模式的未分类块)
+            const direct = Array.prototype.filter.call(body.children, function (ch) {
+                return ch.classList && ch.classList.contains('row') && ch.classList.contains('g-2');
+            })[0];
+            if (direct) return direct;
+            const made = document.createElement('div');
+            made.className = 'row g-2';
+            body.appendChild(made);
+            return made;
+        }
+        const catKey = String(catEl.getAttribute('data-collapse-id') || '');
+        let hit = null;
+        body.querySelectorAll('[data-collapse-id]').forEach(function (el) {
+            if (hit) return;
+            const key = String(el.getAttribute('data-collapse-id') || '');
+            if (key.indexOf(catKey + '/') !== 0) return;
+            if (navNormSub(key.slice(catKey.length + 1)) === want) hit = el;
+        });
+        if (!hit) return null;
+        const inner = hit.querySelector(':scope > .cat-body') || hit.querySelector('.cat-body');
+        if (!inner) return null;
+        if (inner.classList.contains('row')) return inner;
+        // 三级模式的父级块里,直属卡放在第一个直属 row 里;没有就自己建一个
+        const row = Array.prototype.filter.call(inner.children, function (ch) {
+            return ch.classList && ch.classList.contains('row');
+        })[0];
+        if (row) return row;
+        const made = document.createElement('div');
+        made.className = 'row g-2';
+        inner.appendChild(made);
+        return made;
+    }
+    function navSetCatCount(catName, count) {
+        if (count == null) return;
+        const catEl = navCatByName(catName);
+        if (!catEl) return;
+        const $num = $(catEl).children('.nav-cat-title').find('span.text-muted').first();
+        if ($num.length) $num.text(String(count));
+    }
+    function navRefreshCard(id, opts) {
+        const o = opts || {};
+        if (!NAV_SITE_URLS.card) return null;
+        return $.ajax({
+            url: NAV_SITE_URLS.card, type: 'POST', contentType: 'application/json',
+            data: JSON.stringify({id: id, old_category: String(o.oldCategory || '')}),
+            beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
+        }).done(function (res) {
+            if (!res || res.status !== 'ok' || !res.html) return;
+            const $old = $('[data-site-item]').filter(function () {
+                return String($(this).attr('data-id')) === String(res.id);
+            });
+            const node = $($.parseHTML(res.html)).filter('[data-site-item]').get(0);
+            if (!node) return;
+            const catEl = navCatByName(res.category);
+            let placed = false;
+            const movedCat = $old.length &&
+                String($old.first().attr('data-cat') || '') !== String(res.category || '');
+            if ($old.length && !movedCat) {
+                $old.first().replaceWith(node);
+                placed = true;
+            } else if (catEl) {
+                // 换分类(或新增):落到目标分类对应的小分组末尾
+                const row = navRowForSub(catEl, res.subcat);
+                if (row) { row.appendChild(node); placed = true; }
+            }
+            if (placed && $old.length && movedCat) $old.remove();
+            if (!placed) {
+                // 目标分类此刻不在页面上(隐藏 / 懒加载还没展开):退回刷新,别把卡片插丢
+                if (!o.noReloadFallback) location.reload();
+                return;
+            }
+            const counts = res.counts || {};
+            Object.keys(counts).forEach(function (k) { navSetCatCount(k, counts[k]); });
+            try { window.syncStarButtons && window.syncStarButtons(); } catch (e) {}
+            try { window.navSyncTocQuick && window.navSyncTocQuick(); } catch (e) {}
+            // 换进来的新卡没有筛选状态:搜索/标签过滤开着时,重跑一遍过滤再定显隐
+            try { window.navApplyFilter && window.navApplyFilter(); } catch (e) {}
+            // 多选态下新卡缺复选框,交给批量模块补挂
+            try { window.navBulk && window.navBulk.refresh && window.navBulk.refresh(); } catch (e) {}
+        }).fail(function () {
+            // 重绘失败不该拦着用户:数据已经存好了,退回刷新至少能看到结果
+            if (o.reloadOnFail) location.reload();
+        });
+    }
+    window.navRefreshCard = navRefreshCard;   // card-menu.js 的单卡换分类也复用它
+
+    // ===== 分类改名:原地改标识,不整页刷新(2026-12-13) =====
+    // 分类只是一串字符串(category 字段)+ 排序表里的同名行,改名后页面结构不变,
+    // 只要把带这个名字的标识、标题、目录项、设置列表一起换掉就够了。
+    function navTocRelabel() {
+        // 目录项正文按指向的块标题回填:改名后二级/三级目录不用逐处拼字符串
+        $('#navToc a.toc-sub, #navToc a.toc-sub3').each(function () {
+            const href = String($(this).attr('href') || '');
+            if (href.charAt(0) !== '#') return;
+            const target = document.getElementById(href.slice(1));
+            if (!target) return;
+            const nameEl = target.querySelector('.nav-sub-name');
+            if (nameEl) $(this).children('span.text-truncate').text(nameEl.textContent.trim());
+        });
+    }
+    function navPatchCatSettings(oldName, newName) {
+        $('#catOrderList li').each(function () {
+            const $li = $(this);
+            if (String($li.attr('data-cat') || '') !== oldName) return;
+            $li.attr('data-cat', newName);
+            $li.find('.text-truncate').first().text(newName);
+            $li.find('.cat-rename').attr('aria-label', '重命名分类 ' + newName);
+            $li.find('.cat-toggle').attr('aria-label', '显示或隐藏 ' + newName);
+        });
+        $('#navCategoryList option').each(function () {
+            if (String($(this).attr('value') || '') !== oldName) return;
+            $(this).attr('value', newName).text(newName);
+        });
+        $('.f-cat').each(function () {
+            if (String($(this).val() || '') === oldName) $(this).val(newName);
+        });
+        $('#navCatMenuGlobal [data-cat]').each(function () {
+            if (String($(this).attr('data-cat') || '') === oldName) $(this).attr('data-cat', newName);
+        });
+    }
+    function navApplyCategoryRename(oldName, newName) {
+        navPatchCatSettings(oldName, newName);
+        // 目录:项标识 + 标题
+        $('.toc-item').each(function () {
+            const $it = $(this);
+            if (String($it.attr('data-toc-cat') || '') !== oldName) return;
+            $it.attr('data-toc-cat', newName);
+            $it.find('a[href^="#navCat"]').first().find('span.text-truncate').text(newName);
+        });
+        const catEl = navCatByName(oldName);
+        if (!catEl) return;   // 隐藏分类:页面上没有块,设置列表改完就够
+        $(catEl).attr('data-collapse-id', newName);
+        if (catEl.hasAttribute('data-lazy-cat')) catEl.setAttribute('data-lazy-cat', newName);
+        const nameEl = catEl.querySelector(':scope > .nav-cat-title .nav-cat-name');
+        if (nameEl) nameEl.textContent = newName;
+        // 所有仍写着旧分类名的 data-cat(改名按钮、新建按钮、子分类按钮…)
+        catEl.querySelectorAll('[data-cat]').forEach(function (el) {
+            if (String(el.getAttribute('data-cat') || '') === oldName) el.setAttribute('data-cat', newName);
+        });
+        const more = catEl.querySelector(':scope > .nav-cat-title .nav-cat-more');
+        if (more) more.setAttribute('data-cat-menu', newName);
+        // 子块路径(`旧类/子` → `新类/子`)与提交排序用的 data-sub-key
+        catEl.querySelectorAll('[data-collapse-id], [data-sub-key]').forEach(function (el) {
+            ['data-collapse-id', 'data-sub-key'].forEach(function (attr) {
+                const v = String(el.getAttribute(attr) || '');
+                if (v.indexOf(oldName + '/') !== 0) return;
+                el.setAttribute(attr, newName + v.slice(oldName.length));
+            });
+        });
+        // 卡片:data-cat / 搜索串 / 编辑按钮上的分类
+        catEl.querySelectorAll('[data-site-item]').forEach(function (card) {
+            card.setAttribute('data-cat', newName);
+            const ds = String(card.getAttribute('data-search') || '');
+            if (ds) card.setAttribute('data-search', ds.split(oldName).join(newName));
+            const edit = card.querySelector('.site-edit');
+            if (edit) edit.setAttribute('data-category', newName);
+        });
+        navTocRelabel();
+        try { window.navSyncTocQuick && window.navSyncTocQuick(); } catch (e) {}
+    }
+
+    function navApplySubcatRename(cat, level, parent, leaf, next) {
+        const catEl = navCatByName(cat);
+        const sep = ' / ';
+        const same = function (a, b) { return navNormSub(a) === navNormSub(b); };
+        function newSubOf(subcat) {
+            const raw = String(subcat || '');
+            // 与后端一致:只有两侧带空格的「 / 」「 > 」才算分层,别把「TCP/IP」拆开
+            const parts = raw.split(/\s+[\/>]\s+/).filter(Boolean);
+            if (level === 2) {
+                if (!parts.length || !same(parts[0], parent)) return raw;
+                parts[0] = next;
+                return parts.join(sep);
+            }
+            if (parts.length < 2 || !same(parts[0], parent) || !same(parts[1], leaf)) return raw;
+            parts[1] = next;
+            return parts.join(sep);
+        }
+        // 卡片上存的是「二级 / 三级」全路径,跟着换
+        const cards = catEl ? catEl.querySelectorAll('[data-site-item]') : [];
+        Array.prototype.forEach.call(cards, function (card) {
+            const oldSub = String(card.getAttribute('data-subcat') || '');
+            const nextSub = newSubOf(oldSub);
+            if (nextSub === oldSub) return;
+            card.setAttribute('data-subcat', nextSub);
+            const ds = String(card.getAttribute('data-search') || '');
+            if (ds) card.setAttribute('data-search', ds.split(oldSub).join(nextSub));
+            const edit = card.querySelector('.site-edit');
+            if (edit) edit.setAttribute('data-subcat', nextSub);
+        });
+        if (!catEl) return;
+        // 块标识、标题、按钮参数
+        const blocks = catEl.querySelectorAll('.nav-sub, .nav-sub2');
+        Array.prototype.forEach.call(blocks, function (blk) {
+            const path = String(blk.getAttribute('data-collapse-id') || '');
+            if (path.indexOf(cat + '/') !== 0) return;
+            const rest = path.slice(cat.length + 1);
+            const nextRest = newSubOf(rest);
+            if (nextRest === rest) return;
+            const nextPath = cat + '/' + nextRest;
+            blk.setAttribute('data-collapse-id', nextPath);
+            const depth = rest.split(/\s+[\/>]\s+/).filter(Boolean).length;
+            if ((level === 2 && depth === 1) || (level === 3 && depth === 2)) {
+                const nameEl = blk.querySelector('.nav-sub-name');
+                if (nameEl) nameEl.textContent = next;
+            }
+            blk.querySelectorAll('[data-sub-act="rename"]').forEach(function (btn) {
+                btn.setAttribute('data-sub-key', nextPath);
+                if (level === 2) btn.setAttribute('data-sub-parent', next);
+                else btn.setAttribute('data-sub-leaf', next);
+            });
+        });
+        // 二级改名会波及所有子块的 data-sub-parent
+        if (level === 2) {
+            catEl.querySelectorAll('[data-sub-parent]').forEach(function (el) {
+                if (same(el.getAttribute('data-sub-parent') || '', parent)) {
+                    el.setAttribute('data-sub-parent', next);
+                }
+            });
+        }
+        navTocRelabel();
+    }
+
     $('.nav-hub').on('click', '.site-del', function(e) {
         e.preventDefault();
         e.stopPropagation();
         const $card = $(this).closest('[data-site-item]');
+        const cardEl = $card.get(0) || null;
         const delName = String($(this).data('name') || '');
+
         $.ajax({
             url: NAV_SITE_URLS.delete, type: 'POST', contentType: 'application/json',
             data: JSON.stringify({id: $(this).data('id')}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function(resp) {
-                $card.remove();
-                const $cat = $card.closest('[data-category]');
-                if (!$cat.find('[data-site-item]').length) $cat.remove();
+                // 删除确认成功后才摘卡:请求失败时卡片必须原样留在页面上
                 const row = resp && resp.site;
-                if (!row) { showToast('已删除'); return; }
-                showToast('已删除「' + delName + '」', {label: '撤销', ms: 8000, fn: function() {
+                const rec = navCardTake(cardEl);
+                if (!row) { showToast(delT('已删除', 'Deleted')); return; }
+                showToast(delT('已删除「' + delName + '」', 'Deleted “' + delName + '”'),
+                    {label: delT('撤销', 'Undo'), ms: 8000, fn: function() {
                     $.ajax({
                         url: NAV_SITE_URLS.restore, type: 'POST', contentType: 'application/json',
                         data: JSON.stringify({site: row}),
                         beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-                        // 恢复后整页刷新:卡片是服务端渲染的,前端拼不出一模一样的子页/备用结构
-                        success: function() { location.reload(); },
-                        error: function(xhr) { showToast((xhr.responseJSON && xhr.responseJSON.message) || '恢复失败'); }
+                        success: function(r) {
+                            // 只有整理模式/切视图把节点换掉(原容器已不在文档里)才整页刷新
+                            if (!navCardPutBack(rec, r && r.id)) { location.reload(); return; }
+                            showToast(delT('已恢复「' + delName + '」', 'Restored “' + delName + '”'));
+                            if (window.navPetState) navPetState('happy');
+                            if (window.navPetSay) navPetSay(delT('「' + delName + '」回来了,欢迎~', '“' + delName + '” is back — welcome~'), 2400);
+                        },
+                        error: function(xhr) { showToast((xhr.responseJSON && xhr.responseJSON.message) || delT('恢复失败', 'Restore failed')); }
                     });
                 }});
                 if (window.navPetState) {   // 任务联动:送别搬走的站点
                     navPetState('fail');
-                    navPetSay('「' + delName + '」搬走了,我送送它~', 2600);
+                    navPetSay(delT('「' + delName + '」搬走了,我送送它~', '“' + delName + '” moved out — bye bye~'), 2600);
                 }
             },
-            error: () => showToast('删除失败')
+            error: () => showToast(delT('删除失败', 'Delete failed'))
         });
     });
 
@@ -3233,7 +3674,45 @@ $(function() {
                                   category: $('#toolEditCategory').val().trim(),
                                   description: $('#toolEditDesc').val().trim()}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-            success: function() { location.reload(); },
+            success: function() {
+                // 2026-12-13:工具只是本机文件的一项元数据,改完就地刷新那张卡
+                const name = $('#toolEditName').val().trim();
+                const cat = $('#toolEditCategory').val().trim();
+                const desc = $('#toolEditDesc').val().trim();
+                const card = Array.prototype.filter.call(
+                    document.querySelectorAll('#toolsGrid [data-site-item]'),
+                    function (el) {
+                        const edit = el.querySelector('.tool-edit');
+                        return edit && String(edit.getAttribute('data-id')) === String(toolEditId);
+                    })[0];
+                if (card) {
+                    const $name = $(card.querySelector('.site-name'));
+                    $name.contents().filter(function () {
+                        return this.nodeType === 3 && this.textContent.trim();
+                    }).first().replaceWith(' ' + name + ' ');
+                    const $badge = $name.children('.badge').first();
+                    if (!card.querySelector('.site-desc') && desc) {
+                        const $d = $('<div class="site-desc"></div>').text(desc);
+                        $(card.querySelector('.tool-meta')).before($d);
+                    } else if (card.querySelector('.site-desc')) {
+                        $(card.querySelector('.site-desc')).text(desc).toggle(!!desc);
+                    }
+                    const $meta = $(card.querySelector('.tool-meta'));
+                    if ($meta.length && cat) {
+                        $meta.text(String($meta.text()).replace(/^[^·]*/, cat + ' '));
+                    }
+                    $(card).attr('data-search', [name, desc, cat].join(' '));
+                    const editBtn = card.querySelector('.tool-edit');
+                    if (editBtn) {
+                        editBtn.setAttribute('data-name', name);
+                        editBtn.setAttribute('data-category', cat);
+                        editBtn.setAttribute('data-desc', desc);
+                    }
+                }
+                bootstrap.Modal.getOrCreateInstance(document.getElementById('toolEditModal')).hide();
+                $btn.prop('disabled', false);
+                showToast(delT('已保存', 'Saved'));
+            },
             error: function(xhr) {
                 $btn.prop('disabled', false);
                 $('#toolEditError').text((xhr.responseJSON && xhr.responseJSON.message) || '保存失败');
@@ -3676,6 +4155,9 @@ $(function() {
             return titleText(titleEl || bl);
         }
         // 按「 / 」或「 > 」拆层级;胶囊只显示最后一段,父级已经由上方面包屑承担。
+        // 2026-12-13 复核:分隔符必须两侧带空格,和后端 NAV_SUBCAT_SEPS(' / '、' > ')同一口径。
+        // 之前放开成裸「/」会把「TCP/IP」「CI/CD」这类单个分类名拆成两级,胶囊只剩「IP」,
+        // 而库里/三级树里它本来就是一个整体 —— 两端对同一个名字给出两种解释。
         function splitDepth(txt) {
             const s = (txt || '').trim();
             if (!s) return [];

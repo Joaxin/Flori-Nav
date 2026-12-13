@@ -34,6 +34,33 @@ class NavSiteTests(TestCase):
         return self.client.post(reverse(url_name), data=json.dumps(payload),
                                 content_type='application/json')
 
+    def test_site_card_endpoint_returns_single_card_html(self):
+        """保存后原地重绘用的单卡接口(2026-12-13)。
+
+        返回的必须是首屏同款 `_nav_site_card.html` 片段:外层 [data-site-item]、
+        清洗过的简介、计数,缺一样前端就得回退整页刷新。
+        """
+        cat_a = NavCategory.objects.create(name='甲类', order=1)
+        cat_b = NavCategory.objects.create(name='乙类', order=2)
+        site = NavSite.objects.create(name='示例站', url='https://card.example.com/',
+                                      category='甲类', subcat='', description='中文,逗号简介')
+        resp = self._post_json('api_nav_site_card', {'id': site.id, 'old_category': '乙类'})
+        self.assertEqual(200, resp.status_code)
+        data = resp.json()
+        self.assertEqual('ok', data['status'])
+        self.assertIn('data-site-item', data['html'])
+        self.assertIn('中文 · 逗号简介', data['html'])
+        self.assertEqual('甲类', data['category'])
+        # 源/目标两侧计数一起返回,前端直接改标题旁的数字,不必数 DOM
+        self.assertEqual(1, data['counts']['甲类'])
+        self.assertEqual(0, data['counts']['乙类'])
+        # 休眠站与不存在 id 一律 404,不给前端拿空卡
+        site.archived_at = timezone.now()
+        site.save(update_fields=['archived_at'])
+        self.assertEqual(404, self._post_json('api_nav_site_card', {'id': site.id}).status_code)
+        self.assertEqual(404, self._post_json('api_nav_site_card', {'id': 999999}).status_code)
+        self.assertEqual(400, self._post_json('api_nav_site_card', {'id': 'x'}).status_code)
+
     def test_backdrop_click_closes_overlay(self):
         """遮罩必须能点掉浮层:否则抽屉留在页面上、透明遮罩吃掉所有点击。"""
         shim = (__import__('pathlib').Path(__file__).resolve().parent

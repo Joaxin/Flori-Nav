@@ -85,6 +85,7 @@ def public_payload(scope=None):
         if site.category in hidden_categories:
             continue
         row = _site_row(site)
+        row['description'] = site.display_description   # 与主人页同一套标点口径
         rows.append({key: row.get(key) for key in PUBLIC_SITE_KEYS})
 
     # 分类顺序沿用主人侧；没建 NavCategory 行的分类排在同名兜底位置。

@@ -1,14 +1,15 @@
 {
  "format": "nav-public",
  "version": 1,
- "generatedAt": "2026-12-05T14:49:35.271727+00:00",
- "scope": "builtin",
+ "generatedAt": "2026-12-13T04:11:06.756905+00:00",
+ "scope": "public",
  "brand": {
   "name": "寻花集",
   "tagline": "网址导航"
  },
  "categories": [
-  "内置网站"
+  "内置网站",
+  "自定义"
  ],
  "sites": [
   {
@@ -16,7 +17,7 @@
    "url": "https://chatgpt.com",
    "category": "内置网站",
    "subcat": "",
-   "description": "OpenAI 对话入口,GPT-5 系列 + 深度研究/Agent",
+   "description": "OpenAI 对话入口 · GPT-5 系列 + 深度研究/Agent",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -46,14 +47,14 @@
     "免费",
     "多模态"
    ],
-   "order": null
+   "order": 1
   },
   {
    "name": "Claude",
    "url": "https://claude.ai",
    "category": "内置网站",
    "subcat": "",
-   "description": "Anthropic 对话,当前 Opus 5.5 / Sonnet 5.5",
+   "description": "Anthropic 对话 · 当前 Opus 5.5 / Sonnet 5.5",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -83,14 +84,14 @@
     "免费",
     "编程"
    ],
-   "order": null
+   "order": 2
   },
   {
    "name": "Gemini",
    "url": "https://gemini.google.com",
    "category": "内置网站",
    "subcat": "",
-   "description": "Google 助手,Gemini 3.1 Pro,整合 Workspace",
+   "description": "Google 助手 · Gemini 3.1 Pro · 整合 Workspace",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -120,14 +121,14 @@
     "订阅",
     "多模态"
    ],
-   "order": null
+   "order": 3
   },
   {
    "name": "Grok",
    "url": "https://grok.com",
    "category": "内置网站",
    "subcat": "",
-   "description": "xAI 对话,实时信息与 X 内容联动",
+   "description": "xAI 对话 · 实时信息与 X 内容联动",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -153,14 +154,14 @@
     "订阅",
     "长文本"
    ],
-   "order": null
+   "order": 4
   },
   {
    "name": "DeepSeek",
    "url": "https://chat.deepseek.com",
    "category": "内置网站",
    "subcat": "",
-   "description": "深度求索,DeepSeek V4 系列,推理与代码强",
+   "description": "深度求索 · DeepSeek V4 系列 · 推理与代码强",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -186,14 +187,14 @@
     "免费",
     "编程"
    ],
-   "order": null
+   "order": 5
   },
   {
    "name": "通义千问 Qwen",
    "url": "https://chat.qwen.ai",
    "category": "内置网站",
    "subcat": "",
-   "description": "阿里 Qwen3.7-Max,长上下文与多模态",
+   "description": "阿里 Qwen3.7-Max · 长上下文与多模态",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -223,14 +224,14 @@
     "免费",
     "多模态"
    ],
-   "order": null
+   "order": 6
   },
   {
    "name": "豆包",
    "url": "https://www.doubao.com",
    "category": "内置网站",
    "subcat": "",
-   "description": "字节豆包,Seed 2.0 系列,中文口语化",
+   "description": "字节豆包 · Seed 2.0 系列 · 中文口语化",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -256,14 +257,14 @@
     "免费",
     "语音"
    ],
-   "order": null
+   "order": 7
   },
   {
    "name": "智谱清言 GLM",
    "url": "https://chatglm.cn",
    "category": "内置网站",
    "subcat": "",
-   "description": "智谱 GLM-5.2,中文写作与智能体",
+   "description": "智谱 GLM-5.2 · 中文写作与智能体",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -289,14 +290,14 @@
     "免费",
     "编程"
    ],
-   "order": null
+   "order": 8
   },
   {
    "name": "Kimi",
    "url": "https://www.kimi.com",
    "category": "内置网站",
    "subcat": "",
-   "description": "月之暗面,长文档阅读与资料整理",
+   "description": "月之暗面 · 长文档阅读与资料整理",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -318,14 +319,14 @@
     "免费",
     "长文本"
    ],
-   "order": null
+   "order": 9
   },
   {
    "name": "MiniMax",
    "url": "https://www.minimax.io",
    "category": "内置网站",
    "subcat": "",
-   "description": "MiniMax 官方站,M 系列模型与语音",
+   "description": "MiniMax 官方站 · M 系列模型与语音",
    "site_title": "",
    "favicon": "",
    "icon_text": "",
@@ -355,7 +356,23 @@
     "免费",
     "语音"
    ],
-   "order": null
+   "order": 10
+  },
+  {
+   "name": "百度一下，你就知道",
+   "url": "https://www.baidu.com",
+   "category": "自定义",
+   "subcat": "",
+   "description": "全球领先的中文搜索引擎 · 致力于让网民更便捷地获取信息，找到所求。百度超过千亿的中文网页数据库，可以瞬间找到相关的搜索结果。",
+   "site_title": "百度一下，你就知道",
+   "favicon": "https://www.baidu.com/favicon.ico",
+   "icon_text": "",
+   "icon_color": "",
+   "icon_size": 0,
+   "children": [],
+   "alternates": [],
+   "tags": [],
+   "order": 1
   }
  ],
  "gate": {

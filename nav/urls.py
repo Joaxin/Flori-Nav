@@ -45,6 +45,8 @@ urlpatterns = [
     path('api/nav/site-order/', views.nav_site_order, name='nav_site_order'),
     path('api/nav/site-order/pin/', views.nav_site_pin, name='nav_site_pin'),
     path('api/nav/site-order/swap/', views.nav_site_swap, name='nav_site_swap'),
+    # 单张卡片重绘:保存站点后原地换卡,不再整页刷新(2026-12-13)
+    path('api/nav/site-card/', views.api_nav_site_card, name='api_nav_site_card'),
     path('api/nav/category-body/', views.api_nav_category_body, name='nav_category_body'),
     # 链接测活弹窗数据(2026-12-11):按需拉,不再内联进首页
     path('api/nav/link-index/', views.api_nav_link_index, name='api_nav_link_index'),

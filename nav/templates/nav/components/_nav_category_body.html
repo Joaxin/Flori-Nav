@@ -26,7 +26,8 @@
     </div>
 </div>
 {% else %}
-<div class="row g-2">
+{# 2026-12-13:未分类块也带锚点，左侧目录「未分类」与整理模式拖拽都靠它定位 #}
+<div class="row g-2"{% if p.anchor %} id="{{ p.anchor }}"{% endif %}>
     {% for site in p.leaves.0.sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
 </div>
 {% endif %}
@@ -42,7 +43,8 @@
     </div>
 </div>
 {% else %}
-<div class="row g-2">
+{# 2026-12-13:未分类块给锚点,和三级模式 navSubU{组号} 同口径,拖拽/目录定位都能找它 #}
+<div class="row g-2" id="navSubU{{ cat_no }}">
     {% for site in sites %}{% include 'nav/components/_nav_site_card.html' %}{% endfor %}
 </div>
 {% endif %}

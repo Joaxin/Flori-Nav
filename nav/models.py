@@ -87,6 +87,15 @@ class NavSite(models.Model):
         return f'https://www.google.com/s2/favicons?domain={host}&sz=32'
 
     @property
+    def display_description(self):
+        """卡片上显示的简介(2026-12-13):把半角逗号换成间隔号,原文不动。
+
+        只影响展示;编辑弹窗、导出、搜索索引仍读 self.description。
+        """
+        from nav.textfmt import tidy_description
+        return tidy_description(self.description)
+
+    @property
     def pinyin_initial(self):
         """卡片搜索用的拼音首字母串;随页面渲染自动生成,无需手动刷新静态表。"""
         from .pinyin import name_initial

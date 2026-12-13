@@ -43,6 +43,24 @@ class NavIdentityTests(TestCase):
         # `window.NAV_GUEST_MODE = true`;脚本里的属性名本身在主客两态都会出现。
         return b'window.NAV_GUEST_MODE = true;' not in resp.content
 
+    def test_guest_order_follows_owner_order_field(self):
+        """2026-12-13:主人拖拽写的是 order,访客页必须同序,不能退回建档顺序。"""
+        from .nav_access import _guest_groups
+        snapshot = {
+            'categories': ['工具'],
+            'sites': [
+                {'name': '甲', 'url': 'https://a.example.com/', 'category': '工具',
+                 'subcat': '', 'order': 3},
+                {'name': '乙', 'url': 'https://b.example.com/', 'category': '工具',
+                 'subcat': '', 'order': 1},
+                {'name': '丙', 'url': 'https://c.example.com/', 'category': '工具',
+                 'subcat': '', 'order': 2},
+            ],
+        }
+        groups, _order = _guest_groups(snapshot)
+        names = [row['name'] for row in groups[0]['items'][0][1]]
+        self.assertEqual(names, ['乙', '丙', '甲'])
+
     # --- 未配置令牌:保持历史行为 -------------------------------------------
     def test_without_token_always_owner_page(self):
         resp = self.client.get(reverse('nav_sites'))

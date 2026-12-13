@@ -40,6 +40,8 @@ set "TARGET=nav"
 if not "%~1"=="" set "TARGET=nav.%~n1"
 
 echo [测试] %PY% manage.py test %TARGET% -v 2
+echo        说明: 测试会忽略 .env 里的 NAV_WRITE_TOKEN / NAV_MINIFIED_JS
+echo              需要令牌的用例自己 patch 环境变量, 保证换台机器结果一致。
 echo.
 "%PY%" manage.py test %TARGET% -v 2
 if errorlevel 1 (

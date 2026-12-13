@@ -43,6 +43,22 @@ class NavCardMarkupTests(TestCase):
         for cls in ('site-star', 'site-edit', 'site-del'):
             self.assertGreater(chunk.find(cls), close, cls + ' 应该排在 </a> 之后')
 
+    def test_card_description_tidies_halfwidth_comma(self):
+        """2026-12-13:卡片简介的半角逗号换成间隔号;编辑弹窗/导出仍拿原文。"""
+        NavSite.objects.create(name='标点站', url='https://punct.example', category='测试',
+                               subcat='', description='Anthropic 对话,当前 Opus 5.5')
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('Anthropic 对话 · 当前 Opus 5.5', html)
+        self.assertNotIn('Anthropic 对话,当前 Opus 5.5<', html)
+        # 编辑按钮的 data-desc 不做清洗,否则一保存就把原文改写了
+        self.assertIn('data-desc="Anthropic 对话,当前 Opus 5.5"', html)
+        obj = NavSite.objects.get(name='标点站')
+        self.assertEqual(obj.description, 'Anthropic 对话,当前 Opus 5.5')
+        self.assertEqual(obj.display_description, 'Anthropic 对话 · 当前 Opus 5.5')
+        # 纯英文简介不乱改
+        obj.description = 'Anthropic, Inc. research'
+        self.assertEqual(obj.display_description, 'Anthropic, Inc. research')
+
     def test_child_card_uses_real_href(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('data-has-sub="1"', html)
@@ -100,10 +116,10 @@ class NavCardMarkupTests(TestCase):
         # 2026-11-24:齿轮菜单也放了同一个开关,绑定改成 id 数组
         self.assertIn("bindTocSwitch(['#tocShowSub3', '#tocGearShowSub3'], 'navTocSub3', 'hide-sub3', false)", js)
 
-    def test_toc_has_six_style_options(self):
-        """2026-11-19:「卡片」删掉后,再新增「柔光 / 缎带」两种,目录共 6 档。"""
+    def test_toc_has_seven_style_options(self):
+        """2026-11-19:「卡片」删掉后新增「柔光 / 缎带」两种;2026-12-13 白卡从宽度档搬进样式档,共 7 档。"""
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        for style in ('default', 'seeseed', 'timeline', 'pill', 'soft', 'ribbon'):
+        for style in ('default', 'seeseed', 'timeline', 'pill', 'soft', 'ribbon', 'card'):
             self.assertIn('data-toc-style="%s"' % style, html)
         self.assertNotIn('data-toc-style="cards"', html)
         js = static_text('js/nav-sites.js')
@@ -115,6 +131,13 @@ class NavCardMarkupTests(TestCase):
         self.assertNotIn('toc-style-cards', css)
         self.assertIn('.nav-toc.toc-style-soft .toc-item', css)
         self.assertIn('.nav-toc.toc-style-ribbon .toc-scroll > a::before', css)
+        # 白卡是表面样式不是宽度:类名挂在 toc-style-* 上,旧 toc-width-card 不再生成
+        self.assertIn('.nav-toc.toc-style-card', css)
+        self.assertNotIn('.nav-toc.toc-width-card', css)
+        self.assertIn("data-toc-style=\"card\"", html)
+        self.assertNotIn('data-toc-width="card"', html)
+        # 宽度档只剩自适应 / 窄栏;旧存储里的 card 一次性折进 navTocStyle
+        self.assertIn("localStorage.setItem('navTocStyle', 'card')", js)
         # 老浏览器里存过 'cards' 的要回落到默认,不留「哪个按钮都没选中」的状态
         self.assertIn("if (tocStyleSaved === 'cards')", js)
 

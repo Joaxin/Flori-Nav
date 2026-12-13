@@ -118,7 +118,9 @@ class NavNoNativeDialogsTests(SimpleTestCase):
         page = _page()
         block = _slice(page, "on('click', '.site-del'", "on('click', '.tool-edit'")
         self.assertNotIn('navConfirm(', block, '能撤销的动作不该再问用户')
-        for marker in ("label: '撤销'", 'ms: 8000', "NAV_SITE_URLS.restore", 'data: JSON.stringify({site: row})'):
+        # 2026-12-13:文案走 delT(中/英) 包装，撤销链路本身不变
+        for marker in ("delT('撤销', 'Undo')", 'ms: 8000',
+                       'NAV_SITE_URLS.restore', 'data: JSON.stringify({site: row})'):
             self.assertIn(marker, block, '删站点的撤销链路断了:' + marker)
 
     def test_tool_delete_asks_through_the_in_page_layer(self):

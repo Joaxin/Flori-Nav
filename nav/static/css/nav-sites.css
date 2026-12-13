@@ -2233,6 +2233,106 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
     margin-bottom: 12px;
 }
 
+/* ==========================================================================
+   2026-12-13 · 设置面板「去框套框」+ 选中态统一
+   审计原话:外窗框 → 卡片框 → 内部分割线 → 子表单框 → 按钮框层层套 1px 灰线。
+   做法只在 #navSettingsMenu 内生效,不动主页面卡片:
+     1) 卡片自己不再描边,用一层极浅灰底块承担「这是一组」;
+     2) 分段按钮改成「浅灰凹槽 + 白块凸起」,选中靠表面与字重,不靠深色填充;
+     3) 内嵌列表/滚动区同样换成底块,删掉虚线与细框。
+   ========================================================================== */
+#navSettingsMenu .nav-set-card {
+    border: 0;
+    background: color-mix(in srgb, var(--bs-body-color) 3.4%, var(--bs-body-bg));
+    border-radius: var(--nav-r-md);
+    padding: 14px 16px;
+}
+#navSettingsMenu .nav-set-card .nav-set-card {
+    background: color-mix(in srgb, var(--bs-body-color) 2.6%, var(--bs-body-bg));
+    border-radius: var(--nav-r-sm);
+    padding: 12px 13px;
+}
+/* 分段控件统一成一颗凹槽:去掉相邻边框,用 3px 内边距把按钮托起来 */
+#navSettingsMenu .nav-set-card .btn-group {
+    background: color-mix(in srgb, var(--bs-body-color) 7%, var(--bs-body-bg));
+    border-radius: var(--nav-r-sm);
+    padding: 3px;
+    gap: 3px;
+    box-shadow: none;
+}
+#navSettingsMenu .nav-set-card .btn-group > .btn {
+    border: 0 !important;
+    border-radius: var(--nav-r-sm) !important;
+    background: transparent;
+    color: var(--bs-body-color);
+    box-shadow: none;
+    min-height: 26px;
+}
+#navSettingsMenu .nav-set-card .btn-group > .btn:hover {
+    background: color-mix(in srgb, var(--bs-body-bg) 55%, transparent);
+}
+#navSettingsMenu .nav-set-card .btn-group > .btn.btn-secondary,
+#navSettingsMenu .nav-set-card .btn-group > .btn.active {
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .12), 0 0 0 1px color-mix(in srgb, var(--bs-body-color) 6%, transparent);
+}
+/* 非 btn-group 的多选一(列表样式):未选中是透明 chip,选中才是白块,不再一格格描边 */
+#navSettingsMenu .nav-set-card #tocStyleGroup {
+    background: color-mix(in srgb, var(--bs-body-color) 7%, var(--bs-body-bg));
+    border-radius: var(--nav-r-sm);
+    padding: 3px;
+    gap: 3px !important;
+}
+#navSettingsMenu .nav-set-card #tocStyleGroup .btn {
+    flex: 1 1 auto;
+    border: 0;
+    background: transparent;
+    color: var(--bs-body-color);
+    box-shadow: none;
+}
+#navSettingsMenu .nav-set-card #tocStyleGroup .btn:hover {
+    background: color-mix(in srgb, var(--bs-body-bg) 60%, transparent);
+}
+#navSettingsMenu .nav-set-card #tocStyleGroup .btn.btn-secondary {
+    background: var(--bs-body-bg);
+    color: var(--nav-accent, #635bff);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+}
+/* 预设缩略图:选中同样白块 + 字重,底板留给缩略图自己 */
+#navSettingsMenu .nav-set-card .nav-preset-grid .btn.btn-secondary {
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    font-weight: 600;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, .12);
+}
+#navSettingsMenu .nav-set-card #siteOrderList {
+    border: 0 !important;
+    background: var(--bs-body-bg);
+    border-radius: var(--nav-r-sm);
+    padding: 6px !important;
+}
+#navSettingsMenu .nav-set-card .form-control,
+#navSettingsMenu .nav-set-card .form-select {
+    border-color: color-mix(in srgb, var(--bs-border-color) 55%, transparent);
+}
+#navSettingsMenu .nav-set-card .form-control:focus,
+#navSettingsMenu .nav-set-card .form-select:focus {
+    border-color: var(--nav-accent, #635bff);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nav-accent, #635bff) 14%, transparent);
+}
+/* 滑块:让导轨看得见(审计「滑块轨道不可见」) */
+#navSettingsMenu .form-range::-webkit-slider-runnable-track {
+    background: color-mix(in srgb, var(--bs-body-color) 14%, var(--bs-body-bg));
+    height: 6px; border-radius: var(--nav-r-pill);
+}
+#navSettingsMenu .form-range::-moz-range-track {
+    background: color-mix(in srgb, var(--bs-body-color) 14%, var(--bs-body-bg));
+    height: 6px; border-radius: var(--nav-r-pill);
+}
+
 /* 2026-12-05:抽屉默认宽 420px,站点排序行里「置顶/置底/上移/下移」四个按钮
    吃掉 100 多像素,站名被截到七八个字。抽屉里只留上移/下移(拖拽本身也能一步到位),
    置顶/置底留给 920px 的居中面板。 */
@@ -4027,30 +4127,10 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
 #navPresetGroup.nav-preset-grid .preset-btn { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 6px 5px; white-space: normal; overflow: visible; text-overflow: clip; }
 #navPresetGroup .preset-label { font-size: calc(.7rem * var(--nav-fs, 1)); line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .preset-btn.active .nav-preset-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
-/* 2026-12-12:设置里的分段组(密度/简介行数/字号/目录形态/窗口模式等)统一选中态。
-   此前只有 preset-btn / skin 有样式,其余按钮点完看不出选了哪个。 */
-#navSettingsMenu .btn-group .btn.active,
-#navSettingsMenu .btn-group .btn.btn-secondary,
-#navSettingsMenu .nav-btn-grid .btn.active,
-#navSettingsMenu .nav-btn-grid .btn.btn-secondary {
-    background: color-mix(in srgb, var(--accent, var(--nav-accent)) 10%, var(--bs-body-bg)) !important;
-    border-color: var(--accent, var(--nav-accent)) !important;
-    color: var(--accent, var(--nav-accent)) !important;
-    font-weight: 600;
-}
-/* 滑杆轨道统一加深,不再只有桌宠设置可见 */
-#navSettingsMenu .form-range::-webkit-slider-runnable-track {
-    height: 6px;
-    border-radius: var(--nav-r-pill);
-    background: color-mix(in srgb, var(--bs-body-color) 16%, var(--bs-body-bg));
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
-}
-#navSettingsMenu .form-range::-moz-range-track {
-    height: 6px;
-    border-radius: var(--nav-r-pill);
-    background: color-mix(in srgb, var(--bs-body-color) 16%, var(--bs-body-bg));
-    box-shadow: inset 0 1px 2px rgba(0, 0, 0, .12);
-}
+/* 2026-12-13:这段原先是「主色描边 + 浅主色底」的分段选中态,带 !important,
+   会把上面「去框套框」段落定下的「浅灰凹槽 + 白块凸起 + 字重」整段盖掉 ——
+   同一类控件两套视觉语言并存,是这一轮美术一致性检查里最明显的一处冲突。
+   选中态现在只由那段接管,这里只保留滑块拇指外圈,免得拇指和导轨糊在一起。 */
 #navSettingsMenu .form-range::-webkit-slider-thumb {
     box-shadow: 0 0 0 2px var(--bs-body-bg);
 }
@@ -4164,15 +4244,17 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
         background: color-mix(in srgb, var(--accent, var(--bs-body-color)) 13%, transparent);
         border: 1px solid color-mix(in srgb, var(--accent, var(--bs-body-color)) 22%, transparent);
     }
-    /* 白卡档:外层正文灰底圆角包裹,内层 .toc-scroll 托白卡;表面/边框全走 bs 变量,不写硬编码色 */
-    .nav-toc.toc-width-card {
+    /* 白卡(2026-12-13 从「目录宽度」搬进「列表样式」):它是表面样式,不是宽度档。
+       外层正文灰底圆角包裹,内层 .toc-scroll 托白卡;表面/边框全走 bs 变量,不写硬编码色。
+       宽度用同一颗变量,切到白卡时目录自动收到 180px,与窄栏档互斥。 */
+    .nav-toc.toc-style-card {
         width: var(--nav-toc-w-card);
         background: var(--bs-tertiary-bg, var(--bs-body-bg));
         border: 1px solid var(--bs-border-color);
         border-radius: var(--nav-r-lg);
         box-shadow: 0 2px 12px rgba(0, 0, 0, .04);
     }
-    .nav-toc.toc-width-card .toc-scroll {
+    .nav-toc.toc-style-card .toc-scroll {
         background: var(--bs-body-bg);
         border-radius: var(--nav-r-md);
     }
@@ -4729,45 +4811,6 @@ body > .dropdown-menu.nav-menu-portal {
     .nav-hub.lyr-cols.cols-even .nav-cols { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ==========================================================================
-   设置入口三档位置（2026-11-23）
-   顶栏（默认）/ 左下 / 右下。实现方式是整体搬同一个 #navSettingsWrap，
-   不复制按钮与菜单；位置避让右下回顶钮（bottom 24 + 42）与桌宠。
-   ========================================================================== */
-#navSettingsWrap.nav-settings-dock {
-    position: fixed;
-    z-index: 1042;                    /* 高于回顶 1038、桌宠 1035；低于设置抽屉 1045 */
-    margin: 0;
-}
-#navSettingsWrap.nav-settings-dock--bl {
-    left: 14px;                       /* 左下工具条退役后,齿轮直接贴边 */
-    right: auto;
-    bottom: max(14px, env(safe-area-inset-bottom, 0px));
-}
-#navSettingsWrap.nav-settings-dock--br {
-    right: 24px;
-    left: auto;
-    bottom: calc(24px + 42px + 10px);  /* 回顶钮上方 */
-}
-#navSettingsWrap.nav-settings-dock #navSettingsToggle {
-    width: 46px; height: 46px;
-    border-radius: 50%;
-    display: inline-flex; align-items: center; justify-content: center;
-    background: var(--bs-body-bg);
-    border: 1px solid var(--bs-border-color);
-    color: var(--bs-body-color);
-    box-shadow: 0 4px 14px rgba(0, 0, 0, .16);
-}
-#navSettingsWrap.nav-settings-dock #navSettingsToggle:hover {
-    border-color: var(--accent);
-    color: var(--accent);
-}
-#navSettingsWrap.nav-settings-dock #navSettingsToggle i { font-size: .9rem; }
-@media (max-width: 575.98px) {
-    #navSettingsWrap.nav-settings-dock--bl { left: 60px; }
-    #navSettingsWrap.nav-settings-dock--br { right: 16px; bottom: calc(16px + 42px + 8px); }
-}
-
 /* 2026-11-23:内置网站分组开关(只影响本机浏览器)。
    data-builtin 由 views_nav_sites 打在 .nav-cat / 目录项 / 分类条 chip / 吸顶 tab 上,
    class 打在 .nav-hub 上,一处规则同时收起四处,不用 JS 逐个 find。 */
@@ -4857,12 +4900,24 @@ body > .dropdown-menu.nav-menu-portal {
     align-items: center;
     flex-wrap: wrap;
     gap: 6px 10px;
+    /* 2026-12-13 整理模式: 同一条工具条要点亮整页分类,所以吸顶,滚到任何一段都看得见。 */
+    position: sticky;
+    top: var(--nav-toc-sticky-top, 0px);
+    z-index: 30;
     margin: 0 0 10px;
     padding: 8px 10px;
-    border: 1px dashed color-mix(in srgb, var(--nav-accent, #635bff) 55%, var(--bs-border-color));
+    border: 1px solid color-mix(in srgb, var(--nav-accent, #635bff) 35%, var(--bs-border-color));
     border-radius: var(--nav-r-md, 10px);
-    background: color-mix(in srgb, var(--nav-accent, #635bff) 7%, var(--bs-body-bg));
+    background: color-mix(in srgb, var(--nav-accent, #635bff) 9%, var(--bs-body-bg));
+    box-shadow: 0 4px 14px rgba(0, 0, 0, .08);
     font-size: .82rem;
+    backdrop-filter: blur(6px);
+}
+/* 手机上工具条只留「谁 / 状态 / 完成」一行;提示文案收进 data-tip,别把首屏顶掉三行 */
+@media (max-width: 575.98px) {
+    .nav-site-sortbar { gap: 4px 8px; padding: 6px 8px; font-size: .78rem; }
+    .nav-site-sortbar-hint { display: none; }
+    .nav-site-sort-status { flex: 1 1 auto; min-width: 0; }
 }
 .nav-site-sortbar-label {
     display: inline-flex;
@@ -4885,6 +4940,20 @@ body > .dropdown-menu.nav-menu-portal {
     font-variant-numeric: tabular-nums;
 }
 .nav-site-sort-done { flex: 0 0 auto; }
+/* 目录收起时的「展开目录」出口:藏在提示语后面,不抢「完成」的位置 */
+.nav-site-sort-open-toc { flex: 0 0 auto; }
+.nav-site-sort-open-toc[hidden] { display: none !important; }
+
+/* 2026-12-13：整理模式下把卡片拖到左侧目录条目 = 换分类。
+   落点只在拖拽经过时点亮，不提前把整列目录染成可拖区。 */
+body.site-sort-crosscat #navToc .toc-scroll a { transition: background-color .12s, box-shadow .12s; }
+#navToc .toc-scroll a.site-sort-toc-hit {
+    background: color-mix(in srgb, var(--nav-accent, #635bff) 14%, transparent);
+    box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--nav-accent, #635bff) 52%, transparent);
+    border-radius: var(--nav-r-sm, 6px);
+    color: var(--nav-accent, #635bff);
+}
+#navToc .toc-scroll a.site-sort-toc-hit .toc-num { color: inherit; }
 
 .nav-cat.site-sort-on {
     position: relative;

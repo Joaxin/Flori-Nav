@@ -25,6 +25,8 @@ from django.http import JsonResponse
 from django.shortcuts import render
 from django.views.decorators.http import require_POST
 
+from nav.textfmt import tidy_description
+
 from config.middleware import (
     NAV_WRITE_TOKEN_COOKIE, NAV_WRITE_TOKEN_HEADER, NAV_WRITE_TOKEN_MAX_AGE,
     NAV_WRITE_TOKEN_QUERY, _nav_write_token, _token_eq,
@@ -103,6 +105,10 @@ def _guest_site_row(site, index):
         f'https://www.google.com/s2/favicons?domain={hostname}&sz=32'
         if hostname else ''
     )
+    # 卡片模板读的是 site.display_description(模型属性);快照行是普通 dict,
+    # 取不到这个键会渲染成空串 —— 访客卡片的简介整块消失。这里补上同名键;
+    # 快照里的 description 已由导出命令清洗过,tidy 是幂等的,旧快照也能兜住。
+    row['display_description'] = tidy_description(row.get('description') or '')
     return row
 
 
@@ -126,8 +132,11 @@ def _guest_subcat_tree(subs, group_index):
         node['leaves'].setdefault(leaf, []).extend(subs[s])
     tree = []
     if subs.get(''):
-        tree.append({'parent': '', 'count': len(subs['']), 'anchor': '',
-                     'leaves': [{'leaf': '', 'sites': subs[''], 'full': '', 'anchor': ''}]})
+        # 与主人页同口径：未分类也要有锚点，否则整理模式拖到目录「未分类」没有落点
+        tree.append({'parent': '', 'count': len(subs['']),
+                     'anchor': 'navSubU%d' % group_index,
+                     'leaves': [{'leaf': '', 'sites': subs[''], 'full': '',
+                                 'anchor': 'navSubU%d' % group_index}]})
     for parent in sorted(parents):
         node = parents[parent]
         ti = len(tree) + 1
@@ -153,6 +162,12 @@ def _guest_groups(snapshot):
     sites = snapshot.get('sites') or []
     cats = snapshot.get('categories') or []
     rows = [_guest_site_row(s, i) for i, s in enumerate(sites, 1) if isinstance(s, dict)]
+    # 2026-12-13 双端一致:快照按 id 落盘,但主人拖拽后写的是 order。
+    # 之前这里直接吃快照顺序,主人重排过、访客页还是建档顺序。
+    # 与主人页 nav_sites 的 `order asc nulls last` 同口径,未排过的退回快照位置。
+    rows.sort(key=lambda r: (r.get('order') is None,
+                             r.get('order') if isinstance(r.get('order'), int) else 0,
+                             r['pk']))
     by_cat = {}
     for r in rows:
         by_cat.setdefault(r.get('category') or '未分类', {}) \

@@ -232,25 +232,53 @@ jQuery(function ($) {
         postBatch(payload).then(function (d) {
             if (d.status !== 'ok') { showToast(d.message || T('批量操作失败')); return; }
             if (payload.action === 'delete') {
-                // 撤销窗口必须真的看得见：改前 900ms 就整页刷新，那条「全部撤销」刚冒头
-                // 就被冲掉——确认框下线之后它就是唯一退路，退路只有 0.9 秒等于没有退路。
-                // 所以刷新推到提示条收起之后；点了撤销就取消这次刷新（恢复完自己会刷）。
-                const reloadTimer = setTimeout(() => location.reload(), 9000);
+                // 2026-12-13：卡片当场摘下、撤销原地放回，不再靠 9 秒后整页刷新兜底。
+                // 以前删除后页面还挂着已删的卡片，只能等 reload；点了「全部撤销」又得再 reload
+                // 一次，一个批量删除要付两次白屏。现在复用单条删除那套 navCardTake/PutBack。
+                const cards = Array.from(sel).filter(function (c) {
+                    return c && c.parentNode;
+                });
+                // 按文档顺序摘：同一个网格里撤销时才能保持原来的先后
+                cards.sort(function (a, b) {
+                    return (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) ? -1 : 1;
+                });
+                const recs = cards.map(function (c) {
+                    if (typeof window.navCardTake !== 'function') return null;
+                    return { rec: window.navCardTake(c), url: c.getAttribute('data-url') || '' };
+                }).filter(function (item) { return item && item.rec; });
+
                 showToast(T('已删除 {n} 个站点').replace('{n}', String(d.deleted)), {
                     ms: 8500,
                     label: T('全部撤销'),
                     fn: function () {
-                        clearTimeout(reloadTimer);
-                        (d.rows || []).forEach(function (row) {
-                            if (typeof window.navCsrf !== 'function') return;   // 同 postBatch:经 window 现取 + 判存
-                            fetch(BATCH_URLS.batch.replace(/\/batch\/$/, '/restore/'), {
+                        if (!recs.length || typeof window.navCardPutBack !== 'function' ||
+                            typeof window.navCsrf !== 'function') {
+                            location.reload();   // 拿不到卡片节点（例如视图被换过）才退回刷新
+                            return;
+                        }
+                        const jobs = (d.rows || []).map(function (row) {
+                            return fetch(BATCH_URLS.batch.replace(/\/batch\/$/, '/restore/'), {
                                 method: 'POST',
                                 headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.navCsrf()},
                                 body: JSON.stringify({site: row})
-                            }).catch(function () {});
+                            }).then(function (resp) { return resp.json(); }).then(function (j) {
+                                return {url: row.url || '', ok: !!(j && (j.status === 'success' || j.id)), id: j && j.id};
+                            }).catch(function () {
+                                return {url: row.url || '', ok: false};
+                            });
                         });
-                        showToast(T('已批量恢复,刷新看看'));
-                        setTimeout(() => location.reload(), 900);
+                        Promise.all(jobs).then(function (results) {
+                            const byUrl = {};
+                            results.forEach(function (r) { byUrl[r.url] = r; });
+                            let failed = 0;
+                            // 按卡片原来的文档顺序插回，组内次序才不会乱
+                            recs.forEach(function (item) {
+                                const hit = byUrl[item.url];
+                                if (!hit || !hit.ok || !window.navCardPutBack(item.rec, hit.id)) failed++;
+                            });
+                            if (failed) { location.reload(); return; }
+                            showToast(T('已恢复 {n} 个站点').replace('{n}', String(recs.length)));
+                        });
                     }
                 });
                 msClear();
@@ -264,6 +292,17 @@ jQuery(function ($) {
                 return;
             }
             showToast(payload.action === 'category' ? T('已换分类 {n} 个').replace('{n}', String(d.updated)) : T('已加标签 {n} 个').replace('{n}', String(d.updated)));
+            // 2026-12-13:换分类不再等 700ms 整页刷新。逐张向 site-card 要新卡片,原地换掉;
+            // 超过 30 张就不逐个重绘了(50 次请求的代价大于一次刷新),退回收拾完再刷新。
+            if (payload.action === 'category' && typeof window.navRefreshCard === 'function' && sel.size && sel.size <= 30) {
+                Array.from(sel).forEach(function (el) {
+                    const id = el.getAttribute('data-id');
+                    if (!id) return;
+                    window.navRefreshCard(id, {oldCategory: el.getAttribute('data-cat') || '', noReloadFallback: true});
+                });
+                msClear();
+                return;
+            }
             msClear();
             setTimeout(() => location.reload(), 700);
         }).catch(function () { showToast(T('批量操作失败')); });
@@ -301,6 +340,8 @@ jQuery(function ($) {
         count: function () { return sel.size; },
         setCount: function () { /* 主人侧计数由选中集合派生;保留适配位,不接受外部直写 */ },
         render: function () { msBarRender(); },
+        // 卡片被原地重绘后(编辑保存),新节点没有复选框:多选态下补挂一遍
+        refresh: function () { if (bulkMode) { ensureCheckboxes(); syncCheckboxes(); } },
         selectAll: function () { selectVisible(); }
     });
     window.navMsClear = msClear;

@@ -28,7 +28,8 @@ NAV_DIR = os.path.dirname(os.path.abspath(__file__))
 PRESET_IDS = ['classic', 'compact', 'portal', 'gallery', 'app-first']
 # 2026-11-23:六档布局回迁后,模板 data-layout 白名单同步恢复六值。
 ALLOWED_LAYOUTS = ['card', 'icon', 'list', 'mag', 'min', 'cols']
-ALLOWED_TOC_STYLES = ['default', 'seeseed', 'timeline', 'pill', 'soft', 'ribbon']
+# 2026-12-13:白卡从「目录宽度」搬进「列表样式」,样式档从 6 变 7。
+ALLOWED_TOC_STYLES = ['default', 'seeseed', 'timeline', 'pill', 'soft', 'ribbon', 'card']
 KEY_PRESET = 'navLayoutPreset'
 KEY_MIGRATED = 'navPresetMigrated'
 LEGACY_MAP = {'card': 'classic', 'icon': 'compact', 'list': 'compact'}
@@ -176,8 +177,9 @@ class P0LayoutTocRegressionTests(TestCase):
         for v in ALLOWED_LAYOUTS:
             self.assertIn('data-layout="%s"' % v, self.html)
 
-    def test_toc_style_whitelist_still_six(self):
-        """契约防回归:data-toc-style 仍六档,不得出现新值或 cards 回潮。"""
+    def test_toc_style_whitelist_still_seven(self):
+        """契约防回归:data-toc-style 七档(default/极简/时间轴/胶囊/柔光/缎带/白卡),
+        不得出现新值或旧 'cards' 回潮;白卡是表面样式,宽度档只剩自适应/窄栏。"""
         values = set(re.findall(r'data-toc-style="([^"]+)"', self.html + self.css))
         self.assertEqual(values, set(ALLOWED_TOC_STYLES),
                          '目录样式取值=%s' % sorted(values))

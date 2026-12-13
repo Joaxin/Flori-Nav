@@ -81,8 +81,12 @@ def _build_subcat_tree(subs, group_index):
         node['leaves'].setdefault(leaf, []).extend(subs[s])
     tree = []
     if subs.get(''):
-        tree.append({'parent': '', 'count': len(subs['']), 'anchor': '',
-                     'leaves': [{'leaf': '', 'sites': subs[''], 'full': '', 'anchor': ''}]})
+        # 未分类（subcat 为空）也要有锚点（2026-12-13）：左侧目录会为它渲染一个
+        # 「未分类」二级条目，锚点为空时 href 变成 "#"，整理模式把卡片拖上去
+        # 拿不到目标容器，只会提示「目标分组还没渲染」。给一个固定前缀的 id。
+        tree.append({'parent': '', 'count': len(subs['']),
+                     'anchor': 'navSubU%d' % group_index,
+                     'leaves': [{'leaf': '', 'sites': subs[''], 'full': '', 'anchor': 'navSubU%d' % group_index}]})
     for parent in sorted(parents):
         node = parents[parent]
         ti = len(tree) + 1     # tree 内位置 = 模板 forloop.counter
@@ -320,6 +324,7 @@ def nav_sites(request):
         'iconUpload': reverse('api_nav_icon_upload'),
         'add': reverse('nav_add'),
         'edit': reverse('nav_edit'),
+        'card': reverse('api_nav_site_card'),
         'delete': reverse('nav_delete'),
         'restore': reverse('nav_restore'),
         'toolEdit': reverse('nav_tool_edit'),
@@ -938,6 +943,38 @@ def nav_edit(request):
         # 同上:唯一 URL 在并发编辑时由数据库兜底
         return JsonResponse({'status': 'error', 'message': '该网址已在导航中'}, status=400)
     return JsonResponse({'status': 'success', 'id': obj.id})
+
+
+@require_POST
+def api_nav_site_card(request):
+    """保存一条站点后,原地重绘这一张卡片(2026-12-13)。
+
+    旧做法是保存成功就 location.reload():改一个字也要付一次白屏,滚动位置、
+    展开的折叠、正开着的弹窗全丢。这里用首屏同一份 `_nav_site_card.html`
+    渲染新卡片,前端把旧节点换掉即可,视觉与 SSR 100% 同源,不必另写一套拼装。
+    """
+    data, err = _json_body(request)
+    if err:
+        return err
+    try:
+        pk = int(data.get('id'))
+    except (TypeError, ValueError):
+        return JsonResponse({'status': 'error', 'message': '无效 id'}, status=400)
+    obj = NavSite.objects.filter(id=pk, archived_at__isnull=True).first()
+    if not obj:
+        return JsonResponse({'status': 'error', 'message': '条目未找到'}, status=404)
+    html = render_to_string('nav/components/_nav_site_card.html',
+                            {'site': obj}, request=request)
+    # 换分类时两边的计数要一起改,否则标题旁的「12」会和实际卡片数对不上。
+    # 直接查库计数,不数 DOM:筛选/懒加载时 DOM 里的数量本就不等于总数。
+    counts = {}
+    for cat in {(data.get('old_category') or '').strip(), obj.category}:
+        if not cat:
+            continue
+        counts[cat] = NavSite.objects.filter(category=cat, archived_at__isnull=True).count()
+    return JsonResponse({'status': 'ok', 'id': obj.id, 'html': html, 'counts': counts,
+                         'category': obj.category, 'subcat': obj.subcat,
+                         'name': obj.name, 'url': obj.url})
 
 
 @require_POST

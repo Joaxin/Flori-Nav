@@ -114,6 +114,54 @@ class GuestPageTests(TestCase):
                                 'favicon': 'https://example.com/f.ico'}, 2)
         self.assertEqual(row2['fav_url'], 'https://example.com/f.ico')
 
+    def test_guest_card_description_renders(self):
+        """访客卡片简介不能空白(2026-12-13)。
+
+        卡片模板读的是 `site.display_description`(模型属性);访客行是普通 dict,
+        缺这个键时 Django 静默渲染空串,整段简介消失。这里钉住:dict 行必须自带
+        同名键,且新旧快照（已清洗 / 未清洗）都能出正确文案。
+        """
+        from django.template.loader import render_to_string
+        from .nav_access import _guest_site_row
+        from .models import NavSite
+
+        row = _guest_site_row({
+            'name': 'Anthropic', 'url': 'https://www.anthropic.com/',
+            'description': 'Anthropic 对话,当前 Opus 5.5',
+        }, 1)
+        self.assertEqual(row['display_description'], 'Anthropic 对话 · 当前 Opus 5.5')
+        html = render_to_string('nav/components/_nav_site_card.html', {'site': row})
+        self.assertIn('Anthropic 对话 · 当前 Opus 5.5', html)
+        self.assertNotIn('<div class="site-desc"></div>', html)
+        # 千分位不许被当成字段分隔符
+        row2 = _guest_site_row({'name': 'M', 'url': 'https://m.example/',
+                                'description': '支持 10,000 字符,上下文很长'}, 2)
+        self.assertEqual(row2['display_description'], '支持 10,000 字符 · 上下文很长')
+        # 与主人端同一文案:模型属性 vs 访客行,两边逐字一致
+        site = NavSite.objects.create(name='Anthropic', url='https://www.anthropic.com/',
+                                      category='工具', description='Anthropic 对话,当前 Opus 5.5')
+        self.assertEqual(site.display_description, row['display_description'])
+
+    def test_guest_page_shows_tidied_description_end_to_end(self):
+        """端到端:公开快照 → 访客页 HTML,简介必须在卡片上(2026-12-13)。
+
+        上面那条用例只验行构造;这里真走一遍 /nav/guest/,防止模板某天又读回
+        一个 dict 里不存在的键、静默渲染空串。
+        """
+        snapshot = {
+            'format': 'nav-public', 'version': 1,
+            'categories': ['工具'],
+            'sites': [{'name': 'Anthropic', 'url': 'https://www.anthropic.com/',
+                       'category': '工具', 'subcat': '',
+                       'description': 'Anthropic 对话,当前 Opus 5.5'}],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / 'nav-public.json'
+            path.write_text(json.dumps(snapshot, ensure_ascii=False), encoding='utf-8')
+            with mock.patch('nav.nav_access._public_snapshot_path', return_value=path):
+                html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        self.assertIn('Anthropic 对话 · 当前 Opus 5.5', html)
+
     @staticmethod
     def _guest_style(html):
         import re

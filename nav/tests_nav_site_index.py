@@ -104,12 +104,14 @@ class BuildSubcatTreeTests(SimpleTestCase):
         self.assertEqual('navSub23_1_2', leaves[1]['anchor'])
         self.assertEqual('A / 子一', leaves[0]['full'])
 
-    def test_direct_sites_become_first_node_with_empty_anchor(self):
+    def test_direct_sites_become_first_node_with_anchor(self):
+        # 2026-12-13：未分类块也要给锚点——左侧目录会为它渲染「未分类」条目，
+        # 锚点为空时 href 变成 "#"，整理模式把卡片拖上去找不到落点。
         subs = {'': [9, 10], 'A / 子': [1]}
         tree = _build_subcat_tree(subs, 1)
         self.assertEqual('', tree[0]['parent'])
         self.assertEqual(2, tree[0]['count'])
-        self.assertEqual('', tree[0]['anchor'])
+        self.assertEqual('navSubU1', tree[0]['anchor'])
         self.assertEqual('', tree[0]['leaves'][0]['leaf'])
         self.assertEqual('navSub1_2', tree[1]['anchor'])   # 直属站点占了第 1 位
 
@@ -131,3 +133,15 @@ class BuildSubcatTreeTests(SimpleTestCase):
         tree = _build_subcat_tree({'甲 > 乙': [1]}, 1)
         self.assertEqual('甲', tree[0]['parent'])
         self.assertEqual('乙', tree[0]['leaves'][0]['leaf'])
+
+
+class GuestSubcatTreeParityTests(SimpleTestCase):
+    """访客页走 _guest_subcat_tree，锚点必须和主人页同口径（双端一致）。"""
+
+    def test_unclassified_anchor_matches_owner_side(self):
+        from .nav_access import _guest_subcat_tree
+        subs = {'': [9], 'A / 子': [1]}
+        owner = _build_subcat_tree(subs, 2)
+        guest = _guest_subcat_tree(subs, 2)
+        self.assertEqual([n['anchor'] for n in owner], [n['anchor'] for n in guest])
+        self.assertEqual('navSubU2', guest[0]['anchor'])

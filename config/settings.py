@@ -24,6 +24,19 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 _ENV_FILE = Path(os.environ.get('SFLORA_ENV_FILE') or (BASE_DIR / '.env'))
 load_env_file(_ENV_FILE, os.environ)
 
+# 跑测试时把本机 .env 里"会改变被测行为"的开关摘掉（2026-12-13）。
+# 起因：配了 NAV_WRITE_TOKEN 的机器上，测试客户端没带令牌 → 全被判成访客，
+# 「主人页有 X」这类用例一次假失败 300+ 条，而且和提交内容无关，别人复现不了。
+# 测试走内存 SQLite、不碰线上数据，这类环境开关也应回到"未配置"的默认态：
+#   - NAV_WRITE_TOKEN：要令牌的用例自己 patch 环境变量
+#     （见 tests_nav_identity / tests_nav_link_fix / tests_nav_quiz）；
+#   - NAV_MINIFIED_JS：构建期产物开关，本机跑过一次 build 之后会一直生效，
+#     让「测试默认用可读源码」的断言失效（tests_nav_markup）。
+_TEST_RUN = ('test' in sys.argv) or any('pytest' in str(a) for a in sys.argv[:2])
+if _TEST_RUN:
+    for _env_key in ('NAV_WRITE_TOKEN', 'NAV_MINIFIED_JS'):
+        os.environ.pop(_env_key, None)
+
 
 def _env_bool(name, default=False):
     raw = os.environ.get(name)
