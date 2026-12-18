@@ -7,10 +7,8 @@
 ⚠️ 改行为去对应域模块;新增名字记得同时加进下面的 import 列表。
 """
 
-# 原 import 头保留:`patch('nav.views.requests.get')` 这类**模块对象**的 patch
-# 是直接改 requests.get,与哪个模块 import 无关;但常量(NAV_TOOL_MAX_BYTES /
-# DEFAULT_SITES)与函数(_nav_check_link)的 patch 必须打在真正读取它的模块上,
-# 已在 2026-11-07 迁到 views_nav_tools / views_nav_base / views_nav_check。
+# 保留 import：patch('nav.views.requests.get') 依赖模块对象；常量/函数 patch 须打在
+# 真正读取它的模块（views_nav_tools / views_nav_base / views_nav_check）。
 import base64
 import json
 import logging
@@ -49,7 +47,7 @@ from .views_nav_base import (
 from .views_nav_sites import (
     _HYGIENE_TRACK_KEYS, _HYGIENE_TRACK_PREFIXES, _archive_flag, _hygiene_url, _nav_dup_key,
     api_nav_alt_swap, api_nav_archive, api_nav_batch, api_nav_click, api_nav_category_body,
-    api_nav_duplicates, api_nav_guest_scope, api_nav_link_index,
+    api_nav_duplicates, api_nav_guest_scope, api_nav_link_index, api_nav_check_url,
     api_nav_hygiene, api_nav_category_unhide, api_nav_site_tree, api_nav_site_card, nav_add,
     nav_category_order, nav_category_rename, nav_subcat_rename, nav_delete, nav_edit, nav_fetch_meta, nav_move,
     nav_restore, nav_site_order, nav_site_pin, nav_site_swap, nav_sites,
@@ -88,6 +86,6 @@ from .views_nav_pet import (
     _PET_GEO_CACHE_TTL, _PET_GEO_TIMEOUT, _pet_ai_status, _pet_geo_pick, _pet_geo_score,
     _pet_geo_strip_suffix, api_nav_pet_ai_config, api_nav_pet_balance, api_nav_pet_brief,
     api_nav_pet_chat, api_nav_pet_quick, api_nav_pet_daily_en, api_nav_pet_geo,
-    api_nav_pet_ip_geo, api_nav_pet_weather,
+    api_nav_pet_ip_geo, api_nav_pet_weather, api_nav_pet_forecast,
     api_nav_pet_whisper,
 )  # noqa: F401

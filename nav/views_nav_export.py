@@ -101,9 +101,7 @@ def nav_export_bookmark(request):
         subs = by_cat[cat]
         lines.append(f'<DT><H3>{_html_escape(cat)}</H3>')
         lines.append('<DL><p>')
-        # 二级/三级 → 嵌套文件夹;直属站点(_render_subtree 里已按 direct 追加)
-        # ⚠️ 别再在外面补一遍 subs[''] —— 2026-11-17 复核发现两处都写,
-        # 无小分类的站点在导出的书签里会出现两次(实测 422 个站点导出 428 条)。
+        # 二级/三级 → 嵌套文件夹；⚠️ 直属站点已由 _render_subtree 按 direct 追加，勿再补 subs[''] 否则重复
         _render_subtree(subs, lines)
         lines.append('</DL><p>')
     lines.append('</DL><p>')
@@ -163,16 +161,20 @@ def nav_import(request):
             _u = _normalize_nav_url(item.get('url'))
             if _u:
                 _need.append(_u)
-    old_desc = dict(NavSite.objects.filter(url__in=_need).values_list('url', 'description')) if _need else {}
-    existing_builtin_urls = set(
-        NavSite.objects.filter(url__in=_need, is_builtin=True).values_list('url', flat=True)
-    ) if _need else set()
+    existing_rows = {} if wipe else {
+        row.url: row for row in NavSite.objects.filter(url__in=_need)
+    }
+    old_desc = {u: row.description for u, row in existing_rows.items()}
+    existing_builtin_urls = {u for u, row in existing_rows.items() if row.is_builtin}
     with transaction.atomic():
         if wipe:
             wiped_count = NavSite.objects.count()
             NavSite.objects.all().delete()
+            existing_rows = {}
             old_desc = {}
             existing_builtin_urls = set()
+        to_create, to_update, by_url = [], [], {}
+        dirty_fields = set()
         for item in sites:
             if not isinstance(item, dict):
                 continue
@@ -181,18 +183,14 @@ def nav_import(request):
             if not name or not url:
                 continue
             incoming_builtin = bool(item.get('is_builtin')) and url in builtin_urls
-            # 浏览器书签/第三方书签的 JSON 不带 is_builtin。同 URL 命中内置站点时，
-            # 不能拿它改名换分类，否则「内置网站」会被拆成多组（2026-12-05 用户截图）。
-            # 只有本应用自己导出的备份（行上带 is_builtin: true）才允许更新内置条目。
+            # 同 URL 命中内置站点时，仅自带 is_builtin: true 的本应用备份允许更新，防止内置分组被拆散。
             if url in existing_builtin_urls and not incoming_builtin:
                 skipped_builtin += 1
                 continue
             defaults = _site_defaults(item)
             if incoming_builtin:
                 defaults['is_builtin'] = True
-            # 有了「导入时抓简介」之后,payload 一定带 description。两种东西不能盖掉真简介:
-            #   1) 空串(没勾抓取 / 抓取失败);
-            #   2) 「书签分类:xxx」兜底文案(浏览器书签没有 <DD> 时前端填的占位)。
+            # 空串与「书签分类:xxx」占位文案不能覆盖已有真简介
             desc_in = defaults['description']
             if not desc_in or not _nav_real_description(desc_in):
                 old = old_desc.get(url)
@@ -200,11 +198,39 @@ def nav_import(request):
                     defaults.pop('description')          # 空串不覆盖任何非空简介
                 elif old and _nav_real_description(old):
                     defaults.pop('description')          # 兜底文案不覆盖真简介
-            _, created = NavSite.objects.update_or_create(url=url, defaults=defaults)
-            if created:
-                created_count += 1
+            target = by_url.get(url)
+            if target is None:
+                target = existing_rows.get(url)
+                if target is None:
+                    target = NavSite(url=url, **defaults)
+                    to_create.append(target)
+                    created_count += 1
+                else:
+                    for key, value in defaults.items():
+                        setattr(target, key, value)
+                    target.pk = None   # 走 INSERT ... ON CONFLICT(url) DO UPDATE,避开 pk 冲突
+                    existing_rows[url] = target
+                    to_update.append(target)
+                    updated_count += 1
+                by_url[url] = target
             else:
+                # 同一批里重复 URL:按出现顺序覆盖前一条,计数与逐条 upsert 一致
+                for key, value in defaults.items():
+                    setattr(target, key, value)
                 updated_count += 1
+            dirty_fields.update(defaults.keys())
+        if to_create:
+            NavSite.objects.bulk_create(to_create)
+        if to_update and dirty_fields:
+            NavSite.objects.bulk_create(
+                to_update, update_conflicts=True, unique_fields=['url'],
+                update_fields=sorted(dirty_fields))
+        if created_count or updated_count or wiped_count:
+            try:
+                from .signals import schedule_snapshot_refresh
+                schedule_snapshot_refresh()
+            except Exception:
+                pass
         for item in tools:
             if not isinstance(item, dict):
                 continue

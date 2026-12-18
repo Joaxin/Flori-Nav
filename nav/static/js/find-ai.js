@@ -1,13 +1,6 @@
-/* AI 找网站 + 无 API 手动模式 + 点击统计/按常用度排序——从 nav_sites.html 拆出的第二刀(2026-10-25,渐进拆分,同 pet.js 模式)。
-   与主脚本(nav_sites.html 内联)的边界约定:
-   - 本块自带 csrf()/post()/esc() 小工具(原块即自包含,逐行照搬;post 取 cookie 里的 csrftoken,
-     esc 连引号一起转——结果要拼进 value="..."/onclick 属性,见下方原注释);
-   - showToast 由主脚本挂的 window.navToast 取用(pet.js 同款);
-   - AI 相关 URL 走模板渲染的 JSON 配置岛 #navAiUrls(静态文件里禁模板标签);
-   - 桌宠联动只经 window.navPetState/navPetSay/petNotify 判存调用;对外暴露
-     window.navAiOpen/navAiRenderDrafts/navAiGenerate/navCopyText/navManualPrompt/
-     navManualParse/navAiImport/navApplyUsageSort/navToggleUsageSort(原样保留)。
-   本文件随导航页加载,不依赖 searchapp/content_engine(模块移植规则)。*/
+/* AI 找网站 + 无 API 手动模式 + 点击统计/按常用度排序。
+   csrf/post/esc 自带；toast 走 navToast；URL 读 #navAiUrls；桌宠联动经 window.navPetState/navPetSay/petNotify 判存调用。
+   对外：navAiOpen/navAiRenderDrafts/navAiGenerate/navCopyText/navManualPrompt/navManualParse/navAiImport/navApplyUsageSort/navToggleUsageSort。 */
 jQuery(function ($) {
     'use strict';
     const showToast = window.navToast;
@@ -20,10 +13,7 @@ jQuery(function ($) {
     // 站点名或 AI 候选名带一个 " 就把属性剪断了,引号必须一起转
     const esc = s => $('<div>').text(s == null ? '' : String(s)).html().replace(/"/g, '&quot;');
 
-    // 浏览器原生 alert 已全站下线(2026-10-30)。提示走主脚本挂的 window.navToast,而且必须
-    // 经 window 现取 + 判存(裸引用闭包里的 showToast 一旦不在就静默失效——本模块反复踩过);
-    // toast 是页面底部浮层,AI 弹窗内容很长时用户正盯着中间,所以同一句话再落进弹窗内已有的
-    // 状态行/预览区顶部,两处一起给。where: 'manual'=手动模式状态行 / 'preview'=预览区顶部。
+    // 原生 alert 已下线；toast 走 window.navToast 现取判存，并同步写进弹窗状态行/预览顶部（where: 'manual'|'preview'）。
     function aiSay(msg, where) {
         if (where === 'manual') {
             const $s = $('#navManualStatus');
@@ -43,42 +33,10 @@ jQuery(function ($) {
 
     // ===== AI 找网站 =====
     // 接口配置只在顶栏「AI 接口」弹窗一处,这里不再重复展示/拉取配置状态(2026-10-29 用户要求)
-    // 2026-12-02:分类模型从全站「AI 接口」搬到这里 —— 在哪个界面用 AI,就在哪儿选模型。
-    function navAiClassifySay(text, cls) {
-        const el = document.getElementById('navAiClassifyHint');
-        if (!el) return;
-        el.textContent = text;
-        el.className = 'small ' + (cls || 'text-muted');
-    }
-    function navAiLoadClassifyModel() {
-        const input = document.getElementById('petAiModelClassify');
-        if (!input || !AI_URLS.config) return;
-        fetch(AI_URLS.config, {headers: {'Accept': 'application/json'}}).then(r => r.json()).then(function(d) {
-            if (!d || d.status !== 'ok') return;
-            if (document.activeElement !== input) input.value = d.model_classify || '';
-            navAiClassifySay(d.model_classify
-                ? ('当前：分类用 ' + d.model_classify)
-                : '只影响分类，留空 = 跟随 AI 接口里的默认模型；建议选低温、稳定的模型。');
-            if (window.petAiTaskModelRefresh) window.petAiTaskModelRefresh(d.base_url || '');
-        }).catch(function() {});
-    }
-    $('#petAiModelClassify').on('change', function() {
-        const input = this;
-        const value = String(input.value || '').trim();
-        navAiClassifySay('正在保存分类模型…');
-        post(AI_URLS.config, {model_classify: value}).then(r => r.json()).then(function(d) {
-            if (!d || d.status !== 'ok') throw new Error((d && d.message) || '保存失败');
-            navAiClassifySay(value ? ('✓ 已保存：分类用 ' + value) : '✓ 已保存：分类跟随默认模型', 'text-success');
-            if (window.navToast) window.navToast(value ? ('分类模型已保存：' + value) : '分类模型已恢复为默认');
-        }).catch(function(err) {
-            navAiClassifySay('✗ 分类模型没保存：' + ((err && err.message) || '网络错误'), 'text-danger');
-        });
-    });
     window.navAiOpen = function() {
         $('#navAiProxy').val(localStorage.getItem('navAiProxy') || '');
         navAiSyncSubs();
         navAiFootState(navAiDrafts.length);
-        navAiLoadClassifyModel();
         bootstrap.Modal.getOrCreateInstance(document.getElementById('navAiModal')).show();
     };
     function navAiFootState(n) {
@@ -241,20 +199,20 @@ jQuery(function ($) {
             .then(r => r.json()).then(d => {
                 $('#navAiImporting').remove();
                 if (d.status !== 'ok') { aiSay(d.message || '导入失败', 'preview'); navAiFootState(picked.length); return; }
-                let html = '<div class="alert alert-success py-2 mb-2">✅ 成功入库 ' + d.imported.length + ' 条(已自动抓取标题与图标)。'
+                let html = '<div class="alert alert-success py-2 mb-2"><i class="fas fa-circle-check me-1"></i>成功入库 ' + d.imported.length + ' 条(已自动抓取标题与图标)。'
                          + '<span class="ms-1 text-muted" id="navAiReloadHint">4 秒后自动刷新,</span>'
                          + '<a href="javascript:location.reload()" class="alert-link">立即刷新</a></div>';
                 if (d.dead.length) {
-                    html += '<div class="alert alert-warning py-2 small mb-2">⛔ 以下 ' + d.dead.length
+                    html += '<div class="alert alert-warning py-2 small mb-2"><i class="fas fa-ban me-1"></i>以下 ' + d.dead.length
                          + ' 条测活失败,未导入(可能是 AI 记错或需代理):<br>'
                          + d.dead.map(x => esc(x.name) + ' — ' + esc(x.reason)).join('<br>') + '</div>';
                 }
                 if (d.duplicates.length) {
-                    html += '<div class="alert alert-secondary py-2 small mb-2">♻ 以下 ' + d.duplicates.length
+                    html += '<div class="alert alert-secondary py-2 small mb-2"><i class="fas fa-rotate-left me-1"></i>以下 ' + d.duplicates.length
                          + ' 条与已有站点同域名,已跳过:' + esc(d.duplicates.map(x => x.name).join('、')) + '</div>';
                 }
                 if (d.truncated) {
-                    html += '<div class="alert alert-warning py-2 small mb-2">✂ 另有 ' + d.truncated
+                    html += '<div class="alert alert-warning py-2 small mb-2"><i class="fas fa-scissors me-1"></i>另有 ' + d.truncated
                          + ' 条超出单次 20 条上限未处理(' + esc((d.truncated_names || []).join('、'))
                          + '),可分批导入。</div>';
                 }
@@ -278,10 +236,8 @@ jQuery(function ($) {
             .catch(() => { $('#navAiImporting').remove(); aiSay('导入请求失败', 'preview'); navAiFootState(picked.length); });
     };
 
-    // ===== 点击统计:卡片被打开时埋点(星标/编辑/删除按钮除外) =====
-    // ⚠️ 委托与卡片包装(_nav_site_card.html)的属性名必须一致:旧代码找的属性
-    //    卡片上根本没有,埋点端点从未被调用、click_count 恒 0(2026-10-06 修复)
-    //    回归测试盯着这一行,改属性名要两边同步(nav/tests.py NavClickStatTests)
+    // ===== 点击统计：星标/编辑/删除按钮除外 =====
+    // ⚠️ 属性名必须与 _nav_site_card.html 一致，改动需同步 NavClickStatTests。
     document.addEventListener('click', function(ev) {
         const a = ev.target.closest('a.site-card');
         if (!a) return;
@@ -298,9 +254,8 @@ jQuery(function ($) {
         if (localStorage.getItem('navSortMode') === 'usage') navApplyUsageSort();
     }, true);
 
-    // ===== 卡片排序(设置 → 排序里的下拉,本机生效) =====
-    // ⚠️ 行有三种标记(小分类 .cat-body.row / 大类直属 .nav-cat > .row.g-2 / 嵌套 .cat-body > .row.g-2),
-    //    排序实现落在 stars-filter.js,这里只保留旧全局名给点击埋点与兼容代码调用。
+    // ===== 卡片排序：实现落在 stars-filter.js，这里只保留旧全局名 =====
+    // 行有三种标记：小分类 .cat-body.row / 大类直属 .nav-cat > .row.g-2 / 嵌套 .cat-body > .row.g-2
     window.navApplyUsageSort = function() {
         if (window.navApplySiteSort) window.navApplySiteSort('usage');
     };

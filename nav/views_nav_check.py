@@ -198,9 +198,11 @@ def _nav_check_link(url, proxy, timeout=None):
     # elapsed_ms:卡片状态点的"耗时"数据源。只量到响应头为止(stream=True 不读正文),
     # 所以这是"可达性耗时",不是整页加载时间。
     started = time.perf_counter()
-    entry = {'url': url, 'ok': False, 'status': None, 'error': ''}
+    entry = {'url': url, 'ok': False, 'status': None, 'error': '',
+             'verdict': 'suspect', 'confidence': 0, 'env_error': False}
     if urlparse(url).scheme not in ('http', 'https'):
         entry['error'] = '仅支持 http/https'
+        entry['confidence'] = 0
         return entry
     per_timeout = timeout if isinstance(timeout, int) and timeout > 0 else NAV_LINK_TIMEOUT
     # allow_redirects=False + 手动跟随:requests 自己不判 IP 段,一个公网站点 302 到
@@ -220,6 +222,7 @@ def _nav_check_link(url, proxy, timeout=None):
                     resp.close()
                 entry['error'] = str(exc)
                 entry['blocked'] = True
+                entry['verdict'] = 'blocked'
                 entry['ms'] = int((time.perf_counter() - started) * 1000)
                 return entry
             resp = requests.get(current, **kwargs)
@@ -236,20 +239,63 @@ def _nav_check_link(url, proxy, timeout=None):
             hops += 1
             current = urljoin(current, location.strip())
         try:
-            entry['status'] = resp.status_code
+            code = resp.status_code
+            entry['status'] = code
             # 跳到第 3 跳仍是 3xx / 最终响应 3xx = 没有真正落地页,不算存活
-            entry['ok'] = resp.status_code < 300
-            if not entry['ok']:
-                entry['error'] = f'HTTP {resp.status_code}' + (
+            entry['ok'] = code < 300
+            if entry['ok']:
+                entry['verdict'] = 'alive'
+                entry['confidence'] = 100
+            else:
+                entry['error'] = f'HTTP {code}' + (
                     '(重定向层数超限)' if exhausted else
-                    ('(重定向无目标)' if 300 <= resp.status_code < 400 else ''))
+                    ('(重定向无目标)' if 300 <= code < 400 else ''))
+                if code in (404, 410):
+                    entry['verdict'] = 'dead'
+                    entry['confidence'] = 95
+                elif 300 <= code < 400:
+                    entry['verdict'] = 'dead'
+                    entry['confidence'] = 80
+                elif code >= 500:
+                    # 5xx 可能是机房/源站临时抽风,不是站没了
+                    entry['verdict'] = 'suspect'
+                    entry['confidence'] = 45
+                else:
+                    # 401/403/429 等:站点还活着,只是拒绝/限流;不能当死链
+                    entry['verdict'] = 'suspect'
+                    entry['confidence'] = 60
             moved = _nav_detect_moved(resp, current)
             if moved:
                 entry['moved'] = moved
         finally:
             resp.close()
     except requests.exceptions.RequestException as exc:
-        entry['error'] = exc.__class__.__name__
+        name = exc.__class__.__name__
+        entry['error'] = name
+        # 网络层失败与 HTTP 404 不同:超时/连接失败/代理挂了都可能只是检测环境问题。
+        lower = name.lower()
+        if 'proxy' in lower:
+            entry['verdict'] = 'suspect'
+            entry['confidence'] = 10
+            entry['env_error'] = True
+        elif 'timeout' in lower:
+            entry['verdict'] = 'suspect'
+            entry['confidence'] = 40
+            entry['env_error'] = True
+        elif 'ssl' in lower or 'certificate' in lower:
+            entry['verdict'] = 'suspect'
+            entry['confidence'] = 55
+        elif 'nameresolution' in lower or 'dns' in lower or 'getaddrinfo' in lower:
+            entry['verdict'] = 'suspect'
+            entry['confidence'] = 35
+            entry['env_error'] = True
+        elif 'connection' in lower or 'reset' in lower:
+            entry['verdict'] = 'suspect'
+            entry['confidence'] = 45
+            entry['env_error'] = True
+        else:
+            entry['verdict'] = 'suspect'
+            entry['confidence'] = 50
     entry['ms'] = int((time.perf_counter() - started) * 1000)
     return entry
 
@@ -314,7 +360,9 @@ def nav_link_check(request):
     except Exception as exc:
         # 落库失败不影响这一轮的测活结果给用户(角标少更新一次而已)
         logger.warning('体检结果落库失败:%s', exc)
-    return JsonResponse({'status': 'success', 'results': results})
+    accuracy, env_suspect = _nav_batch_accuracy(results)
+    return JsonResponse({'status': 'success', 'results': results,
+                         'accuracy': accuracy, 'environment_suspect': env_suspect})
 
 
 def _nav_check_links(urls, proxy, budget, timeout=None):
@@ -346,7 +394,50 @@ def _nav_check_links(urls, proxy, budget, timeout=None):
     for u in urls:
         entries.setdefault(u, {'url': u, 'ok': False, 'status': None,
                                'error': 'Timeout', 'skipped': True})
+    _nav_apply_batch_confidence(entries)
     return entries
+
+
+def _nav_apply_batch_confidence(entries):
+    """整批看环境:代理没开/断网时全部超时或连接失败,不能按单条失败判死。
+    同一批里 ≥70% 且至少 2 条都是网络层错误(或出现 ProxyError) → 标环境可疑,
+    把剩余失败条目的可信度压到 15,前端显示「疑似」且不写体检记录。"""
+    tested = [e for e in entries.values()
+              if isinstance(e, dict) and not e.get('skipped') and not e.get('blocked')]
+    if not tested:
+        return
+    net_bad = [e for e in tested
+               if not e.get('ok') and e.get('env_error') and e.get('verdict') != 'dead']
+    proxy_bad = any('ProxyError' in str(e.get('error') or '') for e in tested)
+    env_suspect = proxy_bad or (
+        len(tested) >= 2 and len(net_bad) >= 2 and len(net_bad) * 100 >= len(tested) * 70)
+    if not env_suspect:
+        return
+    for e in tested:
+        if not e.get('ok') and e.get('verdict') != 'dead':
+            e['verdict'] = 'suspect'
+            e['confidence'] = min(int(e.get('confidence') or 15), 15)
+            e['env_suspect'] = True
+
+
+def _nav_batch_accuracy(results):
+    """返回 (准确率整数或 None, 是否环境可疑)。按每条结果的可信度求均值:
+    2xx=100, 404/410=95, 其他 4xx=60, 5xx=45, 网络失败 35~55, 代理/环境异常=15。"""
+    confs = []
+    env_suspect = False
+    for r in results or []:
+        if not isinstance(r, dict) or r.get('skipped') or r.get('blocked'):
+            continue
+        if r.get('env_suspect'):
+            env_suspect = True
+        val = r.get('confidence')
+        if isinstance(val, int):
+            confs.append(max(0, min(100, val)))
+        elif 'verdict' in r:
+            confs.append(100 if r.get('ok') else 50)
+    if not confs:
+        return None, env_suspect
+    return int(round(sum(confs) / len(confs))), env_suspect
 
 
 def _record_link_checks(results):
@@ -359,7 +450,10 @@ def _record_link_checks(results):
                and not r.get('skipped')
                # blocked 是安全策略的结论(内网地址一律不发请求),不是"这个站坏了":
                # 不写库,免得用户在体检记录里看到一堆无从处理的"打不开"
-               and not r.get('blocked')}
+               and not r.get('blocked')
+               # suspect = 网络层失败/5xx/403/代理异常等低可信结果:不能写成"打不开",
+               # 否则没开代理跑一轮会把整库卡片都误标成死链,还灌满体检篮
+               and r.get('verdict') != 'suspect'}
     if not checked:
         return
     now = timezone.now()

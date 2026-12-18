@@ -1,16 +1,6 @@
-/* 2026-11-24:通用「浮层可拖动 / 可缩放」共享模块。
- *
- * 背景:游客端「自带 Key·仅本机」面板(#navGuestAiPanel)和主人端 Bootstrap 弹窗
- * 原来都不能拖;两端各自造一套会更乱,所以抽这一份,两端共用。
- *
- * 用法:
- *   window.NavModalMove.enable(el, handle)        —— 按住 handle(通常是标题栏)拖动 el
- *   window.NavModalMove.resize(el, cornerEl)      —— 拖右下角改 el 尺寸
- *   所有 .modal 在 shown.bs.modal 时自动挂载;根节点带 data-no-resize 的不给缩放角。
- *
- * 约定:拖动/缩放都落 left/top/width/height 像素,清掉 transform 与居中 margin,
- * 结束后夹在视口内,不写全局配置、不发请求。
- */
+/* 通用「浮层可拖动 / 可缩放」共享模块（主客两端共用）。
+   用法：NavModalMove.enable(el, handle) / resize(el, cornerEl)；所有 .modal 在 shown.bs.modal 自动挂载，data-no-resize 跳过缩放角。
+   拖动/缩放写 left/top/width/height 像素并清 transform/margin，结束后夹在视口内。 */
 (function () {
     'use strict';
     if (window.NavModalMove) return;
@@ -91,25 +81,32 @@
         corner.addEventListener('pointercancel', stop);
     }
 
-    function autoMountModals() {
-        document.querySelectorAll('.modal').forEach(function (m) {
-            var dlg = m.querySelector('.modal-dialog');
-            var head = m.querySelector('.modal-header');
-            if (!dlg || !head) return;
-            m.addEventListener('shown.bs.modal', function () {
-                enable(dlg, head);
-                if (!m.hasAttribute('data-no-resize') && dlg.querySelector('.nav-resize-corner') === null) {
-                    var c = document.createElement('span');
-                    c.className = 'nav-resize-corner';
-                    dlg.appendChild(c);
-                    resize(dlg, c);
-                }
-                dlg.style.maxHeight = 'calc(100vh - 24px)';
-            });
-        });
+    function mountModal(m) {
+        if (!m || m.__navMoveMounted) return;
+        m.__navMoveMounted = true;
+        var dlg = m.querySelector('.modal-dialog');
+        var head = m.querySelector('.modal-header');
+        if (!dlg || !head) return;
+        enable(dlg, head);
+        if (!m.hasAttribute('data-no-resize') && dlg.querySelector('.nav-resize-corner') === null) {
+            var c = document.createElement('span');
+            c.className = 'nav-resize-corner';
+            dlg.appendChild(c);
+            resize(dlg, c);
+        }
+        dlg.style.maxHeight = 'calc(100vh - 24px)';
     }
 
-    window.NavModalMove = { enable: enable, resize: resize };
+    // 监听 document 的 shown.bs.modal，静态与首次打开才创建的动态弹窗都能挂上拖拽与缩放角。
+    function autoMountModals() {
+        document.querySelectorAll('.modal.show').forEach(mountModal);
+    }
+
+    window.NavModalMove = { enable: enable, resize: resize, mount: mountModal };
+    document.addEventListener('shown.bs.modal', function (ev) {
+        var m = ev.target && ev.target.closest ? ev.target.closest('.modal') : null;
+        if (m) mountModal(m);
+    });
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', autoMountModals);
     } else {

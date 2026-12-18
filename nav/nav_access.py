@@ -16,6 +16,7 @@
 (见 tests_nav_guest.test_guest_page_is_readonly_and_zero_queries)。
 """
 
+import hashlib
 import json
 from pathlib import Path
 from urllib.parse import urlparse
@@ -23,6 +24,7 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.http import JsonResponse
 from django.shortcuts import render
+from .page_cache import render_nav_page
 from django.views.decorators.http import require_POST
 
 from nav.textfmt import tidy_description
@@ -105,9 +107,7 @@ def _guest_site_row(site, index):
         f'https://www.google.com/s2/favicons?domain={hostname}&sz=32'
         if hostname else ''
     )
-    # 卡片模板读的是 site.display_description(模型属性);快照行是普通 dict,
-    # 取不到这个键会渲染成空串 —— 访客卡片的简介整块消失。这里补上同名键;
-    # 快照里的 description 已由导出命令清洗过,tidy 是幂等的,旧快照也能兜住。
+    # 快照补 display_description（卡片模板读此键）；description 已清洗，tidy 幂等。
     row['display_description'] = tidy_description(row.get('description') or '')
     return row
 
@@ -162,9 +162,7 @@ def _guest_groups(snapshot):
     sites = snapshot.get('sites') or []
     cats = snapshot.get('categories') or []
     rows = [_guest_site_row(s, i) for i, s in enumerate(sites, 1) if isinstance(s, dict)]
-    # 2026-12-13 双端一致:快照按 id 落盘,但主人拖拽后写的是 order。
-    # 之前这里直接吃快照顺序,主人重排过、访客页还是建档顺序。
-    # 与主人页 nav_sites 的 `order asc nulls last` 同口径,未排过的退回快照位置。
+    # 与主人页同口径按 order 排序（nulls last），未排过的退回快照位置。
     rows.sort(key=lambda r: (r.get('order') is None,
                              r.get('order') if isinstance(r.get('order'), int) else 0,
                              r['pk']))
@@ -195,6 +193,14 @@ def _guest_groups(snapshot):
     return groups, order
 
 
+def _raw_public_snapshot():
+    """读快照原始字节;缺失/不可读返回空字节。用于内容摘要缓存键。"""
+    try:
+        return _public_snapshot_path().read_bytes()
+    except (OSError, ValueError):
+        return b''
+
+
 def nav_render_guest(request):
     """访客态:与主人页同一套模板(nav_sites.html),同一套卡片和桌宠。
 
@@ -203,26 +209,42 @@ def nav_render_guest(request):
     - 模板输出 nav_guest_mode,前端据此隐藏所有写入口并拦截 /api/nav/ 请求,
       并显示「主人登录」入口。网址仍然是 /nav/。
     """
-    snapshot = _load_public_snapshot()
-    groups, order = _guest_groups(snapshot)
-    context = {
-        'nav_base_template': getattr(settings, 'NAV_BASE_TEMPLATE', 'nav/base.html'),
-        'nav_guest_mode': True,
-        'groups': groups,
-        'total': len(snapshot.get('sites') or []),
-        'archived': [],
-        'all_categories': order,
-        'cat_items': [(c, False) for c in order],
-        'hidden_cats': [],
-        'hidden_site_count': 0,
-        'hidden_cat_names': [],
-        'tools': [],
-        'nav_cat_subs_json': '{}',
-        'search_engines': NAV_SEARCH_ENGINES,
-        'nav_token_enabled': False,
-        'nav_site_urls': {},
-    }
-    return render(request, 'nav/nav_sites.html', context)
+    raw = _raw_public_snapshot()
+    digest = hashlib.blake2b(raw, digest_size=16).hexdigest() if raw else 'empty'
+
+    def build_context():
+        try:
+            snapshot = json.loads(raw.decode('utf-8')) if raw else {}
+            if not isinstance(snapshot, dict):
+                snapshot = {}
+        except (UnicodeDecodeError, ValueError):
+            snapshot = {}
+        groups, order = _guest_groups(snapshot)
+        return {
+            'nav_base_template': getattr(settings, 'NAV_BASE_TEMPLATE', 'nav/base.html'),
+            'nav_guest_mode': True,
+            'groups': groups,
+            'total': len(snapshot.get('sites') or []),
+            'archived': [],
+            'all_categories': order,
+            'cat_items': [(c, False) for c in order],
+            'hidden_cats': [],
+            'hidden_site_count': 0,
+            'hidden_cat_names': [],
+            'tools': [],
+            'nav_cat_subs_json': '{}',
+            'search_engines': NAV_SEARCH_ENGINES,
+            'nav_token_enabled': False,
+            'nav_ai_configured': False,
+            'nav_ai_check_failed': False,
+            'nav_site_urls': {},
+        }
+
+    return render_nav_page(
+        request, 'nav/nav_sites.html',
+        fingerprint=('guest', digest),
+        context_factory=build_context,
+    )
 
 
 @require_POST

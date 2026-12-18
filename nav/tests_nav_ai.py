@@ -1,9 +1,31 @@
-# nav/tests_nav_ai.py
-"""AI 找站 / 生成 / 导入 / 配置 / 元数据抓取 / 域名迁移检测(2026-11-07 从 nav/tests.py 按域拆出)。
+"""AI 域测试(合并自原 tests_nav_ai / ai_classify / ai_suggest)。
 
-只跑本域:`python manage.py test nav.tests_nav_ai`;公共底座见 `tests_nav_common.py`。
+覆盖:AI 找站/生成/导入/配置/模型探测/元数据抓取/域名迁移检测、
+AI 分类与标签建议、添加站点时的录入建议。
 """
+
+import json
+
+from .ai import (AiNotConfigured, build_classify_prompts, build_site_prompts, parse_classify_result)
+from unittest.mock import patch
+from django.test import TestCase
+from django.urls import reverse
+from .ai import _clean_assist_links, build_site_assist_prompts, parse_site_assist
+from .models import NavAiConfig, NavCategory, NavSite
+
 from .tests_nav_common import (
+    NAV_DIR,
+    nav_text,
+    read_text,
+    static_text,
+    strip_js_comments,
+    strip_css_comments,
+    strip_html_comments,
+    strip_django_comments,
+    strip_comments,
+    function_body,
+    slice_between,
+    css_rules,
     NavAiConfig,
     NavSite,
     SimpleUploadedFile,
@@ -22,9 +44,6 @@ class NavFetchMetaTests(TestCase):
         from .views import _seed_nav_sites
         _seed_nav_sites()
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def _mock_response(self, html, url='https://example.com/'):
         from unittest import mock
@@ -572,6 +591,11 @@ class NavAiModelsTests(TestCase):
     浏览器直连本机网关会被 CORS / 混合内容拦住,所以这段逻辑必须在后端。
     """
 
+    def setUp(self):
+        patcher = mock.patch('nav.views_nav_ai.AI_PROBE_RETRY_DELAY', 0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def _post(self, payload):
         return self.client.post(reverse('api_nav_ai_models'), data=json.dumps(payload),
                                 content_type='application/json')
@@ -775,6 +799,15 @@ class NavAiModelsTests(TestCase):
                       'api/nav/ai/logs/'):
             self.assertIn(token, html)
         self.assertNotIn('留空 = 默认模型', html)   # 默认项只在下拉里出现一次
+        # 2026-12-18:分类模型从「AI 找网站」移入「AI 接口 → 分场景模型」折叠区
+        pet_modal = html.split('id="petAiModal"', 1)[1].split('id="navAiModal"', 1)[0]
+        self.assertIn('id="petAiModelClassify"', pet_modal)
+        self.assertIn('分场景模型（可选）', pet_modal)
+        nav_modal = html.split('id="navAiModal"', 1)[1].split('id="navAiClassifyModal"', 1)[0]
+        self.assertNotIn('id="petAiModelClassify"', nav_modal)
+        self.assertIn('id="navAiClassifyHint"', pet_modal)
+        self.assertIn('fa-wallet', pet_modal)
+        self.assertNotIn('💰', pet_modal)
         # 桌宠模型 2026-11-19 搬进宠物设置(JS 构建),AI 弹窗只剩分类模型
         self.assertNotIn('id="petAiModelPet"', html)
         js = (Path(__file__).resolve().parent / 'static' / 'js' / 'pet.js').read_text(encoding='utf-8')
@@ -965,3 +998,436 @@ class NavAiJsonRepairTests(TestCase):
         with mock.patch('nav.ai.chat', side_effect=['废话', good]):
             rows = classify_sites([{'name': 'A', 'url': 'https://a.example'}], ['设计'])
         self.assertEqual('设计', rows[0]['category'])
+
+
+class ClassifyPromptTests(TestCase):
+    def test_prompt_carries_categories_tags_and_rows(self):
+        items = [{'name': 'Figma', 'url': 'https://figma.com', 'category': '设计',
+                  'tags': ['免费']}]
+        system, user = build_classify_prompts(
+            items, ['设计', 'AI 工具'], {'设计': ['素材', '配色']}, ['免费', '国产'])
+        self.assertIn('设计 / AI 工具', user)
+        self.assertIn('- 设计:素材、配色', user)
+        self.assertIn('免费、国产', user)
+        self.assertIn('1 | Figma | https://figma.com | 现分类:设计 | 现标签:免费', user)
+        self.assertIn('"tags"', user)
+        self.assertIn('"reason"', user)          # 改动原因随分类建议一起返回
+        self.assertIn('只输出 JSON 数组', system)
+
+    def test_prompt_carries_description_context(self):
+        """简介进提示词(2026-11-19):只给名字,模型容易按字面猜分类;
+        带上简介(截断)才能判断它到底干什么。没有简介时明确写「无」而不是留空。"""
+        items = [{'name': 'Figma', 'url': 'https://figma.com', 'category': '设计',
+                  'tags': [], 'description': '在线协作设计工具'},
+                 {'name': '某站', 'url': 'https://b.example', 'category': '未分类',
+                  'tags': [], 'description': ''}]
+        _, user = build_classify_prompts(items, ['设计'], {}, ['免费'])
+        self.assertIn('简介:在线协作设计工具', user)
+        self.assertIn('简介:无', user)
+        # 简介过长要截断,别把整段塞进提示词里烧 token
+        long_item = {'name': '长站', 'url': 'https://c.example', 'category': '未分类',
+                     'tags': [], 'description': '很' * 400}
+        _, user2 = build_classify_prompts([long_item], ['设计'], {}, ['免费'])
+        self.assertNotIn('很' * 200, user2)
+
+    def test_prompt_enforces_closed_tag_vocab(self):
+        """标签词表封闭(2026-11-18):只能从词表选、禁止自造词、允许空数组;
+        种子白名单并入词表 —— 库里一条标签都没有时模型也有固定维度可选。"""
+        system, user = build_classify_prompts(
+            [{'name': 'X', 'url': 'https://x.example', 'category': '未分类', 'tags': []}],
+            ['设计'], {}, ['免费'])
+        self.assertIn('禁止自造词', system)
+        self.assertIn('宁缺毋滥', system)
+        self.assertIn('空数组', user)
+        # 词表 = 已有标签在前 + 种子白名单在后(去重)
+        self.assertIn('免费、开源、需代理、免登录、需订阅', user)
+        self.assertIn('tags 可以为空数组', user)
+
+    def test_parse_handles_fence_and_cleans_tags(self):
+        raw = ('好的,结果如下:\n```json\n[{"i": 1, "category": " AI 工具 ", '
+               '"subcat": "对话", "tags": ["国产", "国产", "免费", "需要科学上网的站"], '
+               '"reason": "站点能力属于对话助手"},'
+               '{"i": 9, "category": "越界"},{"i": 2, "category": ""}]\n```')
+        out = parse_classify_result(raw, 2)
+        self.assertEqual(1, len(out))
+        self.assertEqual('AI 工具', out[0]['category'])
+        self.assertEqual('对话', out[0]['subcat'])
+        # 去重 + 单个标签截到 10 字
+        self.assertEqual(['国产', '免费', '需要科学上网的站'[:10]], out[0]['tags'])
+        self.assertEqual('站点能力属于对话助手', out[0]['reason'])
+
+    def test_parse_rejects_garbage(self):
+        with self.assertRaises(ValueError):
+            parse_classify_result('模型拒绝回答', 3)
+
+
+class SitePromptTests(TestCase):
+    """「AI 找网站」提示词契约(2026-11-18 改版)。
+
+    人设从旧版行业导航编辑改为通用选站编辑，领域由当次场景决定；
+    新增:允许少给(宁缺毋滥写进 user prompt)、sub_options 传入对齐小分类命名。"""
+
+    def test_prompt_has_no_legacy_persona(self):
+        system, user = build_site_prompts(
+            '免费的设计素材站', '搜索导航', count=5,
+            existing_sites=[{'name': '旧站', 'url': 'https://old.example'}],
+            sub_options=['素材', '配色'])
+        self.assertIn('选站编辑', system)
+        self.assertIn('宁缺毋滥', system)
+        self.assertIn('可以少于这个数', user)
+        self.assertIn('素材、配色', user)          # sub_options 对齐命名
+        self.assertIn('旧站', user)                # 去重清单还在
+
+
+class ClassifyItemsTests(TestCase):
+    def setUp(self):
+        self.a = NavSite.objects.create(name='A', url='https://a.example', category='设计',
+                                        subcat='素材', tags=['免费'])
+        self.b = NavSite.objects.create(name='B', url='https://b.example', category='未分类')
+        self.c = NavSite.objects.create(name='C', url='https://c.example', category='自定义')
+        self.d = NavSite.objects.create(name='D', url='https://d.example', category='AI 工具')
+
+    def _post(self, payload):
+        return self.client.post(reverse('api_nav_ai_classify_items'),
+                                data=_json.dumps(payload), content_type='application/json')
+
+    def test_scope_all_and_catalog(self):
+        data = self._post({'scope': 'all'}).json()
+        self.assertEqual(4, data['total'])
+        self.assertEqual(4, len(data['items']))
+        self.assertIn('设计', data['categories'])
+        self.assertIn('免费', data['tags'])          # 标签词表一起下发,前端做 datalist
+        self.assertFalse(data['configured'])
+
+    def test_scope_uncategorized_includes_custom(self):
+        names = [i['name'] for i in self._post({'scope': 'uncategorized'}).json()['items']]
+        self.assertEqual(['B', 'C'], names)
+
+    def test_scope_single_category_and_limit(self):
+        data = self._post({'scope': 'category', 'category': '设计', 'limit': 1}).json()
+        self.assertEqual(['A'], [i['name'] for i in data['items']])
+        self.assertEqual(1, data['limit'])
+
+    def test_items_carry_old_tags_for_diff(self):
+        row = [i for i in self._post({'scope': 'all'}).json()['items'] if i['name'] == 'A'][0]
+        self.assertEqual(['免费'], row['tags'])
+        self.assertEqual('素材', row['subcat'])
+
+
+class ClassifyBatchTests(TestCase):
+    def setUp(self):
+        NavAiConfig.objects.create(base_url='https://api.test', api_key='k', model='m')
+
+    def _post(self, payload):
+        return self.client.post(reverse('api_nav_ai_classify_batch'),
+                                data=_json.dumps(payload), content_type='application/json')
+
+    def test_batch_returns_rows_with_tags_and_old_values(self):
+        fake = _json.dumps([{'i': 1, 'category': 'AI 工具', 'subcat': '对话',
+                             'tags': ['国产', '免费']}])
+        items = [{'id': 7, 'name': '豆包', 'url': 'https://doubao.com', 'category': '未分类',
+                  'tags': ['旧标签']}]
+        with mock.patch('nav.ai.chat', return_value=fake):
+            data = self._post({'items': items}).json()
+        self.assertEqual('ok', data['status'])
+        row = data['rows'][0]
+        self.assertEqual(7, row['id'])
+        self.assertEqual('未分类', row['old_category'])
+        self.assertEqual(['旧标签'], row['old_tags'])     # 前端靠它判断"有没有变"
+        self.assertEqual('AI 工具', row['category'])
+        self.assertEqual(['国产', '免费'], row['tags'])
+
+    def test_batch_reports_not_configured_code(self):
+        with mock.patch('nav.ai.chat', side_effect=AiNotConfigured('还没配接口')):
+            resp = self._post({'items': [{'id': 1, 'name': 'x', 'url': 'https://x.example'}]})
+        self.assertEqual(400, resp.status_code)
+        self.assertEqual('ai_not_configured', resp.json()['code'])
+
+    def test_batch_rejects_empty_items(self):
+        self.assertEqual(400, self._post({'items': []}).status_code)
+
+
+class ClassifyPromptModeTests(TestCase):
+    """提示词模式:没有 NavAiConfig 也必须能用(用户的核心诉求)。"""
+
+    def test_prompt_works_without_config(self):
+        NavSite.objects.create(name='豆包', url='https://doubao.com', category='未分类')
+        items = [{'id': 1, 'name': '豆包', 'url': 'https://doubao.com', 'category': '未分类'}]
+        resp = self.client.post(reverse('api_nav_ai_classify_prompt'),
+                                data=_json.dumps({'items': items}),
+                                content_type='application/json')
+        data = resp.json()
+        self.assertEqual('ok', data['status'])
+        self.assertIn('豆包', data['prompt'])
+        self.assertIn('"tags"', data['prompt'])
+        self.assertEqual(1, data['count'])
+
+    def test_prompt_is_not_capped_to_one_batch(self):
+        """提示词是一次性整段交给外部 AI,不该被「喂模型 40 条/批」的上限截断。
+
+        2026-11-12 复核发现:两个接口共用 40 的清洗上限,选 60 条时提示词里只有前 40 条,
+        剩下 20 条既不报错也不提示,用户以为全处理了。
+        """
+        items = [{'id': i, 'name': '站点%d' % i, 'url': 'https://s%d.example' % i,
+                  'category': '未分类', 'subcat': '', 'tags': []} for i in range(1, 61)]
+        resp = self.client.post(reverse('api_nav_ai_classify_prompt'),
+                                 data=_json.dumps({'items': items}),
+                                 content_type='application/json')
+        data = resp.json()
+        self.assertEqual(60, data['count'])
+        self.assertIn('站点60', data['prompt'])
+
+    def test_parse_endpoint_maps_pasted_reply(self):
+        items = [{'id': 11, 'name': 'Figma', 'url': 'https://figma.com', 'category': '未分类'}]
+        reply = ('```json\n[{"i":1,"category":"设计","subcat":"素材","tags":["免费"]}]\n```')
+        resp = self.client.post(reverse('api_nav_ai_classify_parse'),
+                                data=_json.dumps({'text': reply, 'items': items}),
+                                content_type='application/json')
+        rows = resp.json()['rows']
+        self.assertEqual(11, rows[0]['id'])
+        self.assertEqual(['免费'], rows[0]['tags'])
+        self.assertEqual('未分类', rows[0]['old_category'])
+
+
+class ClassifyApplyTests(TestCase):
+    def setUp(self):
+        self.site = NavSite.objects.create(name='豆包', url='https://doubao.com',
+                                           category='未分类', tags=['旧'])
+
+    def _post(self, rows):
+        return self.client.post(reverse('api_nav_ai_classify_apply'),
+                                data=_json.dumps({'rows': rows}), content_type='application/json')
+
+    def test_apply_updates_category_subcat_and_tags(self):
+        data = self._post([{'id': self.site.id, 'category': 'AI 工具', 'subcat': '对话',
+                            'tags': ['国产', '免费']}]).json()
+        self.assertEqual(1, data['updated'])
+        self.site.refresh_from_db()
+        self.assertEqual(('AI 工具', '对话'), (self.site.category, self.site.subcat))
+        self.assertEqual(['国产', '免费'], self.site.tags)
+
+    def test_apply_without_tags_key_keeps_tags(self):
+        """前端没传 tags = 这次不动标签(兼容只改分类的调用)。"""
+        self._post([{'id': self.site.id, 'category': 'AI 工具', 'subcat': ''}])
+        self.site.refresh_from_db()
+        self.assertEqual(['旧'], self.site.tags)
+
+    def test_apply_skips_unchanged_rows(self):
+        data = self._post([{'id': self.site.id, 'category': '未分类', 'subcat': '',
+                            'tags': ['旧']}]).json()
+        self.assertEqual(0, data['updated'])
+
+    def test_apply_rejects_empty_category(self):
+        self.assertEqual(400, self._post([{'id': self.site.id, 'category': ''}]).status_code)
+        self.site.refresh_from_db()
+        self.assertEqual('未分类', self.site.category)
+
+
+class ClassifyBuiltinGuardTests(TestCase):
+    """内置站点固定归「内置网站」,AI 分类既不能选中也不能改动它们。"""
+
+    def setUp(self):
+        self.builtin = NavSite.objects.create(
+            name='ChatGPT', url='https://chatgpt.com', category='内置网站', is_builtin=True)
+        self.custom = NavSite.objects.create(
+            name='Figma', url='https://figma.com', category='设计')
+
+    def _items(self):
+        return self.client.post(reverse('api_nav_ai_classify_items'),
+                                data=_json.dumps({'scope': 'all'}),
+                                content_type='application/json').json()
+
+    def test_items_exclude_builtin(self):
+        data = self._items()
+        self.assertEqual(1, data['total'])
+        self.assertEqual([self.custom.id], [row['id'] for row in data['items']])
+
+    def test_apply_skips_builtin(self):
+        data = self.client.post(
+            reverse('api_nav_ai_classify_apply'),
+            data=_json.dumps({'rows': [{'id': self.builtin.id,
+                                       'category': 'AI 与智能体',
+                                       'subcat': '对话与工作台'}]}),
+            content_type='application/json').json()
+        self.assertEqual(0, data['updated'])
+        self.assertEqual(1, data['skipped_builtin'])
+        self.builtin.refresh_from_db()
+        self.assertEqual(('内置网站', ''), (self.builtin.category, self.builtin.subcat))
+
+
+class AssistPromptContractTests(TestCase):
+    def test_prompt_carries_catalog_tags_and_icons(self):
+        system, user = build_site_assist_prompts(
+            {'name': '豆包', 'url': 'https://www.doubao.com', 'description': '字节的 AI 助手'},
+            ['AI 工具', '开发工具'], {'AI 工具': ['对话', '绘图']}, ['免费', '需代理'],
+            ['DB', 'GP'], want_subs=True, want_alts=True)
+        self.assertIn('AI 工具', user)
+        self.assertIn('对话', user)
+        self.assertIn('免费', user)
+        self.assertIn('DB', user)
+        self.assertIn('子网页', user)
+        self.assertIn('备用网址', user)
+        # 同一服务的官方国内版/国外版两个入口:被要求时优先进入 alts
+        self.assertIn('国内版', user)
+        self.assertIn('国外版', user)
+        self.assertIn('alts', user)
+        self.assertIn('"tag"', user)
+        self.assertIn('国内版', system)
+        self.assertIn('国外版', system)
+        # 分类优先复用 + 链接宁缺毋滥,都写在系统提示里
+        self.assertIn('原样选一个', system)
+        self.assertIn('绝不编造', system)
+        self.assertIn('避开', system)
+
+    def test_prompt_drops_links_when_not_asked(self):
+        _, user = build_site_assist_prompts({'name': 'x', 'url': 'https://x.example'},
+                                            ['A'], want_subs=False, want_alts=False)
+        self.assertNotIn('"subs"', user)
+        self.assertNotIn('"alts"', user)
+        self.assertIn('子网页=不要', user)
+        self.assertNotIn('国内版', user)
+        self.assertNotIn('国外版', user)
+
+
+class AssistParseTests(TestCase):
+    def test_parse_keeps_region_entry_names(self):
+        raw = ('[{"category":"AI 工具","alts":['
+               '{"name":"国内版","url":"https://cn.example.com","tag":"国内"},'
+               '{"name":"国外版","url":"https://global.example.com","tag":"国外"}]}]')
+        d = parse_site_assist(raw)
+        self.assertEqual([('国内版', 'https://cn.example.com', '国内'),
+                          ('国外版', 'https://global.example.com', '国外')],
+                         [(x['name'], x['url'], x.get('tag')) for x in d['alts']])
+
+    def test_parse_cleans_and_keeps_http_links_only(self):
+        raw = ('```json\n[{"category":"AI 工具","subcat":"对话","subcat2":"","new_category":false,'
+               '"tags":["免费","AI 工具","免费"],"icon_text":"db",'
+               '"subs":[{"name":"文档","url":"https://www.doubao.com/docs"},{"url":"ftp://nope"}],'
+               '"alts":[{"name":"镜像","url":"http://mirror.example"}]}]\n```')
+        d = parse_site_assist(raw)
+        self.assertEqual(d['category'], 'AI 工具')
+        self.assertEqual(d['icon_text'], 'DB')
+        self.assertEqual(d['tags'], ['免费', 'AI 工具'])
+        self.assertEqual([x['url'] for x in d['subs']], ['https://www.doubao.com/docs'])
+        self.assertEqual(len(d['alts']), 1)
+
+    def test_parse_requires_category(self):
+        with self.assertRaises(ValueError):
+            parse_site_assist('[{"tags": [], "icon_text": "A"}]')
+
+    def test_clean_links_caps_and_dedupes(self):
+        rows = [{'url': 'https://a.example/%d' % i} for i in range(8)]
+        rows.append({'url': 'https://a.example/0'})
+        out = _clean_assist_links(rows, 3)
+        self.assertEqual(len(out), 3)
+        self.assertEqual(out[0]['url'], 'https://a.example/0')
+
+
+class AssistApiTests(TestCase):
+    def setUp(self):
+        NavCategory.objects.create(name='AI 工具')
+        NavSite.objects.create(name='已有站', url='https://a.example', category='AI 工具',
+                               icon_text='AB')
+
+    def _post(self, payload):
+        return self.client.post(reverse('api_nav_ai_suggest'),
+                                data=json.dumps(payload), content_type='application/json')
+
+    def test_unconfigured_returns_clear_code(self):
+        NavAiConfig.objects.all().delete()
+        r = self._post({'name': '豆包', 'url': 'https://www.doubao.com'})
+        self.assertEqual(r.status_code, 400)
+        body = r.json()
+        self.assertEqual(body['code'], 'ai_not_configured')
+        self.assertIn('AI 接口', body['message'])
+
+    def test_returns_suggestion_from_pipeline(self):
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.model = 'http://127.0.0.1:9999/v1', 'test-model'
+        cfg.save()
+        fake = {'category': 'AI 工具', 'subcat': '对话', 'subcat2': '', 'new_category': False,
+                'reason': '', 'tags': ['免费'], 'icon_text': 'DB',
+                'subs': [{'name': '文档', 'url': 'https://www.doubao.com/docs'}], 'alts': []}
+        with patch('nav.views_nav_ai.ai_pipeline.assist_site', return_value=fake) as m:
+            r = self._post({'name': '豆包', 'url': 'https://www.doubao.com',
+                            'want_subs': True, 'want_alts': False})
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertEqual(body['status'], 'ok')
+        self.assertEqual(body['suggestion']['icon_text'], 'DB')
+        self.assertEqual(body['suggestion']['subs'][0]['url'], 'https://www.doubao.com/docs')
+        # 传给 pipeline 的 icon_used 必须带上库里已占用的字母,供模型避让
+        self.assertIn('AB', m.call_args[0][4])
+
+    def test_bad_model_answer_returns_human_message(self):
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.model = 'http://127.0.0.1:9999/v1', 'test-model'
+        cfg.save()
+        with patch('nav.views_nav_ai.ai_pipeline.assist_site', side_effect=RuntimeError('timeout')):
+            r = self._post({'name': '豆包', 'url': 'https://www.doubao.com'})
+        self.assertEqual(r.status_code, 502)
+        self.assertIn('AI 这次没给出可用的推荐', r.json()['message'])
+
+    def test_blank_name_and_url_is_rejected(self):
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.model = 'http://127.0.0.1:9999/v1', 'test-model'
+        cfg.save()
+        r = self._post({'name': '  ', 'url': ''})
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('名称或网址', r.json()['message'])
+
+
+class SiteAssistRegionLinkUiTests(TestCase):
+    """添加站点 UI:AI 入口开关移出折叠区、显式说明国内外入口，并自动给主站去重。"""
+
+    def test_owner_and_guest_forms_expose_region_links(self):
+        owner_js = nav_text('static/js/nav-sites.js')
+        guest_js = nav_text('static/js/nav-guest-manage.js')
+        for js in (owner_js, guest_js):
+            self.assertIn('顺带生成子页/备用/国内外入口', js)
+            self.assertIn('国内版/国外版', js)
+        # 主人端:AI 推荐写备用前先按主站/已有备用去重，不再清空手工条目
+        done = slice_between(owner_js, "if (sug.alts && sug.alts.length) {",
+                             "var extra = sug.new_category")
+        self.assertIn('sfAltHas($form, x.url)', done)
+        self.assertNotIn(".f-altrows').empty()", done)
+        self.assertIn("notes.push('入口/备用 ' + addedAlts)", done)
+        # 迁移新地址提示不能依赖 linktest.js 懒加载后才有的全局,否则智能识别时抛 ReferenceError
+        self.assertIn("typeof LT_REASON_LABELS !== 'undefined'", owner_js)
+        # 访客端:同一套去重规则
+        gdone = slice_between(guest_js, 'var addedAlts = 0;', 'st.textContent = notes.length')
+        self.assertIn("ngeHasLink(pane, 'alt', a.url)", gdone)
+        self.assertNotIn("notes.push('备用 '", gdone)
+        self.assertIn("notes.push('入口/备用 ' + addedAlts)", gdone)
+
+class AiEntryVisibilityTests(TestCase):
+    """未配置 AI:独立入口保留并标「未配置」，弹窗默认摊开无 API 手动模式；配置后徽章消失、手动模式收起。"""
+
+    def test_unconfigured_keeps_entries_with_badge_and_manual_open(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('data-on-click="navAiOpen"', html)
+        self.assertIn('data-on-click="navAiClassifyOpen"', html)
+        self.assertIn('data-ai-badge', html)
+        self.assertIn('未配置</span>', html)
+        self.assertIn('"aiConfigured": false', html)
+        self.assertIn('id="navAiManual" class="mt-2"', html)
+        self.assertIn('id="nacManual" class="mt-2"', html)
+
+    def test_configured_clears_badge_and_collapses_manual(self):
+        NavAiConfig.objects.update_or_create(
+            pk=1, defaults={'base_url': 'https://api.example.com/v1', 'model': 'demo'})
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertNotIn('未配置</span>', html)
+        self.assertIn('"aiConfigured": true', html)
+        self.assertIn('id="navAiManual" class="d-none mt-2"', html)
+        self.assertIn('id="nacManual" class="d-none mt-2"', html)
+
+    def test_inline_enhancements_follow_configured_flag(self):
+        search_js = static_text('js/nav-search.js')
+        self.assertIn("NAV_SITE_URLS.aiConfigured", search_js)
+        sites_js = static_text('js/nav-sites.js')
+        self.assertIn("sf-ai-row", sites_js)
+        self.assertIn("$pane.find('.sf-ai-row').addClass('d-none')", sites_js)
+        pet_js = static_text('js/pet.js')
+        self.assertIn("[data-ai-badge]", pet_js)
+

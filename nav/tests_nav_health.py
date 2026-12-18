@@ -51,6 +51,16 @@ class NavLinkCheckTests(TestCase):
         self.assertEqual('HTTP 404', results['https://gone.example']['error'])
         self.assertFalse(results['https://fail.example']['ok'])
         self.assertEqual('ConnectionError', results['https://fail.example']['error'])
+        # 准确率/结论分级:200=alive 100,404=dead 95,网络层失败=suspect 低可信
+        self.assertEqual('alive', results['https://good.example']['verdict'])
+        self.assertEqual(100, results['https://good.example']['confidence'])
+        self.assertEqual('dead', results['https://gone.example']['verdict'])
+        self.assertEqual(95, results['https://gone.example']['confidence'])
+        self.assertEqual('suspect', results['https://fail.example']['verdict'])
+        self.assertTrue(results['https://fail.example']['env_error'])
+        self.assertLess(results['https://fail.example']['confidence'], 60)
+        self.assertFalse(data['environment_suspect'])
+        self.assertIsInstance(data['accuracy'], int)
 
     def test_dedup_normalize_and_validation(self):
         with mock.patch('nav.views.requests.get') as get:
@@ -159,6 +169,25 @@ class NavCheckRecordTests(TestCase):
         self.dead.refresh_from_db()
         self.assertEqual('Gone Renamed', self.dead.name)
         self.assertEqual('HTTP 404', self.dead.last_check_note)   # 导入不抹掉本机体检记录
+
+    def test_network_outage_is_suspect_and_not_recorded(self):
+        """代理没开/批量网络异常:全部失败只能算「疑似」,准确率压低,不写死链记录。"""
+        import requests as rq
+        with mock.patch('nav.views.requests.get',
+                        side_effect=rq.exceptions.ConnectionError('no network')):
+            data = json.loads(self.client.post(
+                reverse('nav_link_check'),
+                data=json.dumps({'urls': [self.good.url, self.dead.url]}),
+                content_type='application/json').content)
+        self.assertTrue(data['environment_suspect'])
+        self.assertLessEqual(data['accuracy'], 20)
+        for row in data['results']:
+            self.assertEqual('suspect', row['verdict'])
+            self.assertTrue(row['env_suspect'])
+            self.assertEqual(15, row['confidence'])
+        self.good.refresh_from_db(); self.dead.refresh_from_db()
+        self.assertIsNone(self.good.last_check_at)
+        self.assertIsNone(self.dead.last_check_at)
 
     def test_restore_keeps_check_record_off(self):
         """删除时返回的整行不含体检字段,恢复出来的站点应视为从未体检。"""
@@ -397,6 +426,17 @@ class NavLinkBatchQueueTests(TestCase):
         self.assertIn('if (r.skipped) { skipped++;', lt_js)
         self.assertIn("'未测', 'text-bg-warning'", lt_js)
         self.assertIn('预算不足,这轮没跑到', lt_js)
+        # 准确率/疑似分级 + 双端本机复测(服务器失败行也复查)
+        for frag in ('ltConfidenceBadge', 'ltAccuracyHint', 'environment_suspect',
+                     "verdict === 'suspect'", 'data-lt-server', 'data-lt-local-probe',
+                     '本机可连 · 服务器疑似误判', 'site-local-ok'):
+            self.assertIn(frag, lt_js, frag)
+        self.assertIn('id="ltAccuracyHint"', self._page())
+        # 重复站点块动态文案走 i18nT,英文模式不再中英混杂
+        hjs = _health_js()
+        self.assertIn('function i18nT(', hjs)
+        for frag in ('重复检查失败，稍后再试。', 'Merge duplicate sites', "' groups'", 'Keep this'):
+            self.assertIn(frag, hjs, frag)
 
 
 class NavHealthBasketTests(TestCase):
@@ -546,7 +586,7 @@ class NavBatchHygieneOldestTests(TestCase):
 class NavLinkAiPanelTests(TestCase):
     """主人版「链接检测 / AI 提示词 / 粘贴导入」面板(2026-11-20):静态契约断言。
 
-    服务端测活/写库契约由 tests_nav_link_fix 覆盖;本类只盯前端面板的挂载点、
+    服务端测活/写库契约由 tests_nav_sites 覆盖;本类只盯前端面板的挂载点、
     提示词锚点、解析/预览/回滚/复制令牌与红线,不碰既有健康篮与体检逻辑。
     """
 

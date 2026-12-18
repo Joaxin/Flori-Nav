@@ -1,8 +1,5 @@
-/* 链接检测 / AI 提示词 / 粘贴导入(主人版,2026-11-20)。
-   边界约定同 linktest.js:csrf 走 window.navCsrf,toast 走 window.navToast;
-   URL 走模板渲染的配置岛 #navLinkFixUrls(静态文件里禁模板标签,不写死服务端路径)。
-   与访客 #navGuestCareModal 完全不共享 id / class 前缀,内部 id 一律 nail 前缀。
-   对外:无(window 上只有事件绑定,外部不直接调用)。*/
+/* 链接检测 / AI 提示词 / 粘贴导入（主人版）。
+   csrf 走 navCsrf、toast 走 navToast，URL 读 #navLinkFixUrls；内部 id/class 一律 nail 前缀，避免与访客端冲突。 */
 jQuery(function ($) {
     'use strict';
 

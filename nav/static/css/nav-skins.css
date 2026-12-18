@@ -1,27 +1,5 @@
-/* ==========================================================================
-   nav-skins.css — R-25 全屏背景皮肤(纯视觉层,2026-11-22)
-
-   边界(与既有视觉层共存,互不改写):
-   · 既有层叠(自底向上,见 nav-sites.css 1431/1437/1701):
-       body 底色(主题/配色模式)
-       .nav-fx            fixed z-index:-1  背景特效光斑/纹理
-       #navWallLayer      fixed z-index:-1  壁纸图(可模糊)
-       #navWallMask       fixed z-index:0  壁纸遮罩
-       内容层 .nav-hub z-index:1 / 目录 z-20 / 顶栏 z-40 / 弹窗抽屉更高
-   · 本皮肤层 #navSkinLayer 固定在 z-index:-2,只贴在 body 底色之上、
-     特效层与壁纸层之下;pointer-events:none,不吃任何点击。
-   · 不改写 body 的 background-color / background-image,不碰
-     navWall* / navTheme / navColorMode 的存储键与选择器规则;
-     本文件不使用 !important 压既有规则,皮肤只画自己这一层。
-   · 配色全部走 CSS 变量;明暗两态由 [data-bs-theme] 覆盖,跟随开关
-     (body[data-nav-skin-follow="off"])固定使用浅色配方。
-
-   为什么用独立 div 而不是 body::before:
-     theme.js 给 body 内联了 !important 的壁纸 background-image/size/
-     position/attachment,body 本身还承载主题底色;伪元素与 body 背景层
-     直接打架(同 nav-sites.css 1693 对 .nav-fx 的既定结论)。独立 div
-     层叠层级显式可控、可整体移除,不参与 body 背景层竞争。
-   ========================================================================== */
+/* nav-skins.css — R-25 全屏背景皮肤（纯视觉层）：#navSkinLayer 固定 z-index:-2、pointer-events:none，不参与 body 背景竞争。
+   不改 body 背景/壁纸/主题/配色存储键，不用 !important；配色走 CSS 变量，明暗由 [data-bs-theme] 与 body[data-nav-skin-follow="off"] 控制。 */
 
 #navSkinLayer {
     position: fixed;

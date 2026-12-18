@@ -5,32 +5,14 @@
 /* 2026-11-23:滚动条两端的箭头方块(Windows Chrome 的上下小三角)在窄容器里特别碍眼,
    用户两次点名。这里统一不画那两颗按钮,滚动能力不变。 */
 ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
-/* ===== 圆角体系(2026-11-13) ==================================================
-   背景:此前全站共存 11 个圆角值(3/4/6/7/8/9/10/12/14/16px + 999px),同一个
-   视觉对象在不同页面各用各的 —— 同一张卡片在 卡片/列表/杂志/大图标 四种布局里
-   分别是 12 / 10 / 14 / 14px,单看都不丑,摆在一起就是"不齐"。
-
-   收敛成四档 + 胶囊,新规则一律用变量,不要再写裸数值:
-
-       4px   徽章、favicon(16px)、复选框、极小的角标
-       8px   控件:按钮、输入框、下拉项、列表行、34–48px 的图标块
-      12px   卡片、面板、下拉菜单、确认框
-      16px   大卡、抽屉、居中弹窗、64/72px 的预览块
-     999px   胶囊(标签、toast)
-
-   同心圆角:内层半径 = 外层半径 − 内边距。卡片 12px、内边距 9px → 里面的图标块
-   取 8px;内外随手写成同一个值,内角在视觉上会比外角"胖",这是最容易显廉价的地方。
-   守卫测试 RadiusTokenTests 会拦住回退成裸数值的写法。 ========================== */
+/* ===== 圆角体系：4/8/12/16/999px 五档令牌，新规则禁止裸 px；同心圆角 = 外半径 − 内边距，RadiusTokenTests 会拦截回退 ===== */
 :root {
     --nav-r-xs: 4px;
     --nav-r-sm: 8px;
     --nav-r-md: 12px;
     --nav-r-lg: 16px;
     --nav-r-pill: 999px;
-    /* ===== 弹层几何共享档位(G2,2026-11-21) =====
-       主人端模板与访客端 JS 动态弹层都引用这一组变量;
-       禁止再按端(html.nav-guest-mode .modal-xxx)单写宽度/高度补丁。
-       档位值与现状实测保持一致(06 审计 §4.2),只抽变量,不改几何。 */
+    /* ===== 弹层几何共享档位：主人模板与访客 JS 共用，禁止按端另写宽度/高度补丁 ===== */
     --nav-modal-w-sm: 320px;          /* sm 档:确认/选择类小弹窗 */
     --nav-modal-w-md: 560px;          /* 基础档:工具/引擎/表单类 */
     --nav-modal-w-lg: 980px;          /* lg 档:站点/书签/保养表单 */
@@ -45,25 +27,10 @@
     --nav-toc-w-card: 180px;          /* R-14 目录白卡档:180px 表面变体 */
 }
     .nav-hub { --accent: var(--nav-accent); position: relative; z-index: 1; }
-    /* 抽屉实底(2026-11-18):垫层 .offcanvas 写死 background: var(--bs-body-bg),而半透明
-       主题(日落/水墨/极光)的 body-bg 是半透明的 —— 页面卡片会透过抽屉串色。
-       统一改读 --bs-offcanvas-bg,半透明主题在各自块里给实色,其余主题自然回退 body-bg */
+    /* 抽屉实底：半透明主题（日落/水墨/极光）用 --bs-offcanvas-bg 的实色，避免页面内容透色；其余主题回退 body-bg */
     .offcanvas { background-color: var(--bs-offcanvas-bg, var(--bs-body-bg)); }
-/* ==========================================================================
-   问候语 + 超级搜索框(2026-11-13)
-   --------------------------------------------------------------------------
-   改之前:顶栏一个过滤框、页面中间一个全网框,占位符长到被截断,还得在提示语里
-   教用户「站内过滤请用顶栏的搜」;中间那个是 Bootstrap input-group 四段拼接
-   (引擎 select | 输入 | 紫方块放大镜 | 尾巴上一个「+」),四个零件四种边角,
-   拼在一起像表单而不像搜索框。
-
-   现在:只剩一个框。
-     · 54px 高、16px 圆角的一整块,1px 近乎透明的描边 + 柔和弥散阴影代替硬边框,
-       聚焦时一圈品牌色外发光(不是换底色)
-     · 引擎选择退成左侧「图标 + 名称 + 小箭头」的无边框文字按钮,不再用竖线硬切
-     · 「+ 添加搜索引擎」从框尾搬进引擎下拉的最后一行;框尾只留一个内嵌的圆形箭头按钮
-     · 打字即筛站内卡片并弹出匹配面板(nav-search.js);不选结果直接 Enter = 全网搜索
-   ========================================================================== */
+/* ===== 问候语 + 超级搜索框：54px 高、16px 圆角整块，柔光阴影；左侧无边框引擎按钮，添加引擎收进下拉末行；
+   输入即筛站内卡片并弹匹配面板（nav-search.js），直接 Enter 走全网搜索 ===== */
 .nav-search-wrap { position: relative; width: min(760px, 100%); margin: 0 auto; }
 .nav-search {
     display: flex;
@@ -217,7 +184,8 @@
 .nav-suggest__row:hover { background: color-mix(in srgb, var(--bs-body-color) 7%, transparent); }
 .nav-suggest__row.on { background: color-mix(in srgb, var(--nav-accent, #635bff) 13%, transparent); }
 .nav-suggest__row > i { flex: 0 0 14px; width: 14px; font-size: .85em; text-align: center; opacity: .55; }
-.nav-suggest__row--web > i { color: var(--nav-accent, #635bff); opacity: .9; }
+.nav-suggest__row--web > i,
+.nav-suggest__row--ai > i { color: var(--nav-accent, #635bff); opacity: .9; }
 .nav-suggest__t {
     flex: 1 1 auto;
     min-width: 0;
@@ -240,21 +208,21 @@
 .nav-suggest__sep { height: 1px; margin: 4px 10px; background: var(--bs-border-color); }
 .nav-suggest__hint { padding: 6px 10px 3px; font-size: .72rem; color: var(--bs-secondary-color); }
 /* 问候语:一行大号时间 + 一行小号辅助信息(日期 / 第几天 / 距下班),不再把同一份日期说两遍 */
-.nav-greet { margin-bottom: 18px; text-align: center; }
-.nav-greet__main { display: flex; align-items: baseline; justify-content: center; gap: 10px; }
-.nav-greet__hi { font-size: calc(.95rem * var(--nav-fs, 1)); letter-spacing: .02em; color: var(--bs-secondary-color); }
+.nav-greet { margin-bottom: 8px; text-align: center; }
+.nav-greet__main { display: flex; align-items: baseline; justify-content: center; gap: 8px; }
+.nav-greet__hi { font-size: calc(.9rem * var(--nav-fs, 1)); letter-spacing: .02em; color: var(--bs-secondary-color); }
 .nav-greet__time {
-    font-size: calc(1.9rem * var(--nav-fs, 1));
+    font-size: calc(1.65rem * var(--nav-fs, 1));
     font-weight: 650;
-    line-height: 1.15;
+    line-height: 1.1;
     letter-spacing: -.02em;
     font-variant-numeric: tabular-nums;
     color: var(--bs-body-color);
 }
-.nav-greet__meta { margin-top: 1px; font-size: calc(.74rem * var(--nav-fs, 1)); color: var(--bs-secondary-color); }
-    /* ===== 工具类兜底(2026-11-12):Tailwind 也定义了 top-50 / start-50,会把它们生成成
-       12.5rem / 12.5rem,跟 Bootstrap 的 50% 语义撞车,弹窗和浮层定位就飞了。这里显式写回 50%,
-       !important 是因为要压过 Tailwind 的生成类(顺序不可控)。 ===== */
+.nav-greet__meta { margin-top: 0; font-size: calc(.7rem * var(--nav-fs, 1)); line-height: 1.3; color: var(--bs-secondary-color); }
+#navQuickRow.mb-4 { margin-bottom: .75rem !important; }
+#navQuickRow #navChipsRow.mt-2 { margin-top: .3rem !important; }
+    /* ===== 工具类兜底：Tailwind 的 top-50/start-50 是 12.5rem，会撞 Bootstrap 50% 语义，这里用 !important 写回 ===== */
     .top-50 { top: 50% !important; }
     .start-50 { left: 50% !important; }
     .translate-middle { transform: translate(-50%, -50%) !important; }
@@ -338,17 +306,17 @@
     .lt-row .lt-msg { flex-shrink: 0; font-size: .72rem; color: var(--bs-secondary-color); }
 /* 本机复测(2026-11-12):服务器说通、本机连不上的行和卡片做差异标记 */
 .lt-row.lt-local-bad { background: color-mix(in srgb, var(--bs-warning) 14%, transparent); }
-.lt-row .lt-local { font-size: .68rem; font-weight: 500; }
+.lt-row.lt-local-good { background: color-mix(in srgb, var(--bs-success) 12%, transparent); }
+.lt-row .lt-local, .lt-row .lt-conf { font-size: .68rem; font-weight: 500; }
 /* 卡片上只用虚线描边:右上角是星标、右下角是编辑/删除,再塞角标会打架;
    具体哪些条目标题里能看到(JS 写 title),明细看测活弹窗的行内标记 */
 .site-card.site-local-bad { outline: 2px dashed var(--bs-warning); outline-offset: -2px; }
+.site-card.site-local-ok { outline: 2px dashed var(--bs-success); outline-offset: -2px; }
     .tool-card { border-color: color-mix(in srgb, var(--accent) 35%, var(--bs-border-color)); }
     .tool-card .tool-meta { color: var(--bs-secondary-color); font-size: .72rem; margin-top: 4px; }
     .nav-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1090; background: var(--bs-body-color); color: var(--bs-body-bg); padding: 8px 18px; border-radius: var(--nav-r-pill); font-size: .85rem; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: none; }
     .nav-toast-act { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; padding: 0 2px; cursor: pointer; }
-    /* 页内确认层(替代浏览器原生 confirm,2026-10-30 全站下线原生弹窗):原生框会锁住整页、
-       长文案没人读、还正压在用户刚点的那块区域上,按钮仍是英文 OK/Cancel。
-       着色全部走主题变量(本页有 11 套主题 + 暗色),z-index 压在弹窗(1055/1056)与 toast(1090)之上。 */
+    /* 页内确认层：替代原生 confirm；配色走主题变量，z-index 高于弹窗与 toast */
     .nav-confirm-back { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .16s ease; }
     .nav-confirm-back.show { opacity: 1; }
     .nav-confirm { box-sizing: border-box; width: min(420px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-md); padding: 18px 20px 16px; box-shadow: 0 18px 50px rgba(0,0,0,.3); font-size: .85rem; line-height: 1.6; opacity: 0; transform: translateY(6px); transition: opacity .16s ease, transform .16s ease; }
@@ -471,9 +439,7 @@
         gap: var(--icon-gap, .9rem);
         justify-content: var(--icon-justify, start);
     }
-    /* ⚠️ 对齐模式必须用 flex:grid 的 auto-fill 会生成空轨道,justify-content 分的空隙全被空轨道吃掉
-      (2026-10-05 用户实测"选居中/两端对齐图标不动");flex-wrap 只给实际卡片分空隙,"每行最多 N"
-       用容器 max-width 封顶(N×104 + (N-1)×12px,满行时恰好 N 个,空隙交给 justify-content) */
+    /* ⚠️ 对齐模式用 flex（grid auto-fill 会生成空轨道吃掉间隙）；「每行最多 N」用容器 max-width 封顶 */
     .nav-hub.lyr-icon.ialign .cat-body.row, .nav-hub.lyr-icon.ialign .nav-cat > .row.g-2, .nav-hub.lyr-icon.ialign .cat-body > .row.g-2 {
         display: flex; flex-wrap: wrap;
         justify-content: var(--icon-justify);
@@ -483,17 +449,14 @@
     /* 行有三种标记(小分类 .cat-body.row / 大类直属 .nav-cat > .row.g-2 / 嵌套 .cat-body > .row.g-2),
        下面三套列数规则每个都要写全三种,否则无小分类的大类会塌成一行一项(2026-10-05 同款教训) */
     /* 300 → 320:媒体行左边多了 40px 封面,再窄站名就只剩两三个字 */
-    .nav-hub.lyr-list .cat-body.row, .nav-hub.lyr-list .nav-cat > .row.g-2, .nav-hub.lyr-list .cat-body > .row.g-2 { grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); }
+    .nav-hub.lyr-list .cat-body.row, .nav-hub.lyr-list .nav-cat > .row.g-2, .nav-hub.lyr-list .cat-body > .row.g-2 { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
     .nav-hub.lyr-icon [data-site-item], .nav-hub.lyr-list [data-site-item] { width: auto; flex: none; max-width: none; }
     /* 大图标:无边框透明底,悬停浮起色块 */
     .nav-hub.lyr-icon .site-card { border-color: transparent; background: transparent; text-align: center; padding: 14px 10px 12px; border-radius: var(--nav-r-lg); box-shadow: none; }
     .nav-hub.lyr-icon .site-card:hover { background: color-mix(in srgb, var(--accent) 10%, var(--bs-body-bg)); border-color: color-mix(in srgb, var(--accent) 30%, transparent); box-shadow: 0 2px 8px rgba(0,0,0,.06); }
     .nav-hub.lyr-icon .site-card .site-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: .78rem; font-weight: 500; line-height: 1.35; word-break: break-word; overflow-wrap: break-word; }
     .nav-hub.lyr-icon .site-card .site-fav { width: var(--icon-favsize, 34px); height: var(--icon-favsize, 34px); border-radius: var(--nav-r-sm); margin: 0 auto 8px; display: block; }
-    /* 图标必须独占一行,站名在下面(2026-11-19 修「大图标白方块/文字跑到块外」):
-       favicon 外面包了一层 .site-favwrap,而它整个塞在 .site-name 里 —— 只给 .site-fav
-       设 display:block 没用,外层行内盒仍把「图标 + 站名」排成一行,名字超出卡片宽度被裁,
-       首字母兜底块大小也跟着图标尺寸乱。这里把包装盒和文字列都改成块级,站名再单独裁两行。 */
+    /* 大图标独占一行、站名在下：包装盒和文字列都设块级，站名单独裁两行 */
     .nav-hub.lyr-icon .site-card .site-name { display: block; overflow: visible; -webkit-line-clamp: unset; }
     .nav-hub.lyr-icon .site-card .site-favwrap { display: block; width: var(--icon-favsize, 34px); height: var(--icon-favsize, 34px); margin: 0 auto 8px; }
     .nav-hub.lyr-icon .site-card .site-text { display: block; }
@@ -506,10 +469,7 @@
     .nav-hub.lyr-icon .site-card .site-url { display: none; }
     .nav-hub.lyr-icon.show-url .site-card .site-url { display: block; color: var(--bs-secondary-color); font-size: .68rem; margin-top: 2px; word-break: break-all; }
     /* 紧凑列表:一行一项,图标+名称+网址,超长的省略号 */
-    /* 列表 = 媒体行(2026-11-13,用户点名要的"播放器"形态):
-       左边 40px 封面(图标块),右边两行 —— 上行站名(歌名)、下行简介或域名(歌手)。
-       相比原来「16px 小图标 + 单行站名」:一张卡片能承载的信息翻倍,而阅读动线只有一条
-       纵向扫描线,这就是播放器列表好扫的原因。 */
+    /* 列表 = 媒体行：左 40px 封面，右两行站名 + 简介/域名，纵向单列扫描 */
     .nav-hub.lyr-list .site-card { display: flex; align-items: center; gap: 10px; padding: 8px 34px 8px 10px; border-radius: var(--nav-r-md); }
     .nav-hub.lyr-list .site-card .site-name { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; }
     /* 封面:40px 方块,圆角比卡片小一档(同心圆角:卡片 12 − 内边距 8 = 4,
@@ -521,10 +481,7 @@
     .nav-hub.lyr-list .site-card .site-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem; font-weight: 600; line-height: 1.35; }
     .nav-hub.lyr-list .site-card .site-meta { display: block; margin-top: 1px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .72rem; font-weight: 400; line-height: 1.35; color: var(--bs-secondary-color); }
     .nav-hub.lyr-list .site-card .site-desc { display: none; }
-    /* 媒体行的宽度预算很紧(376px 里:图标 40 + 右侧按钮 70 + 内边距 20),
-       标签云在卡片布局里是加分项,到这里就是抢站名空间的噪声 —— 收掉。
-       角标保留(它告诉你点开会弹子页选择),但必须 nowrap + flex:none,
-       否则会被压成 28×46 的竖排("子页 2"折成三行),整行跟着长高。 */
+    /* 媒体行窄宽度：收掉标签云，子页角标保留但 nowrap + flex:none 防折行 */
     .nav-hub.lyr-list .site-card .site-tags { display: none; }
     .nav-hub.lyr-list .site-card .badge { flex: none; white-space: nowrap; font-size: .6rem; padding: 0 .32rem; line-height: 1.5; }
     /* 手机宽度一行只有 343px:再把两个角标摆上去,站名就只剩 75px(实测)。
@@ -540,10 +497,7 @@
     .nav-swatch { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--bs-border-color); padding: 0; flex-shrink: 0; }
     .nav-swatch.active { border-color: var(--bs-body-color); box-shadow: 0 0 0 2px var(--bs-body-bg), 0 0 0 3px var(--bs-body-color); }
     /* ===== A:控件统一跟主题色(含 .nav-hub 之外的弹窗按钮) ===== */
-    /* ===== 主题皮肤(2026-09-30,借鉴 navi-bookmarks-chrome 的毛玻璃/壁纸 与 发现导航 的多主题):
-       body[data-nav-theme] 覆盖 Bootstrap 变量即可全局换装;自定义背景图由 JS 直接写 body 背景。
-       2026-11-18 收敛 11→7:退役 毛玻璃/海洋/糖果/杂志(ocean→aurora, candy/glass→sunset,
-       editorial→paper,本机存量经 theme.js 一次性迁移),只留每家族一个代表 ===== */
+    /* ===== 主题皮肤：body[data-nav-theme] 覆盖 Bootstrap 变量；现有 7 套，旧主题由 theme.js 一次性迁移 ===== */
     body[data-nav-theme="aurora"] {
         --bs-body-bg: rgba(16, 24, 44, .78);
         --bs-body-color: #e6ecff;
@@ -616,9 +570,7 @@
     /* 海洋已退役(2026-11-18 并入极光):顶栏共用「与页面背景同源的毛玻璃条」始于它,
        这条纪律对所有皮肤仍然有效 */
     /* 2026-11-25:日落(sunset)皮肤已移除,老用户由 theme.js 一次性迁到默认 */
-    /* ===== 水墨:宣纸为底 + 浓淡墨晕 + 印章红点睛(不再是纯黑极简) =====
-       传统水墨是"黑墨落于宣纸":暖米白纸面 + 浓墨字 + 淡墨晕,分类标题用衬线模拟题款,
-       印章红贯穿按钮/选中态,顶栏一墨条收束。整体一眼可辨为水墨,而非纯黑皮肤 */
+    /* ===== 水墨：暖米白宣纸底 + 浓墨字 + 淡墨晕 + 印章红点缀，标题用衬线 ===== */
     body[data-nav-theme="ink"] {
         --bs-body-bg: #f4eee1;            /* 宣纸米白 */
         --bs-body-color: #1c1c1e;          /* 浓墨 */
@@ -676,10 +628,7 @@
     /* 毛玻璃 / 极光 / 纸质:原先各自给顶栏刷一条深色或半透明紫条,现在统一交给
        「与页面背景同源的毛玻璃顶栏」,皮肤差异只体现在页面本体,顶栏不再抢戏 */
 
-    /* ===== 卡片网格自适应列数(navi 的 auto-fill 思路,2026-09-30):
-       默认卡片布局不再固定 3 档列,任意屏宽自动算列(手机 1-2 列、宽屏 6-8 列)。
-       :has() 命中"含卡片的行"(小分类/大类直属/工具三种容器统一);无 :has 的老浏览器回退 Bootstrap 列。
-       大图标/紧凑列表保持各自的密度规则(100px/300px) */
+    /* ===== 卡片网格自适应列数：:has() 命中含卡片行自动算列；大图标/列表保持各自密度规则 ===== */
     .nav-hub:not(.lyr-icon):not(.lyr-list):not(.lyr-mag):not(.lyr-min):not(.lyr-cols) .row.g-2:has(> [data-site-item]),
     .nav-hub:not(.lyr-icon):not(.lyr-list):not(.lyr-mag):not(.lyr-min):not(.lyr-cols) .cat-body.row:has(> [data-site-item]) {
         display: grid;
@@ -720,9 +669,7 @@
     /* 上次体检打不开的记录角标:纯说明,不可点 */
     .nav-hub .site-check-bad { background: color-mix(in srgb, #dc3545 12%, var(--bs-body-bg)); border-color: color-mix(in srgb, #dc3545 42%, transparent); color: color-mix(in srgb, #dc3545 78%, var(--bs-body-color)); }
     .acc-ico { color: var(--nav-accent); }
-    /* 暗色同样收掉常驻阴影(黑底上的黑影看不见,只让边框显脏)。
-       2026-11-18 补 1px 顶部亮边(磨砂玻璃边缘):暗处卡片不能是单色块贴图,
-       否则边缘发闷 —— 发丝级高光,肉眼几乎察觉不到但边缘"立"起来了 */
+    /* 暗色去掉阴影并补 1px 顶部亮边，避免卡片边缘发闷 */
     [data-bs-theme="dark"] .nav-hub .site-card { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06); }
     [data-bs-theme="dark"] .nav-hub .site-card:hover { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06), 0 2px 10px rgba(0, 0, 0, .4); background: color-mix(in srgb, var(--accent) 12%, var(--bs-body-bg)); }
     [data-bs-theme="dark"] .nav-hub.lyr-icon .site-card { box-shadow: none; }
@@ -733,7 +680,7 @@
     .site-card .site-star.on { color: var(--accent); }
     .nav-hub .site-card .site-edit { right: 30px; }
     .nav-hub .site-card .site-del { right: 52px; }
-    .lyr-icon .site-card .site-star, .lyr-list .site-card .site-star { display: none; }
+    .lyr-icon .site-card .site-star { display: none; }
     /* ===== 星标/最近使用 chip 行 ===== */
     .nav-mini-sec .mini-title { font-size: .72rem; color: var(--bs-secondary-color); margin-bottom: .3rem; }
     .nav-mini-row { display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -817,9 +764,7 @@
     .flash-target { animation: navFlash 2.4s ease-out; outline-offset: 4px; border-radius: var(--nav-r-md); }
 
     /* ===== 体检篮/保养页行样式(2026-10-30) ===== */
-    /* 死链篮条目重排(2026-11-14):名称加粗、网址浅灰、错误标签柔和、操作去边框。
-       原来 name·url·ProxyError 三行同字号纯黑堆在一起,下面再跟 3~4 个带框按钮,
-       窄抽屉里像一张日志表。 */
+    /* 死链篮条目：名称加粗、网址浅灰、错误标签柔和、操作去边框 */
     .basket-row { padding: 12px 0; border-bottom: 1px solid color-mix(in srgb, var(--bs-border-color) 70%, transparent); }
     .bsk-bar {
         display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
@@ -862,10 +807,7 @@
         border-bottom: 1px solid color-mix(in srgb, var(--bs-border-color) 62%, transparent);
     }
     .mp-row:hover { background: color-mix(in srgb, var(--bs-body-color) 3%, transparent); }
-    /* 体检篮抽屉贴边修(2026-11-18):兼容层只给 .offcanvas-header 上了 padding,
-       .offcanvas-body 是零内边距(设置抽屉自己补过,这个忘了) —— 列表标题、说明文字、
-       页签按钮全顶到面板左沿,文案一换行就贴着边框走。这里补和 header 同侧的 12px。
-       行内右留白(.mp-row 的 10px)保持不动,和滚动条错开。 */
+    /* 体检篮抽屉补 .offcanvas-body 左右 12px 内边距，右侧给滚动条留空 */
     #navBasketDrawer .offcanvas-body {
         padding: 4px 12px 16px;
         overflow-x: hidden;
@@ -952,12 +894,7 @@
     }
     /* 书房:墨绿顶栏去掉,墨绿留给标题与黄铜描边 */
 
-    /* ===== 夜间模式 × 皮肤(2026-11-19 用户报「外观的明暗目前没有用」) =====
-       皮肤直接在 body 上覆盖 --bs-body-bg/--bs-body-color,又在卡片/弹层上用
-       !important 刷浅色纸面 —— 这两层都盖住了 [data-bs-theme="dark"] 的根 token,
-       于是点「深色」只有按钮选中态变化,整页仍是纸白。这里只在深色档下,
-       按每套皮肤给一套同色系的夜面:强调色、衬线字体、纹理保留,只换表面明度。
-       极光是暗色皮肤本身,不参与(选浅色时仍保持极光原貌)。 */
+    /* ===== 夜间模式 × 皮肤：深色档下按皮肤给同色系夜面，保留强调色/字体/纹理只换表面明度；极光不参与 ===== */
     html[data-bs-theme="dark"] body[data-nav-theme="paper"] {
         --bs-body-bg: #171310; --bs-body-color: #ece3d1; --bs-border-color: #3b3326;
         --bs-secondary-color: #b09f85; --bs-tertiary-bg: #201a13; --bs-offcanvas-bg: #1b1610;
@@ -1032,9 +969,7 @@
     }
     html[data-bs-theme="dark"] body[data-nav-theme="study"] .nav-cat-title { border-bottom-color: #5c7562; }
 
-    /* 夜间滚动条(2026-11-19):目录沿用 .nav-hub 的 currentColor 16% 拇指,
-       深底上那点浅色被当成"白条";这里按 body 文字色压一档,只动拇指不动轨道。
-       注意 .nav-toc 是 .nav-hub 的兄弟,不在它里面 —— 选择器不能挂在 .nav-hub 上。 */
+    /* 夜间滚动条：按 body 文字色压暗拇指；.nav-toc 是 .nav-hub 兄弟，选择器不能挂在其下 */
     html[data-bs-theme="dark"] body[data-nav-theme] .nav-toc,
     html[data-bs-theme="dark"] body[data-nav-theme] .nav-toc .toc-scroll {
         scrollbar-width: thin;
@@ -1053,14 +988,47 @@
 
     /* ===== 设置面板问号图标 + 点击气泡(长说明收纳) ===== */
     /* ===== 子页选择弹窗美化(借鉴发现导航 web-more-menu) ===== */
-    /* 2026-11-26:兼容层 .modal-dialog-centered 是 flex 横排,modal-content 按内容宽收缩后
-       停在 dialog 左缘,视觉上整块偏左(实测 dialog 560、content 308,content.x = dialog.x)。
-       这里只给子页弹窗补主轴居中,保留现有的内容自适应宽度,不改 dialog 尺寸,
-       也不影响其它共用 centered 的弹窗。 */
+    /* 子页选择弹窗：.modal-content 撑满 dialog，宽度随视口自适应（上限 820px），高度封顶视口内并在 body 内滚动 */
+    #subModal .modal-dialog {
+        width: min(820px, calc(100vw - 24px));
+        max-width: 820px;
+    }
     #subModal .modal-dialog-centered { justify-content: center; }
-    #subModalBody { padding: .6rem .75rem .75rem; display: flex; flex-direction: column; gap: .35rem; }
+    #subModal .modal-content {
+        width: 100%;
+        max-height: calc(100vh - 32px);
+        max-height: calc(100dvh - 32px);
+        overflow: hidden;
+    }
+    #subModal .modal-header { flex-shrink: 0; }
+    .sub-tabs {
+        display: flex; flex-wrap: wrap; gap: .35rem; flex-shrink: 0;
+        padding: .5rem .75rem .55rem;
+        border-bottom: 1px solid var(--bs-border-color);
+    }
+    .sub-tabs .sub-tab {
+        border: 1px solid var(--bs-border-color); background: transparent;
+        color: var(--bs-secondary-color); border-radius: var(--nav-r-pill);
+        padding: 3px 12px; font-size: .78rem; line-height: 1.4;
+        max-width: 14em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+        transition: background .15s ease, color .15s ease, border-color .15s ease;
+    }
+    .sub-tabs .sub-tab:hover {
+        color: var(--nav-accent);
+        border-color: color-mix(in srgb, var(--nav-accent) 45%, var(--bs-border-color));
+    }
+    .sub-tabs .sub-tab.active {
+        background: color-mix(in srgb, var(--nav-accent) 12%, transparent);
+        color: var(--nav-accent);
+        border-color: color-mix(in srgb, var(--nav-accent) 45%, transparent);
+        font-weight: 600;
+    }
+    #subModalBody {
+        padding: .6rem .75rem .75rem; display: flex; flex-direction: column; gap: .35rem;
+        flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    }
     #subModalBody .list-group-item {
-        display: flex; align-items: center; gap: .65rem;
+        display: flex; align-items: center; gap: .65rem; flex-shrink: 0;
         border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-md); margin: 0;
         padding: .55rem .7rem; background: var(--bs-body-bg);
     }
@@ -1095,16 +1063,18 @@
         opacity: .35; transition: opacity .15s ease, color .15s ease;
     }
     #subModalBody .list-group-item:hover .sub-open { opacity: .85; color: var(--nav-accent); }
+    @media (min-width: 768px) {
+        #subModalBody .list-group-item { padding: .62rem .8rem; gap: .75rem; }
+        #subModalBody .sub-ico { width: 36px; height: 36px; }
+        #subModalBody .sub-item-name { font-size: .92rem; }
+        #subModalBody .sub-item-url { font-size: .74rem; }
+        #subModalBody .sub-tag { font-size: .68rem; }
+    }
     .nav-help { color: var(--bs-secondary-color); cursor: help; margin-left: 4px; font-size: .78rem; }
     .nav-help:hover { color: var(--nav-accent); }
     /* .nav-help-bubble 已删除(2026-11-14):问号统一用 .nav-tip,不再有第三套气泡 */
 
-    /* ===== 统一 Tooltip(2026-11-13)=nav-tip.js 生成的气泡 =====
-       纯图标按钮 / 状态圆点 / 收藏星 / 搜索框问号共用这一套:
-       深色半透明 + 小圆角 + 轻微上浮,第一行当标题加粗,后续行变淡。
-        用 fixed 定位(顶栏、抽屉、卡片区都通用),z-index 在 dropdown 之上 ——
-        所以 nav-tip.js 必须在下拉展开/收起时先收气泡,否则它会整块压住菜单第一行
-        (2026-11-13 修的"tooltip 和下拉列表打架")。 */
+    /* ===== 统一 Tooltip(nav-tip.js)：深色半透明气泡，fixed 定位、z-index 高于 dropdown，因此下拉展开时先收气泡 ===== */
     .nav-tip {
         position: fixed; z-index: 2200; left: 0; top: 0;
         max-width: min(300px, calc(100vw - 16px));
@@ -1185,7 +1155,9 @@
     }
     /* max-width:none 是关键:浏览器预置的 video{max-width:100%} 会把视频钳到容器(64px)宽,
        导致设置里调多大的尺寸都静默失效(用户实测"鲸鱼太小"的根因) */
-    #navPet .nav-pet-video { width: 128px; max-width: none; display: block; filter: drop-shadow(0 4px 10px rgba(0,0,0,.25)); transition: opacity .28s ease; }
+    #navPet .nav-pet-video { width: 128px; max-width: none; display: block; aspect-ratio: 16 / 9; position: relative; z-index: 1; filter: drop-shadow(0 4px 10px rgba(0,0,0,.25)); transition: opacity .28s ease; }
+    /* 切换动画时的上一帧 canvas 鬼影:垫在新 video 下方,新首帧淡入后再撤,避免换源冷加载时整只透明 */
+    #navPet .nav-pet-ghost { position: absolute; top: 0; left: 0; z-index: 0; display: block; pointer-events: none; }
     @keyframes navPetBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
     #navPet .nav-pet-squash { animation: navPetSquash .45s cubic-bezier(.3,1.6,.5,1) 1; }
     @keyframes navPetSquash { 0% { transform: scale(1,1); } 35% { transform: scale(1.22,.78); } 70% { transform: scale(.9,1.1); } 100% { transform: scale(1,1); } }
@@ -1203,10 +1175,11 @@
     }
     /* 推荐卡片模式:允许换行 + 可点按钮(导航联动推荐) */
     #navPet .nav-pet-bubble.nav-pet-bubble-card { white-space: normal; text-align: left; width: max-content; max-width: calc(270px * var(--pet-ui-scale)); }
+    /* 左/右贴边半隐时气泡贴住露出的一侧,别再居中到屏外 */
+    #navPet.nav-pet-edge-l .nav-pet-bubble { left: calc(100% + 8px); transform: none; }
+    #navPet.nav-pet-edge-r .nav-pet-bubble { left: auto; right: 8px; transform: none; }
     /* 宠物右键菜单:复用 .dropdown-menu/.dropdown-item 主题外观(跟随 10 套主题/暗色) */
-    /* 2026-11-07 菜单收口后只剩 8 个顶层项(实测 253px),原来的 max-height:72vh + overflow-y:auto
-   会把 left/right:100% 定位的子菜单**裁掉**(DOM 说展开、像素上看不到)。改为不裁剪;真要滚动
-   交给窄屏媒体查询里那条内联展开。 */
+    /* 菜单收口后不再限制 max-height/overflow，避免裁掉 left/right:100% 的子菜单 */
 #navPetMenu { position: fixed; z-index: 1060; min-width: 172px; overflow: visible; }
     #navPetMenu .pet-menu-group { padding: .4rem .7rem .1rem; font-size: .66rem; color: var(--bs-secondary-color); letter-spacing: .08em; }
     #navPetMenu .pet-menu-divider { height: 1px; background: var(--bs-border-color); margin: .3rem 0; }
@@ -1230,9 +1203,7 @@
 }
     /* 表情包浮层(dsh-pet memes) */
     #navPetMeme { position: fixed; z-index: 1058; width: 190px; border-radius: var(--nav-r-md); box-shadow: 0 10px 30px rgba(0,0,0,.3); pointer-events: none; }
-    /* 宠物设置页签(2026-11-18):原来单页要滚一屏半、找一项得翻半天,按用途拆成 5 组。
-       轻量改动:靠垫片的 data-bs-toggle="tab" 切换(.tab-content>.tab-pane 的 display 由兼容层给);
-       每页各自滚动,弹窗高度不随页签来回跳。 */
+    /* 宠物设置页签：靠垫片 data-bs-toggle="tab" 切换，每页独立滚动 */
     #navPetSettingsModal .nav-pet-set-tabs { display: flex; flex-wrap: wrap; gap: .25rem; margin-bottom: .65rem; }
     #navPetSettingsModal .nav-pet-set-tabs .btn {
         flex: 1 1 auto; min-width: 0; font-size: calc(.72rem * var(--pet-ui-scale)); line-height: 1.2;
@@ -1251,6 +1222,7 @@
         color: var(--bs-body-color);
     }
     #navPetSettingsModal .nav-pet-set-sub:not(:first-child) { margin-top: .9rem; }
+    #navPetSettingsModal #petPaneChat > .nav-pet-set-sub:first-child { margin-top: .6rem; }
     /* 设置弹窗跟着界面字号放大:原来固定 320px + 12px 小字,4K 上没法看 */
     #navPetSettingsModal .modal-dialog {
         /* 2026-11-28:默认宽度收到 640px 档,并给拖拽/缩放留 720px 档上限;
@@ -1268,9 +1240,7 @@
            也会站出一条系统白滚动条(2026-11-19 截图);这里改 hidden,滚动交给 .modal-body */
         overflow: hidden !important;
     }
-    /* 宠物设置窗垂直+水平居中:兼容层的 .modal-dialog-centered 靠 dialog 自身撑满高度再
-       内部 align-items:center,但本窗 min-height:0/height:auto 会让它贴顶。这里直接把
-       .modal 变成居中容器,位置不再受内容高度影响。 */
+    /* 宠物设置窗居中：直接把 .modal 作为 flex 居中容器，避免 height:auto 贴顶 */
     #navPetSettingsModal.modal.show {
         display: flex !important;
         align-items: center;
@@ -1466,9 +1436,7 @@
         backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
         border-radius: var(--nav-r-md); padding: .5rem .65rem;
     }
-    /* 2026-11-24:壁纸态原来用三层同底色 shadow 把字从花纹里"抠"出来 —— 观感就是一圈发光,
-       用户嫌难看。改成给整块问候语铺一条半透明底板(一块药丸包住 greeting/日期/倒计时),
-       字本身不再发光。 */
+    /* 壁纸态给问候语铺一条半透明底板，字本身不再加发光阴影 */
     body[data-nav-wall="1"] .nav-greet {
         background: color-mix(in srgb, var(--bs-body-bg) 76%, transparent);
         -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
@@ -1502,6 +1470,31 @@
         padding-top: .18rem; padding-bottom: .18rem;
         backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
     }
+    /* 壁纸态给视图条按钮与 0 工具时的上传入口补半透明底衬 */
+    body[data-nav-wall="1"] #navViewBar .nav-view-btn:not(.active):not(.btn-primary) {
+        --bs-btn-bg: color-mix(in srgb, var(--bs-body-bg) 78%, transparent);
+        --bs-btn-border-color: color-mix(in srgb, var(--bs-border-color) 75%, transparent);
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    body[data-nav-wall="1"] .nav-bar .nav-identity-chip,
+    body[data-nav-wall="1"] .nav-bar .nav-view-identity {
+        background: color-mix(in srgb, var(--bs-body-bg) 78%, transparent);
+        backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+    }
+    body[data-nav-wall="1"] #toolsSection:has(#toolsEmpty:not(.d-none)) #toolsEmpty {
+        background: color-mix(in srgb, var(--bs-body-bg) 82%, transparent) !important;
+        border-radius: var(--nav-r-pill);
+        padding: 2px 10px;
+        backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    }
+    /* 三级目录激活时出现的小面包屑:同样是悬空次要文字,壁纸态给一小条同底衬 */
+    body[data-nav-wall="1"] #navCrumb:not(.d-none) {
+        background: color-mix(in srgb, var(--bs-body-bg) 82%, transparent);
+        border-radius: var(--nav-r-sm);
+        padding: .12rem .55rem;
+        width: fit-content;
+        backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    }
     /* 壁纸层(可模糊,负 z 在 body 背景之上、内容之下;inset 负值吃掉 blur 边缘白边)与遮罩层 */
     #navWallLayer {
         position: fixed; inset: -24px; z-index: -1; pointer-events: none;
@@ -1518,10 +1511,7 @@
     .nav-cal-box { display:inline-block; margin-right: .75rem; }
     .nav-cd-box { display:inline-flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
     .nav-cd-item { display:inline-block; padding: .05rem .5rem; border: 1px solid var(--nav-accent, #5850ec); border-radius: var(--nav-r-pill); color: inherit; }
-    /* 站点标签 chips(点chip = 按标签筛选)
-       2026-11-18 归一:背景/文字从硬编码靛蓝(退役值,守卫测试拦截)改为跟随 --accent
-       (此前日落等未定义 --nav-accent 的主题上,这排胶囊永远是一排蓝紫,换肤换一半);
-       字号统一 11px、圆角统一 4px,与底部 .site-tag 徽章同形 —— 低对比、不抢站名 */
+    /* 站点标签 chips：背景/文字跟随 --accent，字号 11px、圆角 4px，与底部 .site-tag 同形 */
     .site-tags { margin-top: .25rem; display: flex; flex-wrap: wrap; gap: .25rem; }
     .site-tagchip { display:inline-block; font-size: .6875rem; line-height: 1.4; padding: 0 .4rem; border-radius: var(--nav-r-xs); background: color-mix(in srgb, var(--accent) 11%, var(--bs-body-bg)); color: color-mix(in srgb, var(--accent) 82%, var(--bs-body-color)); cursor: pointer; }
     .site-tagchip:hover { background: color-mix(in srgb, var(--accent) 20%, var(--bs-body-bg)); }
@@ -1541,14 +1531,9 @@
     .tagcloud-item.on { background: var(--nav-accent, #5850ec); border-color: var(--nav-accent, #5850ec); color: #fff; }
     .tagcloud-n { font-size: .85em; opacity: .7; }
 
-    /* ---- 齿轮「全部设置」抽屉(2026-11-09) ----
-       原来的设置面板是 340px 的下拉菜单,4 个 tab 里塞了 50 多个控件,还带 58vh 内层滚动。
-       现在降到右侧 offcanvas:滚动交给 .offcanvas-body,宽度跟屏幕走;背景沿用 --bs-body-bg,
-       10 套主题各自覆盖的底色变量会自动跟过来。 */
+    /* ---- 全部设置抽屉：右侧 offcanvas，滚动交 .offcanvas-body，底色跟 --bs-body-bg ---- */
     #navSettingsMenu.offcanvas { --bs-offcanvas-width: min(560px, 94vw); }   /* 宽屏下别缩成一条 */
-    /* 2026-11-28:兼容层 show 时写死 display:block(内联),抽屉的 flex 列失效,
-       .offcanvas-body 会按内容长到 1300px 且滚不动 —— 工具条动作设置因此够不到。
-       用 !important 把 show 态拉回 flex 列,滚动交还给 .offcanvas-body。 */
+    /* 兼容层 show 态写死 display:block 会破坏 flex 列，抽屉用 !important 拉回 flex 并交还滚动 */
     #navSettingsMenu.offcanvas.show {
         display: flex !important;
         flex-direction: column;
@@ -1574,9 +1559,7 @@
     #setUrlModeRow > label { flex: 0 0 auto; white-space: nowrap; }
     #setUrlModeRow .form-select { flex: 1 1 auto; min-width: 0; }
 
-/* 分类「···」菜单 / 分类底部「+ 新建站点」按钮:默认隐藏。
-   (原为退役「分栏 cols」布局的专属控件;分栏档已在 D3 下线,模板节点是否一并移除
-   归模板流裁定;在节点移除前保留这两条基础隐藏规则,避免控件在卡片/图标/列表档露出。) */
+/* 分类「···」菜单 / 分类底部「+ 新建站点」按钮：默认隐藏（退役分栏布局残留控件） */
 .nav-hub .nav-cat-menu { display: none; }
 /* 分类改名笔:各档布局都露;门户/分栏已有「···」菜单,隐藏避免重复。
    这里只放改名,不把新建/隐藏/排序带进经典/紧凑/橱窗等档。 */
@@ -1615,10 +1598,7 @@
     box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 
-/* ===== 目录抽屉模式(2026-11-10) =====
-   ≥768px 时左侧目录可以「收进抽屉」:侧栏脱离文档流,内容区随之变宽;
-   打开时把内容推开(不覆盖、不压暗),左侧边缘留一条把手按钮;
-   <768px 不动 —— 那一段本来就是 Bootstrap offcanvas 抽屉,别两套抽屉打架。 */
+/* ===== 目录抽屉模式（≥768px）：侧栏脱离文档流，打开时推开内容不压暗；<768px 仍走 offcanvas ===== */
 .nav-toc-rail {
     /* ⚠️ 显隐自己写媒体查询:本站是 Tailwind v4 + Bootstrap 兼容层,没有 `d-md-flex`,
        写 d-none d-md-flex 会永远是 none。 */
@@ -1641,9 +1621,7 @@
 .toc-pin:hover { color: var(--accent); }
 
 @media (min-width: 768px) {
-    /* 把手只在抽屉形态露出(2026-11-19):常驻侧栏本来就看得见整块目录,
-       再给一个"折叠成抽屉"的把手只是多一个会压住正文左边的小舌头。抽屉形态仍由
-       目录齿轮里的「常驻 / 抽屉」切换进入。 */
+    /* 把手只在抽屉形态露出，常驻侧栏不显示 */
     .nav-hub.toc-drawer .nav-toc-rail { display: flex; }
     .nav-hub.toc-drawer .nav-toc {
         /* top 用 JS 量出来的顶栏高度:抽屉从吸顶栏下沿开始,否则目录头/图钉点不到 */
@@ -1651,11 +1629,7 @@
         width: 280px; max-width: 86vw;
         z-index: 1030; padding: .9rem .9rem 1rem;
         border-left: 0; border-right: 1px solid var(--bs-border-color);
-        /* 抽屉实底(2026-11-19):壁纸规则 body[data-nav-wall="1"] .nav-toc 会给目录
-           85% 半透明 + 6px 模糊 —— 常驻态没问题,可抽屉是压在正文上的覆盖层,
-           卡片/正文会透过目录串进来(用户截图"抽屉遮挡")。抽屉一律实底、不模糊,
-           壁纸只从抽屉外面透。--bs-offcanvas-bg 是半透明主题(sunset/ink/aurora)
-           各自给的实色,其余主题回退到 body-bg。 */
+        /* 抽屉实底不模糊：壁纸只从抽屉外透，半透明主题用 --bs-offcanvas-bg 实色 */
         background: var(--bs-offcanvas-bg, var(--bs-body-bg)) !important;
         backdrop-filter: none;
         -webkit-backdrop-filter: none;
@@ -1664,9 +1638,7 @@
         box-shadow: 2px 0 12px rgba(30, 25, 15, .05);
         transform: translateX(-100%);
         transition: transform .22s ease;
-        /* 抽屉里藏着一整个设置菜单:overflow:hidden 会把它裁在 280px 边框上
-           (2026-11-12 反馈"设置被挡住")。滚动本来就由 .toc-scroll 自己管,
-           所以这里放开;收起时整块 translateX(-100%) 移出屏幕,不会漏出内容。 */
+        /* 抽屉允许子菜单溢出，滚动交 .toc-scroll；收起时 translateX(-100%) 移出屏幕 */
         overflow: visible;
     }
     /* 齿轮在抽屉最右侧,菜单左对齐会伸出抽屉外;右对齐让它朝抽屉内侧展开 */
@@ -1689,13 +1661,7 @@
 @media (prefers-reduced-motion: reduce) {
     .nav-hub.toc-drawer .nav-toc { transition: none; }
 }
-/* ==========================================================================
-   设计系统层(2026-11-10)
-   目的:不改各主题配色,只把"层级 / 间距节奏 / 深度 / 微交互"统一一档 —— 此前
-   分类标题与站点名只差 2px、计数是一串松散小灰字、卡片 hover 无过渡、空状态是一整行
-   灰色虚线大框,整体像 Bootstrap 默认件拼起来的。
-   写法原则:只用主题基本不写的属性(字重/字距/内边距/过渡/描边),配色仍归各主题。
-   ========================================================================== */
+/* ===== 设计系统层：统一字重/间距/阴影/过渡，只动主题基本不写的属性，配色仍归各主题 ===== */
 .nav-hub {
     --d-hair: color-mix(in srgb, currentColor 11%, transparent);
     --d-tint: color-mix(in srgb, currentColor 7%, transparent);
@@ -1730,9 +1696,7 @@
     transition: transform .18s var(--d-ease), box-shadow .18s var(--d-ease),
                 border-color .18s var(--d-ease), background-color .18s var(--d-ease);
 }
-/* ⚠️ Tailwind preflight 把 img 设成 display:block,卡片里 favicon 一直独占一行、
-   站名被挤到第二行(卡片白高一截)。这里改成行内基线对齐,图标与站名同行;
-   「大图标」布局本来就是图标在上,单独放行。 */
+/* ⚠️ Tailwind preflight 把 img 设成 block，这里改回行内基线让 favicon 与站名同行；大图标布局单独放行 */
 .nav-hub .site-card .site-fav {
     display: inline-block;
     vertical-align: -3px;
@@ -1781,17 +1745,11 @@
 .nav-topbar a:focus-visible, .nav-topbar button:focus-visible {
     outline: none; box-shadow: var(--d-ring); border-radius: var(--nav-r-sm);
 }
-/* Tailwind 预编译里的 .collapse 是 visibility:collapse(隐藏)工具类,和 Bootstrap 折叠组件同名:
-   · 它让 .collapse(.show 时也一样)被判不可见 —— 「高级选项」展开后成 120px 空白;
-   · 而 Bootstrap 的收起规则 .collapse:not(.show){display:none} 在兼容层里并没有生成 ——
-     只补可见性的话,折叠区会变成默认摊开、怎么点都收不起来(2026-11-23 两处一并修)。
-   下面第 2 条按 Bootstrap 原版语义补齐,折叠才真的能开能合。 */
+/* Tailwind .collapse 与 Bootstrap 折叠同名：同时修正 visibility 与 :not(.show){display:none}，折叠才能开合 */
 .collapse { visibility: visible; }
 .collapse:not(.show) { display: none; }
 
-/* 弹窗不在 .nav-hub 作用域里,默认焦点环会贴着 .btn-link 画一圈硬边黑框
-   (「高级选项(子网页 / 备用网址)」被看成坏掉)。改成淡底高亮:不描边,
-   键盘用户仍能看清焦点落在哪一行 */
+/* 弹窗内 .btn-link 焦点改淡底高亮，不画硬边框 */
 .modal a:focus-visible, .modal button:focus-visible {
     outline: none;
     box-shadow: none;
@@ -1806,18 +1764,9 @@
 }
 /* 7) 顶栏按钮统一圆角字重(配色在「顶栏」一节统一处理,这里不再叠内高光) */
 .nav-topbar .btn { border-radius: var(--nav-r-sm); font-weight: 500; letter-spacing: .01em; }
-/* ==========================================================================
-   背景特效层(2026-11-10)
-   一层固定 div(.nav-fx)贴在页面最底(z-index:-1),用两层伪元素画"光斑/纹理",
-   每个主题只改 body 上的 --fx-a / --fx-b / --fx-size / --fx-dur 换效果。
-   · 不用 body::before:body 上有各主题 !important 的背景,伪元素会和背景层打架。
-    · 动效只做很慢的位移/缩放(22–36s 一轮),不做亮度闪烁 —— 一页 89 张卡,闪烁很累眼。
-   · 关掉 = body.nav-fx-off;系统开了"减少动态"也自动不走动画。
-   ========================================================================== */
-/* ⚠️ z-index:-1 只在「html 没有背景色」时才看得见(2026-11-14):
-   负 z 图层画在根画布的 body 背景之上、所有内容之下;一旦有人给 html 写背景,
-   body 的背景就会改成按普通块绘制(盖在负 z 图层上面),整层特效静默消失。
-   所以:别给 html 加 background,也别把 .nav-fx 挪进带 background 的容器。 */
+/* ===== 背景特效层 .nav-fx：fixed z-index:-1，主题只改 --fx-* 变量；独立 div 避开 body 背景，慢位移不闪烁，
+   关闭态 body.nav-fx-off，prefers-reduced-motion 自动停止 ===== */
+/* ⚠️ z-index:-1 只在 html 无背景时可见：别给 html 加 background，也别把 .nav-fx 放进带背景容器 */
 .nav-fx { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
     /* 背景强度(2026-11-20 P2):只压这一层的 opacity,文字/卡片/目录都不受影响 */
     opacity: var(--nav-fx-strength, 1); }
@@ -1850,13 +1799,8 @@ body.nav-fx-off .nav-fx { display: none; }
     .nav-fx::before, .nav-fx::after { animation: none; }
 }
 
-/* --- 各主题的配方:只调颜色与浓度,不动布局 ---
-   浓度标准(2026-11-14 重新校准):光斑最亮处相对页面底色要有 **≥20/255 的色偏**,
-   低于这个数在白底上就是"看不出有东西"。旧版默认档 0.17–0.20、杂志档 0.10,
-   实测下来开关一开一关页面完全一样 —— 这就是"背景特效没用"的直接原因。 --- */
-/* ⚠️ 光斑圆心必须落在视口内(纵向别低于 ~14%):伪元素的 inset 是 -18%,
-   圆心按伪元素算,写 6% 就已经跑到屏幕上方去了 —— 屏幕上只剩渐变尾巴,
-   alpha 0.22 实际只剩 0.03,这就是"开了跟没开一样"的第二个原因。 */
+/* --- 各主题配方：光斑最亮处相对底色色偏 ≥20/255，否则白底上看不出来 --- */
+/* ⚠️ 光斑圆心必须落在视口内（纵向别低于 ~14%），否则屏幕只剩渐变尾巴 */
 /* 默认:青紫两团柔光 */
 body {
     --fx-a: radial-gradient(44% 38% at 14% 16%, rgba(99, 102, 241, .24), transparent 70%);
@@ -1891,13 +1835,9 @@ body[data-nav-theme="study"] {
     --fx-dur: 34s;
 }
 
-/* 卡片右键菜单样式见本文件末尾「卡片右键 / 长按菜单」
-   (2026-11-13:旧的 .nav-ctx 那套已删除 —— 它和 .card-menu 同时绑 contextmenu,
-   右键会叠出两层菜单)。 */
+/* 卡片右键菜单样式见文件末尾；旧的 .nav-ctx 已删除 */
 
-/* ===== 站点状态点(2026-11-10) =====
-   只有跑过「链接测活」的站点才渲染这个小圆点(模板里用 {% if site.last_check_at %} 把住),
-   没测过的站点不出现灰点 —— 一串灰点没有信息量,反而像坏了。 */
+/* ===== 站点状态点：仅测活过的站点显示，未测过不出现灰点 ===== */
 .site-dot {
     display: inline-block; width: 7px; height: 7px; border-radius: 50%;
     margin-left: 6px; vertical-align: middle;
@@ -1907,13 +1847,7 @@ body[data-nav-theme="study"] {
 .site-dot.dot-warn { background: #f59e0b; }
 .site-dot.dot-fail { background: #ef4444; }
 
-/* ==========================================================================
-   字号档位(2026-11-12)
-   2K/4K 屏上正文只有 13–14px,但整站栅格都是 rem —— 直接放大根字号会连带
-   改掉卡片列数和图标尺寸。这里只缩放文字,布局不动。
-   - 默认:≥1600px 自动 1.1 倍(没手动选过档位时)
-   - 设置里选过 sm/md/lg/xl,则一直按所选档位,不再受屏幕宽度影响
-   ========================================================================== */
+/* ===== 字号档位：只缩放文字不改栅格；默认 ≥1600px 自动 1.1 倍，手动 sm/md/lg/xl 优先 ===== */
 html { --nav-fs: 1; }
 /* 弹窗打开时会锁滚动,滚动条消失会让整页横向抖一下;预留 gutter 直接消除这个位移。
    老浏览器(不支持该属性)由 bootstrap-shim.js 的 lockScroll() 补 padding 兜底。 */
@@ -1962,20 +1896,14 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
 .nav-toc .toc-item .toc-sub a.active { color: var(--bs-body-color); }
 .nav-toc .toc-scroll a:hover { color: var(--accent); }
 
-/* ==========================================================================
-   目录滚动高亮 / 回到顶部 / 新站红点(2026-11-12,参考 Nav Hub 的几处细节)
-   ========================================================================== */
+/* ===== 目录滚动高亮 / 回到顶部 / 新站红点 ===== */
 /* 当前阅读的分类:左侧竖条,和 Nav Hub 的 .sub-item.active 一个意思 */
 .nav-toc .toc-scroll a.active { box-shadow: inset 2px 0 0 var(--accent); }
 
-/* 显隐只认 .show 一个开关(nav-ux.js 负责加/去)。
-   2026-11-13 之前这里还有第二套:模板里的内联 opacity/visibility 由 base.html 的内联脚本改 ——
-   两个脚本各改一半(一个改 display、一个改 opacity),谁也单独跑不亮。 */
-/* z-index 1038:必须高于桌宠 #navPet(1035)——桌宠视频 .nav-pet-video 宽 128px,
-   painted 区域正好覆盖右下角 42px 的回顶钮,层级压过时 elementFromPoint 命中的是 VIDEO,按钮点不到;
-   同时仍低于桌宠聊天窗 #navPetChatWin(1040)、设置抽屉 #navSettingsMenu(1045)与多选条 #navMsBar(1055)。 */
+/* 显隐只认 .show（nav-ux.js 维护），不再用 opacity/display 两套各改一半 */
+/* z-index 1038：高于桌宠 #navPet(1035)，低于桌宠聊天窗(1040)、设置抽屉(1045)与多选条(1055) */
 #navBackTop {
-    position: fixed; right: 24px; bottom: 24px; z-index: 1038;
+    position: fixed; right: 20px; bottom: 20px; z-index: 1038;
     width: 42px; height: 42px; border-radius: 50%;
     display: inline-flex; align-items: center; justify-content: center;
     border: 1px solid var(--bs-border-color);
@@ -1987,11 +1915,15 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
 #navBackTop.show { opacity: .95; visibility: visible; transform: none; }
 #navBackTop:hover { border-color: var(--accent); color: var(--accent); transform: translateY(-2px); }
 
-/* 最近 7 天新增:名字后的小绿点,不占版面、不干扰已有徽标 */
+/* 最近 7 天新增:名字后的轻量 NEW 角标(避开体检状态绿点,语义不撞车) */
 .site-new-dot {
-    display: inline-block; width: 6px; height: 6px; border-radius: 50%;
-    background: #10b981; margin-left: 5px; vertical-align: middle;
+    display: inline-block; margin-left: 5px; padding: 0 4px;
+    border: 1px solid #10b981; border-radius: var(--nav-r-sm);
+    color: #047857; background: color-mix(in srgb, #10b981 12%, transparent);
+    font-size: .6rem; font-weight: 700; line-height: 1.4; letter-spacing: .03em;
+    vertical-align: middle; text-transform: uppercase;
 }
+[data-bs-theme="dark"] .site-new-dot { color: #6ee7b7; border-color: #34d399; }
 
 /* 快捷设置 → 布局按钮组:3 列网格,避免 btn-group flex-wrap 下第 6 个按钮独行断角 */
 .nav-quick-layout-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
@@ -2084,9 +2016,7 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
     border-bottom-color: var(--accent); background: transparent;
 }
 
-/* 2026-11-14:分层字阶。原来分组标题比它下面的子项还小还浅(0.7rem/secondary),
-   "布局、配色、主题皮肤" 看起来像注脚。现在分组标题 = 正文色 + 600 字重 + 稍大一号,
-   子项标签保持常规色,说明文字才是浅灰小字。 */
+/* 分组标题 = 正文色 + 600 字重，子项常规色，说明文字浅灰小字 */
 .nav-set-h {
     font-size: .84rem; font-weight: 600; letter-spacing: .02em;
     color: var(--bs-body-color);
@@ -2211,9 +2141,7 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 12px;
-    /* 2026-12-05:原来 align-items:start,同一行两卡差多少高,矮卡下面就空出多少
-       (布局页首行 493 vs 253,空 240px;维护页 353 vs 548,空 195px)。
-       改成等高后,空白被收进卡片边框里,不再是一块锯齿状的空地。 */
+    /* 设置卡片同行等高，避免矮卡下方出现锯齿空白 */
     align-items: stretch;
 }
 /* 卡片数为奇数时,最后一张横跨两列 —— 否则右列会整块悬空(维护页「图标资产」)
@@ -2233,14 +2161,7 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
     margin-bottom: 12px;
 }
 
-/* ==========================================================================
-   2026-12-13 · 设置面板「去框套框」+ 选中态统一
-   审计原话:外窗框 → 卡片框 → 内部分割线 → 子表单框 → 按钮框层层套 1px 灰线。
-   做法只在 #navSettingsMenu 内生效,不动主页面卡片:
-     1) 卡片自己不再描边,用一层极浅灰底块承担「这是一组」;
-     2) 分段按钮改成「浅灰凹槽 + 白块凸起」,选中靠表面与字重,不靠深色填充;
-     3) 内嵌列表/滚动区同样换成底块,删掉虚线与细框。
-   ========================================================================== */
+/* ===== 设置面板「去框套框」：只在 #navSettingsMenu 内生效；卡片改浅灰底块，分段按钮浅灰凹槽 + 白块凸起，选中靠表面与字重 ===== */
 #navSettingsMenu .nav-set-card {
     border: 0;
     background: color-mix(in srgb, var(--bs-body-color) 3.4%, var(--bs-body-bg));
@@ -2333,9 +2254,7 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
     height: 6px; border-radius: var(--nav-r-pill);
 }
 
-/* 2026-12-05:抽屉默认宽 420px,站点排序行里「置顶/置底/上移/下移」四个按钮
-   吃掉 100 多像素,站名被截到七八个字。抽屉里只留上移/下移(拖拽本身也能一步到位),
-   置顶/置底留给 920px 的居中面板。 */
+/* 抽屉宽 420px：排序行只留上移/下移，置顶/置底留给居中面板 */
 #navSettingsMenu:not(.nav-set-center) .site-order-move-top,
 #navSettingsMenu:not(.nav-set-center) .site-order-move-bottom {
     display: none;
@@ -2371,34 +2290,17 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
     color: var(--bs-secondary-color);
 }
 
-/* ==========================================================================
-   卡片结构(2026-11-12):星标 / 编辑 / 删除按钮移出卡片 <a>
-   <a> 里放 <button> 是非法 HTML(浏览器会把 <a> 拆开,按钮实际点到的是链接),
-   所以结构改成 div.site-card-box > a.site-card + 三个按钮:
-     · a.site-card 的类名和属性一律不动 —— find-ai.js 的点击埋点(closest('a.site-card'))、
-       stars-filter.js 的「最近使用」([data-site-item] a.site-card)和 ↑↓ 选卡
-       (children('a.site-card'))都写死了这个选择器,改名会让它们静默零匹配;
-     · .site-card-box 只做定位外壳(position:relative),卡片自己的边框/内边距/悬停/主题
-       全部留在 .site-card 上,七种布局的外观一行都不用改;
-     · 按钮原来是 .site-card 的绝对定位子元素,现在改成 .site-card-box 的子元素,
-       位移值照抄(星标 top 6/right 8、编辑 right 30、删除 right 52),视觉不变。
-   ========================================================================== */
+/* ===== 卡片结构：div.site-card-box > a.site-card + 星标/编辑/删除按钮（a 内不能嵌 button）；
+   a.site-card 类名与属性不可改（埋点/最近使用/键盘导航依赖此选择器），外壳只负责定位 ===== */
 .site-card-box { position: relative; height: 100%; }
 /* 卡片里的 <a> 默认是可拖链接:会抢走卡片的 dragstart,导致整卡拖不动 */
 .site-card-box > a.site-card { -webkit-user-drag: none; }
-/* 卡片渲染虚拟化(2026-11-12):屏幕外的卡片跳过布局与绘制。
-   只影响"画不画",DOM 仍在 —— 搜索/筛选/拖拽/目录锚点都照旧。
-   contain-intrinsic-size 给回填高度,避免滚动条随渲染跳变。 */
+/* 卡片渲染虚拟化：屏幕外卡片 contain-intrinsic-size 回填高度，DOM 仍在，筛选/拖拽照旧 */
 .site-card-box {
     content-visibility: auto;
     contain-intrinsic-size: auto 92px;
 }
-/* 分类/二级分组不做整体离屏跳过(2026-12-02 实测修正):
-   固定 420px/240px 的回填高度在 200 站的大分类里会严重低估真实高度,
-   滚动条初始只有真实页面的 1/5(手机端约 1/14),拖到底会直接跳过中间分类。
-   只保留每个 .site-card-box 的 content-visibility —— 它的 92px 回填随单列/
-   双列/四列自动接近真实卡片高度,2000 站桌面与手机的初始 scrollHeight 都与
-   完全关闭离屏时一致;分组容器仍按真实子项高度撑开,锚点与滚动条不再跳。 */
+/* 分类/二级分组不做整体离屏跳过（回填高度低估会截短滚动条）；只保留 .site-card-box 的 content-visibility */
 .nav-hub.lyr-list .site-card-box { contain-intrinsic-size: auto 60px; }   /* 媒体行:40 封面 + 上下 8 */
 .nav-hub.lyr-icon .site-card-box { contain-intrinsic-size: auto 118px; }
 /* 按钮改成绝对定位的兄弟节点后,链接区要自己让出右上角,否则星标压在标题上 */
@@ -2431,20 +2333,22 @@ html[data-nav-fs="xl"] { --nav-fs: 1.3; }
     .nav-hub .site-card-box .site-edit { display: block; }
     .nav-hub.show-actions .site-card-box .site-del { display: block; }
 }
-/* 卡片操作按钮总开关关掉(2026-11-19 用户要求「常驻的这两个按钮支持关闭」):
-   悬停、常显、触屏三种路径都不出;编辑/删除仍在卡片右键菜单里,不是功能缺失。
-   !important 是为了压过上面的 hover / show-actions / 触屏媒体查询。 */
+/* 操作按钮总开关关闭时悬停/常显/触屏都不出（!important 压过三套露出规则） */
 .nav-hub.hide-actions .site-card-box .site-edit,
 .nav-hub.hide-actions .site-card-box .site-del,
 .nav-hub.hide-actions .site-card-box .tool-edit,
 .nav-hub.hide-actions .site-card-box .tool-del { display: none !important; }
 
-/* 2026-11-25:访客端不再单独隐藏卡面 ✎/×——#3 的 html.nav-guest-mode 隐藏块已删,
-   两端共用上面的 hover / .show-actions 常显 / 触屏常显三套露出规则;设置项也只留
-   「卡片显示编辑 ✎ / 删除 × 按钮」+「常显卡片操作按钮」两级。 */
-/* 大图标 / 紧凑列表 / 三列:星标不显示(与卡片时期的规则一致) */
-.lyr-icon .site-card-box .site-star,
-.lyr-list .site-card-box .site-star { display: none; }
+/* 访客端与主人端共用同一套操作按钮显隐规则 */
+/* 大图标 / 三列:星标不显示;媒体行保留半透明星标(右侧操作组) */
+.lyr-icon .site-card-box .site-star { display: none; }
+.nav-hub.lyr-list .site-card-box .site-star {
+    display: block; opacity: .52;
+    transition: opacity .12s ease, color .12s ease;
+}
+.nav-hub.lyr-list .site-card-box:hover .site-star,
+.nav-hub.lyr-list .site-card-box:focus-within .site-star,
+.nav-hub.lyr-list .site-card-box .site-star.on { opacity: 1; }
 
 /* 批量多选:复选框默认隐藏,进入多选模式后才出现;选中卡片用主色描边 */
 .site-bulk-check {
@@ -2486,9 +2390,7 @@ body.bulk-mode .ms-sel {
 .ms-more-panel .form-control,
 .ms-more-panel .form-select { font-size: .8rem; }
 
-/* 卡片右键 / 长按菜单(2026-11-12;2026-11-13 收口为唯一一套)
-   z-index 高于目录抽屉(1045/1046),否则抽屉开着时菜单会被压在下面。
-   比视口高时内部滚动,不再顶出屏幕(条目在低分屏/大字号下会超过一屏)。 */
+/* 卡片右键 / 长按菜单：z-index 高于目录抽屉；比视口高时内部滚动；靠近边缘翻转 */
 .card-menu {
     position: fixed; z-index: 1085; display: none; min-width: 176px;
     max-height: calc(100vh - 16px); overflow: auto; overscroll-behavior: contain;
@@ -2520,28 +2422,19 @@ body.bulk-mode .ms-sel {
 .site-card .site-url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: normal; }
 .nav-hub.url-wrap .site-card .site-url { white-space: normal; overflow-wrap: anywhere; }
 
-/* 书签预览行(2026-11-12):assets/tailwind.css 把所有 .form-check-input 统一做成了药丸开关,
-   预览行的勾选框必须还原成方框 —— 否则它跟旁边的「抓取简介」开关长得一模一样,
-   勾没勾只能靠颜色猜。tailwind.gen.css 在 <head> 里后加载,这里必须 !important 才压得住。 */
+/* 书签预览行勾选框还原成方框：tailwind.gen.css 后加载，需 !important 压过药丸开关样式 */
 .bm-check { width: 1rem !important; height: 1rem !important; border-radius: var(--nav-r-xs) !important; }
 .bm-check::before { content: none !important; }
 /* 预览行的简介栏:抓到真简介才上色,没有就是灰的「（无简介）」 */
 .bm-desc { font-size: .78rem; }
 .bm-desc-ok { color: #198754; }
 
-/* Bootstrap 兼容层漏了 .text-truncate,而全站 25 处（卡片名、网址、体检表、导入预览）
-   都靠它截断:缺了就是"该截断的不截断",长网址把相邻列顶歪、把卡片撑破
-   （2026-11-12 给导入预览定列宽时暴露）。 */
+/* Bootstrap 兼容层缺少 .text-truncate，这里补上（卡片名/网址/体检表/导入预览依赖） */
 .text-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-/* 全部设置:抽屉 / 居中弹窗两态(2026-11-12)。
-   仍然是同一个 offcanvas 实例 —— 遮罩、焦点陷阱、Esc、滚动锁都由 Bootstrap 负责,
-   这里只把定位从"贴右侧的竖条"换成"屏幕正中一块",不另造一套弹窗逻辑。
-   隐藏态的 transform 一并接管(否则 offcanvas-end 的 translateX(100%) 会让它在中间窜出去)。 */
+/* 全部设置：抽屉 / 居中弹窗共用同一 offcanvas，只切 nav-set-center；居中用 inset:0+margin:auto，避免 transform 包含块问题 */
 #navSettingsMenu.nav-set-center {
-    /* 2026-11-14:原来用 left:50% + translate(-50%) 居中,一旦祖先元素带 filter/transform
-       (主题特效层就是这种),fixed 的包含块就不再是视口,面板会整块偏到屏幕左边。
-       改成 inset:0 + margin:auto —— 对包含块不敏感,宽高也直接受视口约束。 */
+    /* ⚠️ 不要用 left:50%+translate(-50%) 居中：祖先带 filter/transform 时 fixed 包含块会偏 */
     top: 0; right: 0; bottom: 0; left: 0;
     margin: auto;
     width: min(980px, calc(100vw - 32px));
@@ -2564,9 +2457,7 @@ body.bulk-mode .ms-sel {
 #navSettingsMenu.nav-set-center .tab-content { max-width: 100%; }
 /* 居中态下内容区才有滚动条:抽屉态本来就是整列滚动 */
 #navSettingsMenu.nav-set-center .offcanvas-body { overflow-y: auto; max-height: calc(min(88vh, 920px) - 56px); overscroll-behavior: contain; }
-/* 抽屉态把内容压在 420px 一列里(窄条好看);居中态有 980px,再锁死就会让分割线只画到一半。
-   2026-11-14:居中态直接铺满面板宽度(左右留白交给 offcanvas-body 的 padding),
-   这样 .nav-set-h 下面那条横线才和面板同宽。 */
+/* 居中态内容铺满面板宽度（左右留白交 offcanvas-body） */
 #navSettingsMenu.nav-set-center .offcanvas-body > .nav,
 #navSettingsMenu.nav-set-center .tab-content { max-width: 100%; }
 
@@ -2579,38 +2470,32 @@ body.bulk-mode .ms-sel {
     transform: none !important;
     visibility: visible;
 }
-/* ==========================================================================
-   顶栏(2026-11-13 精修)
-   --------------------------------------------------------------------------
-   改之前的问题:
-     · 1280 宽下品牌被挤到单独一行,顶栏 79px(1440 才 41px),高度还会跳
-     · 一行 11 个控件、4 种按钮长相、紫 + 绿两套强调色;「AI 分类」是绿字压
-       绿底,基本看不清;主题按钮在紫底上留着白底
-     · 「AI 找网站 / AI 分类 / AI 接口」是同一件事,给了三种互相打架的样子
-    2026-11-13 第二刀(去紫底):
-      · 整条高饱和纯色通栏像一堵墙压在页面顶部,把视觉重心全吸走了 —— 顶栏应该像画框,
-        退居幕后,让搜索框和站点卡片当主角。改成与页面背景同源的半透明毛玻璃 + 1px 极淡底边,
-        不再有底色渐变和内高光。
-      · 文字色改回 var(--bs-body-color),10 套皮肤(含暗色)自动跟随,不用再逐个覆盖白字。
-      · 只剩一种强调色:实心「添加站点」;其余全是中性幽灵 chip,悬停才浮出一层浅底。
-      · 站内过滤框并入中央超级搜索框,顶栏只留一个 hidden 取值节点。
-    ========================================================================== */
+/* ===== 顶栏：半透明毛玻璃 + 1px 极淡底边；中性幽灵 chip，唯一实心强调色留给「添加站点」；站内过滤框已并入中央搜索框 ===== */
 .nav-topbar {
     display: flex;
     align-items: center;
     flex-wrap: nowrap;
     gap: 10px;
     min-height: 54px;
-    padding: 8px 20px;
+    padding: 7px 20px;
     position: sticky;
     top: 0;
     z-index: 40;
     color: var(--bs-body-color);
     font-size: calc(.78rem * var(--nav-fs, 1));
+    /* 2026-12-18:首屏去掉通栏底条,让背景透出来;滚动后 is-stuck 再淡入毛玻璃 */
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    border-bottom: 1px solid transparent;
+    transition: background-color .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.nav-topbar.is-stuck {
     background: color-mix(in srgb, var(--bs-body-bg) 82%, transparent);
     backdrop-filter: blur(14px) saturate(1.4);
     -webkit-backdrop-filter: blur(14px) saturate(1.4);
-    border-bottom: 1px solid color-mix(in srgb, var(--bs-body-color) 8%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--bs-body-color) 8%, transparent);
+    box-shadow: 0 4px 18px -14px rgba(15, 23, 42, .28);
 }
 
 /* 品牌:图标块 + 字,去掉原来那块"能点的大圆角白雾" */
@@ -2619,16 +2504,23 @@ body.bulk-mode .ms-sel {
     align-items: center;
     gap: 8px;
     flex: 0 0 auto;
-    padding: 3px 6px 3px 3px;
+    padding: 5px 12px 5px 6px;
     margin-left: -3px;
     color: inherit;
     font-size: 1.05em;
     font-weight: 650;
     letter-spacing: -.01em;
     text-decoration: none;
-    border-radius: var(--nav-r-sm);
+    border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+    border-radius: var(--nav-r-pill);
+    background: color-mix(in srgb, var(--bs-body-bg) 68%, transparent);
+    backdrop-filter: blur(10px) saturate(1.25);
+    -webkit-backdrop-filter: blur(10px) saturate(1.25);
+    transition: background-color .18s ease, border-color .18s ease;
 }
 .nav-brand:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.nav-topbar.is-stuck .nav-brand { background: transparent; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.nav-topbar.is-stuck .nav-brand:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
 /* 字标(2026-11-14 改名「寻花集」):宋体 + 字距,像书脊上的题字。
    原来是拉丁无衬线字母 + 负字距,配中文会挤在一起。 */
 .nav-brand__name {
@@ -2666,20 +2558,50 @@ body.bulk-mode .ms-sel {
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
-    padding-left: 11px;
-    border-left: 1px solid color-mix(in srgb, currentColor 20%, transparent);
+    padding: 0;
+    border: 0;
     color: color-mix(in srgb, currentColor 62%, transparent);
     font-size: .92em;
     font-variant-numeric: tabular-nums;
     letter-spacing: .01em;
 }
+body[data-nav-wall="1"] .nav-topbar:not(.is-stuck) .nav-bar-stat {
+    padding: 3px 9px; border-radius: var(--nav-r-pill);
+    background: color-mix(in srgb, var(--bs-body-bg) 74%, transparent);
+    color: var(--bs-body-color);
+    backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+.nav-identity-drop { display: inline-flex; flex: 0 0 auto; }
+.nav-bar .nav-identity-chip,
+.nav-bar .nav-view-identity {
+    flex: 0 0 auto; display: inline-flex; align-items: center; gap: 4px;
+    min-height: 0; height: 24px; padding: 0 8px; margin: 0;
+    border: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+    border-radius: var(--nav-r-pill);
+    background: color-mix(in srgb, currentColor 6%, transparent);
+    color: color-mix(in srgb, currentColor 68%, transparent);
+    font-size: .72em; line-height: 1; white-space: nowrap;
+    cursor: pointer; transition: border-color .12s, color .12s, background .12s;
+}
+.nav-bar .nav-identity-chip:hover { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.nav-bar .nav-identity-chip i { font-size: .82em; opacity: .8; }
+.nav-bar .nav-view-identity { cursor: default; }
+.nav-bar .nav-identity-chip .nav-identity-caret { font-size: .66em; opacity: .65; }
 .nav-bar-ctrl {
     display: flex;
     align-items: center;
     gap: 6px;
     margin-left: auto;
     min-width: 0;
+    padding: 3px;
+    border: 1px solid color-mix(in srgb, currentColor 10%, transparent);
+    border-radius: var(--nav-r-pill);
+    background: color-mix(in srgb, var(--bs-body-bg) 68%, transparent);
+    backdrop-filter: blur(10px) saturate(1.25);
+    -webkit-backdrop-filter: blur(10px) saturate(1.25);
+    transition: background-color .18s ease, border-color .18s ease;
 }
+.nav-topbar.is-stuck .nav-bar-ctrl { background: transparent; border-color: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
 .nav-bar-sep {
     flex: 0 0 auto;
     width: 1px;
@@ -2688,9 +2610,7 @@ body.bulk-mode .ms-sel {
     background: color-mix(in srgb, currentColor 22%, transparent);
 }
 
-/* 通用 chip:顶栏里所有控件共用同一副长相。
-   ⚠️ 必须挂在 .nav-topbar 下:星标/最近使用那排小胶囊也用了 .nav-chip 这个类名,
-   不加作用域会把它们一起变成 32px 高的方角按钮(这是 2026-11-13 上一刀留下的走形)。 */
+/* 通用 chip 必须挂在 .nav-topbar 下，避免影响到星标/最近使用的小胶囊 .nav-chip */
 .nav-topbar .nav-chip {
     display: inline-flex;
     align-items: center;
@@ -2743,10 +2663,7 @@ body.bulk-mode .ms-sel {
 }
 .nav-topbar .nav-chip--primary > i { opacity: 1; }
 
-/* 「打开目录」只在手机/平板出现(目录在那两档才收进抽屉)。
-   预编译 CSS 里的 .d-md-none 是 min-width:48rem{display:none},没有 !important,
-   而 .nav-topbar .nav-chip 的 display:inline-flex 特异性更高 —— 桌面端会漏出一个多余的目录按钮,
-   和左侧常驻目录重复。这里用同等特异性补一条,把显隐说死。 */
+/* 「打开目录」仅手机/平板显示，补同等特异性规则压过 .nav-topbar .nav-chip */
 @media (min-width: 768px) {
     .nav-topbar .nav-chip.d-md-none { display: none; }
 }
@@ -2777,9 +2694,7 @@ body.bulk-mode .ms-sel {
 /* ===== AI 弹窗(2026-11-18 复核后统一):固定操作区 + 可读表格 + 深色滚动条 ===== */
 .nav-modal-primary { width: auto; min-width: 180px; }
 @media (max-width: 575.98px) { .nav-modal-primary { width: 100%; } }
-/* ===== 弹层共享骨架(G2):两端同用途浮层复用同一组类与变量 =====
-   抽屉共享类:主人 #navBasketDrawer 与访客 navGuestBasketModal 都挂 .nav-drawer,
-   宽度/满高/滚动容器走同一规则,不允许访客端另写一套 offcanvas 覆盖。 */
+/* ===== 弹层共享骨架：主人/访客同用途浮层复用 .nav-drawer 等类与变量 ===== */
 .offcanvas-end.nav-drawer { width: var(--nav-drawer-w); }
 .nav-drawer .offcanvas-body {
     flex: 1 1 auto;
@@ -2958,8 +2873,10 @@ body.bulk-mode .ms-sel {
 }
 #navAiModal ::-webkit-scrollbar-track, #navAiClassifyModal ::-webkit-scrollbar-track, #petAiModal ::-webkit-scrollbar-track, #navGuestAiPanel ::-webkit-scrollbar-track,
 .nav-ai-preview::-webkit-scrollbar-track, .nac-tablewrap::-webkit-scrollbar-track { background: transparent; }
-/* 这三个弹窗只移动、不缩放;缩放角按复核意见去掉(宠物设置弹窗保留) */
-#navAiModal .modal-dialog, #navAiClassifyModal .modal-dialog, #petAiModal .modal-dialog, #navGuestAiPanel .modal-dialog {
+/* AI 系列弹窗两端统一只移动、不缩放;缩放角按复核意见去掉(宠物设置弹窗保留)。
+   2026-12-18:补访客 #navGuestAiModal / #navGuestAiClassifyModal,与主人 #navAiModal / #navAiClassifyModal 同口径。 */
+#navAiModal .modal-dialog, #navAiClassifyModal .modal-dialog, #petAiModal .modal-dialog,
+#navGuestAiPanel .modal-dialog, #navGuestAiModal .modal-dialog, #navGuestAiClassifyModal .modal-dialog {
     resize: none !important;
 }
 .nav-mi { display: flex; align-items: flex-start; gap: 9px; padding: 8px 10px; border-radius: var(--nav-r-sm); white-space: normal; text-align: left; }
@@ -2971,6 +2888,19 @@ body.bulk-mode .ms-sel {
     display: block; margin-top: 1px; font-size: .88em; line-height: 1.4;
     color: var(--bs-secondary-color);
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+/* AI 主入口状态徽章(2026-12-18):未配置/接口异常只用小灰点标出,入口本身保留可点 */
+.nav-ai-state {
+    display: inline-block; margin-left: 5px; padding: 1px 5px;
+    border-radius: var(--nav-r-pill); font-size: .68rem; font-weight: 500;
+    line-height: 1.35; vertical-align: 1px;
+    color: var(--bs-secondary-color);
+    background: color-mix(in srgb, var(--bs-secondary-color) 12%, transparent);
+}
+.nav-ai-state:empty { display: none; }
+.nav-ai-state.is-warn {
+    color: #8a5a00;
+    background: color-mix(in srgb, #d99a00 16%, transparent);
 }
 
 /* 主题皮肤:11 个皮肤从"粘在一起的分段控制器"改成可换行的独立小胶囊,
@@ -3079,9 +3009,7 @@ body.bulk-mode .ms-sel {
     .nav-bar-stat { display: none; }
 }
 /* 平板以下:允许折行,控件排一行,分隔线收掉(内容区已有唯一的搜索框,顶栏不再需要让位) */
-/* ===== 卡片标题行重排(2026-11-14)=====
-   状态点钉在图标右下角、子页/备用胶囊下移到底部标签行 —— 标题行只留"图标 + 站名",
-   不再出现 "Claude ● 子页 2 …" 这种被挤到省略号的标题。 */
+/* ===== 卡片标题行：只留图标 + 站名；状态点钉图标右下角，子页/备用胶囊下移到底部标签行 ===== */
 /* margin-right:6px 是给角标留的落点 —— 状态点贴在图标右下角、会溢出到图标右侧,
    没有这段留白就会压在标题第一个字上(2026-11-14 用户截图反馈)。 */
 .site-favwrap { position: relative; display: inline-flex; flex: 0 0 auto; align-items: center; margin-right: 6px; }
@@ -3100,11 +3028,7 @@ body.bulk-mode .ms-sel {
     .nav-bar-sep { display: none; }
 }
 
-/* ==========================================================================
-   目录列表样式扩展(2026-11-18, 2026-11-19 删「卡片」, 2026-11-19 增「柔光 / 缎带」):
-   默认 / 极简 / 时间轴 / 胶囊 / 柔光 / 缎带。
-   只挂 .toc-style-* 类，不改模板结构；切换和记忆仍走 #tocStyleGroup / navTocStyle。
-   ========================================================================== */
+/* ===== 目录列表样式：默认/极简/时间轴/胶囊/柔光/缎带 + 白卡，只挂 .toc-style-* / .toc-width-* 类 ===== */
 #tocStyleGroup { display: flex; flex-wrap: wrap; gap: 4px; }
 #tocStyleGroup .btn {
     flex: 1 1 30%; min-width: 52px; padding: 2px 4px;
@@ -3322,11 +3246,7 @@ body.bulk-mode .ms-sel {
 }
 #navPetChatWin .nav-pet-msg-copy:hover { color: var(--bs-body-color); background: var(--bs-secondary-bg); }
 
-/* 大图标布局保持「透明底 + 悬浮图标」,皮肤不许再刷实底(2026-11-19 用户报「大图标一片
-   白方块、图标和文字跑到块外」;2026-11-19 复查仍有个别深色块)。
-   纸质/极光等皮肤用 !important 给 .site-card 刷底色/纸边;夜间皮肤的选择器还多带了
-   html[data-bs-theme] 与 body[data-nav-theme],优先级高于原来的 .lyr-icon 规则。
-   这里用同等/更高的选择器并同样带 !important,才能压住浅色与夜间两套皮肤。 */
+/* 大图标布局保持透明底，皮肤不得刷实底；用同等/更高选择器压过浅色与夜间皮肤 */
 html[data-bs-theme] body .nav-hub.lyr-icon .site-card,
 html[data-bs-theme] body[data-nav-theme] .nav-hub.lyr-icon .site-card {
     background: transparent !important;
@@ -3340,9 +3260,7 @@ html[data-bs-theme] body[data-nav-theme] .nav-hub.lyr-icon .site-card:hover {
     box-shadow: 0 2px 8px rgba(0, 0, 0, .06) !important;
 }
 
-/* 2026-11-19 壁纸模式锁:图片壁纸会盖住主题底色和背景特效层,此时「明暗 / 皮肤 /
-   背景特效」没有可见效果。统一把控件压灰并禁用,避免用户反复点却以为按钮坏了;
-   清除壁纸后 theme.js 会自动解锁。 */
+/* 壁纸模式锁：明暗/皮肤/背景特效控件置灰禁用，清壁纸后 theme.js 自动解锁 */
 .nav-wall-locked {
     /* D4:壁纸模式下「不可用背景/特效」区折叠置灰态;控件禁用,不响应悬停高亮 */
     opacity: .55;
@@ -3360,9 +3278,7 @@ html[data-bs-theme] body[data-nav-theme] .nav-hub.lyr-icon .site-card:hover {
     color: var(--bs-body-color);
 }
 
-/* ===== 命令面板(2026-11-20 P1)=====
-   独立浮层,不占页面高度;z-index 1080 在设置抽屉/桌宠气泡之上、Bootstrap modal(1055)之下。
-   结果行复用现有搜索索引,样式只做"能一眼扫清"的最低限度。 */
+/* ===== 命令面板：独立浮层，z-index 1080，结果行复用现有搜索索引 ===== */
 .nav-cmd {
     position: fixed; inset: 0; z-index: 1080; display: none;
 }
@@ -3412,9 +3328,7 @@ body.nav-cmd-open { overflow: hidden; }
     .nav-cmd__box { margin-top: 7vh; }
 }
 
-/* ===== 足迹热力图(2026-11-20 P1)=====
-   面板与命令面板同族:居中浮层;热力图 12 列 × 7 行,列=周、行=周一..周日。
-   档位色跟 --accent 走,五档 0/1/2/3/4 分别 0/25/45/70/100%。 */
+/* ===== 足迹热力图：居中浮层，12 列 × 7 行（列=周、行=周一..周日），5 档色跟 --accent ===== */
 .nav-foot { position: fixed; inset: 0; z-index: 1070; display: none; }
 .nav-foot.show { display: block; }
 .nav-foot__backdrop { position: absolute; inset: 0; background: rgba(12, 16, 24, .38); }
@@ -3485,9 +3399,7 @@ body.nav-cmd-open { overflow: hidden; }
     border-top: 1px solid var(--bs-border-color); font-size: .72rem; color: var(--bs-secondary-color); }
 body.nav-foot-open { overflow: hidden; }
 
-/* ===== 点击波纹(2026-11-20 P2)=====
-   开=body.nav-ripple-on;只在开启时才挂监听(theme.js)。波纹层 pointer-events:none,
-   不抢点击;600ms 自动从 DOM 移除,不累积节点。 */
+/* ===== 点击波纹：body.nav-ripple-on 开启，层 pointer-events:none，600ms 自动移除 ===== */
 .nav-ripple {
     position: fixed; width: 12px; height: 12px; margin: -6px 0 0 -6px;
     border-radius: 50%; pointer-events: none; z-index: 1090;
@@ -3565,9 +3477,21 @@ body.nav-foot-open { overflow: hidden; }
 .ng-batch-sep { width: 1px; align-self: stretch; margin: 2px 4px; background: var(--bs-border-color); }
 .ng-batch-danger { color: var(--bs-danger); }
 
+/* ===== 体检篮「保养」三段(重复站点 / 体检健康 / 休眠中)折叠标题 ===== */
+.nav-care-sec { margin-top: .6rem; }
+.nav-care-head { display: flex; align-items: center; gap: .35rem; width: 100%; margin: 0 0 .35rem; padding: .3rem .1rem; border: 0; background: none; color: inherit; text-align: left; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.nav-care-head:hover { color: var(--accent, var(--bs-primary)); }
+.nav-care-chev { font-size: .6rem; opacity: .7; transition: transform .15s ease; }
+.nav-care-sec.is-collapsed .nav-care-chev { transform: rotate(-90deg); }
+.nav-care-sec.is-collapsed .nav-care-body { display: none; }
+.nav-care-sum { margin-left: auto; font-weight: 400; font-size: .7rem; color: var(--bs-secondary-color); }
+
 /* ===== 访客本机保养维护 / 体检记录 / URL 卫生(2026-11-20 线 C) ===== */
 .ngc-group { margin-bottom: .8rem; }
-.ngc-group-title { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 700; }
+.ngc-group-title { display: flex; align-items: center; gap: .4rem; width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; font-size: .8rem; font-weight: 700; cursor: pointer; }
+.ngc-fold-chev { font-size: .6rem; transition: transform .15s ease; }
+.ngc-group.is-collapsed .ngc-fold-chev { transform: rotate(-90deg); }
+.ngc-group.is-collapsed .ngc-group-body { display: none; }
 .ngc-group-count { flex: 0 0 auto; min-width: 1.2rem; padding: 0 .35rem; border-radius: var(--nav-r-pill,999px); background: var(--bs-tertiary-bg); color: var(--bs-secondary-color); font-size: .68rem; text-align: center; }
 .ngc-group-hint { font-size: .66rem; color: var(--bs-secondary-color); margin: .1rem 0 .3rem; }
 .ngc-empty { padding: .3rem 0 .5rem; }
@@ -3606,13 +3530,19 @@ body.nav-foot-open { overflow: hidden; }
 .ngc-badge-danger { flex: 0 0 auto; padding: 0 .35rem; border-radius: var(--nav-r-pill,999px); background: var(--bs-danger-bg-subtle,#f8d7da); color: var(--bs-danger-text-emphasis,#842029); }
 .ngc-badge-muted { flex: 0 0 auto; padding: 0 .35rem; border-radius: var(--nav-r-pill,999px); background: var(--bs-tertiary-bg); color: var(--bs-secondary-color); }
 
+/* 主人端子页/备用行:自定义标签输入窄列,不挤压名称与网址 */
+.sub-row .sub-row-tag { flex: 0 0 94px; width: 94px; min-width: 0; font-size: .78rem; }
+@media (max-width: 575.98px) { .sub-row .sub-row-tag { flex-basis: 74px; width: 74px; } }
+
 /* ===== 访客本机元数据:子网页 / 备用网址 / 自定义图标 / 工具分组(2026-11-20 线 E) ===== */
 .ng-meta-sep { font-size: .72rem; font-weight: 700; color: var(--bs-secondary-color); margin: .6rem 0 .3rem; }
 .ng-meta-rows { display: flex; flex-direction: column; gap: .35rem; margin-bottom: .35rem; }
-.nge-link-row { display: grid; grid-template-columns: 1.1fr 1.4fr 1.4fr auto; gap: .35rem; align-items: center; }
+.nge-link-row { display: grid; grid-template-columns: 1.05fr 1.35fr 1.05fr .72fr auto; gap: .35rem; align-items: center; }
 @media (max-width: 575.98px) { .nge-link-row { grid-template-columns: 1fr; } }
 .ng-meta-badges { display: inline-flex; gap: 3px; margin-left: .35rem; }
 .ng-meta-badge { display: inline-flex; align-items: center; padding: 0 .35rem; border-radius: var(--nav-r-pill,999px); background: var(--bs-tertiary-bg); color: var(--bs-secondary-color); font-size: .64rem; line-height: 1.3; }
+.ng-meta-badge[data-subpages] { cursor: pointer; }
+.ng-meta-badge[data-subpages]:hover { color: var(--bs-body-color); background: var(--bs-secondary-bg); }
 .ng-meta-fav-img { object-fit: cover; background: var(--bs-body-bg); }
 .ng-tool-group { margin-bottom: .8rem; }
 .ng-tool-group-title { display: flex; align-items: center; gap: .4rem; font-size: .8rem; font-weight: 700; margin-bottom: .35rem; }
@@ -3640,15 +3570,7 @@ body.nav-foot-open { overflow: hidden; }
 .nail-badge-warn { color: #f59e0b; }
 .nail-badge-muted { color: var(--bs-secondary-color); }
 
-/* ==========================================================================
-   移动端平台层基线(2026-11-20)
-   只修浏览器/触屏层,不改站点数据与业务逻辑:
-   - 点击不再闪灰块,按钮/链接不再被长按选中文字
-   - 输入框在 iOS 上不小于 16px,聚焦不放大页面
-   - 刘海/底部 Home 条留出安全区
-   - 根滚动不做下拉刷新/橡皮筋,避免和抽屉、桌宠拖拽打架
-   - 固定面板高度优先用 dvh,URL 栏收起时不把底部按钮顶到屏幕外
-   ========================================================================== */
+/* ===== 移动端平台层基线：去点击灰块/长按选字，iOS 输入框 ≥16px，安全区留白，固定面板高度用 dvh ===== */
 html {
     -webkit-tap-highlight-color: transparent;
     -webkit-text-size-adjust: 100%;
@@ -3682,7 +3604,7 @@ html {
 
 /* 顶栏吸顶时贴住刘海;页面左右在横屏有刘海时也不压内容。 */
 .nav-topbar {
-    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    padding-top: calc(7px + env(safe-area-inset-top, 0px));
 }
 @media (max-width: 991.98px) {
     main.nav-container {
@@ -3698,8 +3620,8 @@ html {
     text-align: center;
 }
 #navBackTop {
-    right: calc(24px + env(safe-area-inset-right, 0px));
-    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    right: calc(20px + env(safe-area-inset-right, 0px));
+    bottom: calc(20px + env(safe-area-inset-bottom, 0px));
 }
 
 /* 动态视口高度:浏览器地址栏展开/收起时,固定面板仍能完整落在可视区。 */
@@ -3716,18 +3638,30 @@ html {
     .nav-foot__box { max-height: calc(100dvh - 24px); overflow-y: auto; }
 }
 
+/* 首屏顶部收紧:顶栏去底条后主内容不再多垫一层空白 */
+main.nav-container { padding-top: .65rem !important; }
+
 /* 手机顶栏:方向键保留,把 8 个高频动作压成一行图标,避免三行顶栏吃掉首屏。 */
 @media (max-width: 575.98px) {
     .nav-topbar {
         min-height: 0;
-        padding: calc(6px + env(safe-area-inset-top, 0px))
+        padding: calc(5px + env(safe-area-inset-top, 0px))
                  calc(10px + env(safe-area-inset-right, 0px))
-                 6px
+                 5px
                  calc(10px + env(safe-area-inset-left, 0px));
         gap: 6px;
     }
-    .nav-bar { gap: 6px; }
-    .nav-bar-ctrl { flex: 1 1 auto; gap: 3px; flex-wrap: nowrap; }
+    .nav-bar { gap: 4px; }
+    .nav-bar-ctrl { flex: 1 1 auto; gap: 2px; flex-wrap: nowrap; padding: 0 2px; }
+    .nav-topbar .nav-brand { padding: 3px 7px 3px 4px; }
+    .nav-bar .nav-identity-chip,
+    .nav-bar .nav-view-identity {
+        width: 34px; height: 34px; padding: 0; gap: 0; justify-content: center;
+    }
+    .nav-bar .nav-identity-chip > span,
+    .nav-bar .nav-view-identity > span,
+    .nav-bar .nav-identity-chip .nav-identity-caret { display: none; }
+    .nav-bar .nav-identity-chip i { font-size: 1em; }
     .nav-search__input::placeholder { font-size: .84rem; }
     .nav-topbar .nav-chip {
         height: 34px;
@@ -3749,8 +3683,8 @@ html {
     }
     .nav-topbar .nav-brand { padding-right: 3px; }
     .nav-topbar .nav-brand__name { font-size: .95em; letter-spacing: .08em; }
-    .nav-container { padding-top: .9rem !important; padding-bottom: 1.2rem !important; }
-    .nav-greet { margin-bottom: 12px; }
+    main.nav-container { padding-top: .55rem !important; padding-bottom: 1rem !important; }
+    .nav-greet { margin-bottom: 8px; }
     .nav-greet__main { gap: 6px; }
     .nav-toc { --bs-offcanvas-width: min(300px, 86vw); }
 }
@@ -3762,6 +3696,17 @@ html {
         grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
         gap: .5rem;
     }
+}
+/* 手机触屏:编辑按钮不再常显(交给长按菜单 / 设置常显开关),并收窄右侧预留空间 */
+@media (max-width: 575.98px) and (hover: none) and (pointer: coarse) {
+    .nav-hub .site-card-box .site-edit,
+    .nav-hub .site-card-box .tool-edit { display: none; }
+    .nav-hub.show-actions .site-card-box .site-edit,
+    .nav-hub.show-actions .site-card-box .tool-edit { display: block; }
+    .nav-hub:not(.lyr-icon) .site-card-box > .site-card { padding-right: 36px !important; }
+    .nav-hub.show-actions:not(.lyr-icon) .site-card-box > .site-card { padding-right: 70px !important; }
+    .nav-hub.lyr-list .site-card-box > .site-card { padding-right: 36px !important; }
+    .nav-hub.lyr-list.show-actions .site-card-box > .site-card { padding-right: 70px !important; }
 }
 /* 触屏按下反馈:原生按钮在手指落下时就响应,网页不能只在 click 上变色。 */
 @media (pointer: coarse) {
@@ -3780,6 +3725,7 @@ html {
 }
 /* 极窄屏(≈320px)才允许顶栏回到两行,避免横向溢出把「更多」藏掉。 */
 @media (max-width: 359.98px) {
+    .nav-topbar .nav-brand__name { display: none; }
     .nav-bar-ctrl { flex-wrap: wrap; }
 }
 
@@ -3840,12 +3786,7 @@ html {
     font-size: .75rem;
 }
 
-/* ==========================================================================
-   D 组 UX 整改 · 样式层(2026-11-21,S2)
-   范围:D1/D4/D5/D6/D7 的纯 CSS 部分。两端共用同一套变量与类,不写访客端补丁;
-   不改任何弹层几何(宽/高/top/max-height/margin 归 G2),不删减现有控件。
-   需要模板结构配合的条目见 docs/并行改造/02-样式.md「Markup 需求」。
-   ========================================================================== */
+/* ===== D 组 UX 整改样式层：两端共用变量与类，不改弹层几何，不删减控件 ===== */
 
 /* ----- D1 添加站点弹窗:原生控件配色 / 标签容器 / 标签提示 ----- */
 /* 暗色下把 color-scheme 交给原生控件(颜色选择器、滚动条、日期/数字框、下拉箭头),
@@ -3916,11 +3857,7 @@ html[data-bs-theme="light"] { color-scheme: light; }
     z-index: 3; width: 16px; height: 16px; margin: 0; cursor: pointer;
 }
 
-/* ----- #11 两端多选工具条统一吸底 -----
-   以主人端 #navMsBar 既有 fixed 吸底为基准,主客共用同一套定位 / 安全区 / 宽度口径;
-   访客 .ng-bulkbar 不再 sticky 吸顶。新契约钩子 #navBulkBar / #navBulkCount /
-   [data-bulk-act] / #navBulkExit 一并纳入同一选择器组,模板/JS 落地后即命中。
-   #ngSnapHiddenBar 是「已隐藏站点恢复条」,不是多选动作条,排除在吸底规则外,保持在流内。 */
+/* ----- 两端多选工具条统一吸底：主客共用定位/安全区/宽度；#ngSnapHiddenBar 留在流内 ----- */
 #navMsBar,
 #ngSnapBulkBar,
 .ng-bulkbar:not(#ngSnapHiddenBar),
@@ -3934,9 +3871,7 @@ html[data-bs-theme="light"] { color-scheme: light; }
     margin: 0;
 }
 
-/* 工具条观感壳:与主人端 batch.js 内联 cssText 同一口径(底色 / 边框 / 圆角 / 内边距 / 投影)。
-   主人条 #navMsBar 的壳由脚本内联样式提供,这里不重复覆盖;访客条与新契约条在 CSS 侧补齐同一套壳,
-   避免一端是悬浮胶囊、一端是裸按钮行。 */
+/* 工具条观感壳与主人端 batch.js 内联样式同口径，避免两端样式不一致 */
 #ngSnapBulkBar,
 .ng-bulkbar:not(#ngSnapHiddenBar),
 #navBulkBar {
@@ -3979,10 +3914,7 @@ html[data-bs-theme="light"] { color-scheme: light; }
 #navBulkCount,
 #navBulkBar [data-bulk-count] { color: var(--bs-secondary-color); }
 
-/* ==========================================================================
-   D 组结构层样式(2026-11-21):只补模板结构生效所需的最小规则;
-   样式流 D 组规则已在本文件上方,本块不重复、不覆盖。
-   ========================================================================== */
+/* ===== D 组结构层样式：只补模板结构生效所需最小规则，不覆盖上方样式 ===== */
 
 /* D5 父子开关联动:目录子项被主开关禁用时的置灰态(对应 .nav-child-locked) */
 .nav-child-locked,
@@ -4059,16 +3991,9 @@ body.bulk-mode .site-card-box .site-star,
 body.bulk-mode .site-card-box .site-edit,
 body.bulk-mode .site-card-box .site-del { display: none !important; }
 
-/* ==========================================================================
-   P0 · R-05 目录 sticky 收口 / R-06 卡片视觉收口(2026-11-21)
-   本区段全部为后置新增规则:同选择器后写覆盖既有声明,不使用 !important;
-   不改三档布局(card/icon/list)与目录六档样式取值域;.site-star/.site-edit/
-   .site-del 类名与按钮在 <a> 之外的嵌套关系保持不变。
-   ========================================================================== */
+/* ===== P0 · R-05 目录 sticky / R-06 卡片视觉收口：后置覆盖不 !important，不动布局与类名嵌套 ===== */
 
-/* R-05 · 目录粘性:吸顶偏移走 --nav-toc-sticky-top;超高目录在 .toc-scroll 栏内滚动。
-   既有 ≥768 规则(:336-346)已把 sticky 挂在 .nav-toc(aside#navToc)上,本 hunk 只
-   后置覆盖 top / max-height,不把 sticky 下移到内层,避免双层 sticky 互相打架。 */
+/* R-05 目录粘性：top 走 --nav-toc-sticky-top，超高在 .toc-scroll 内滚；不把 sticky 下移到内层 */
 @media (min-width: 768px) {
     .nav-toc {
         position: sticky;
@@ -4127,10 +4052,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
 #navPresetGroup.nav-preset-grid .preset-btn { display: flex; flex-direction: column; align-items: stretch; gap: 5px; padding: 6px 5px; white-space: normal; overflow: visible; text-overflow: clip; }
 #navPresetGroup .preset-label { font-size: calc(.7rem * var(--nav-fs, 1)); line-height: 1.15; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .preset-btn.active .nav-preset-thumb { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
-/* 2026-12-13:这段原先是「主色描边 + 浅主色底」的分段选中态,带 !important,
-   会把上面「去框套框」段落定下的「浅灰凹槽 + 白块凸起 + 字重」整段盖掉 ——
-   同一类控件两套视觉语言并存,是这一轮美术一致性检查里最明显的一处冲突。
-   选中态现在只由那段接管,这里只保留滑块拇指外圈,免得拇指和导轨糊在一起。 */
+/* 分段选中态统一交给上方「去框套框」规则，这里只保留滑块拇指外圈 */
 #navSettingsMenu .form-range::-webkit-slider-thumb {
     box-shadow: 0 0 0 2px var(--bs-body-bg);
 }
@@ -4173,10 +4095,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     overflow: hidden;
 }
 
-/* R-06 · 操作钮悬停显现(透明度层;既有 display 显隐体系与类名嵌套不动)。
-   .site-star 为常驻星标(legacy_css test_star_button_default_kept 锁定访客规则不得
-   误伤,现状设计即常显),不纳入淡出;淡出层只作用 .site-edit/.site-del。
-   触屏选"常显",不接长按:长按/右键菜单归并行流 card-menu 链路,本补丁不动。 */
+/* R-06 操作钮淡出层只作用 .site-edit/.site-del；.site-star 常驻保持，触屏常显不接长按 */
 .nav-hub .site-card-box .site-edit,
 .nav-hub .site-card-box .site-del {
     opacity: 0;
@@ -4193,33 +4112,17 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     .nav-hub .site-card-box .site-del { opacity: 1; }
 }
 
-/* ==========================================================================
-   P1 · R-08～R-17 样式落点(2026-11-21)
-   本区段全部为后置新增规则:变量挂既有 :root --nav-* 段;同选择器后写覆盖既有
-   声明,不使用 !important;不动 C-07 目录 sticky 达标块、C-08 操作钮透明度块,
-   不新增第二套同类机制。选择器命名以 借鉴调研/p1/00-实现契约.md 为准。
-   ========================================================================== */
+/* ===== P1 样式落点：后置覆盖不 !important，不动既有 sticky/操作钮规则 ===== */
 
-/* ----- R-11 · 无简介卡片标题放大一档(仅默认 card 档) -----
-   只放大 .site-title;.site-meta 仍走 host 兜底,不放大;.fav-letter 尺寸不动。
-   icon/list 既有标题规则(:439/:460)选择器更具体,自然优先;R-06 标题两行截断
-   (:3518 段)保持原样,放大规则不绕过截断。
-   ⚠ 选择器口径:契约草案写作 `:has(:not(.site-desc))`,该写法命中"含任一非 desc 子项"
-   —— 每张卡都成立,放大就会波及有简介卡;按"无简介才放大"的本意采用 `:not(:has(.site-desc))`,
-   已在 02-CSS落点.md 对齐缺口里回报待契约/模板线确认。 */
+/* ----- R-11 无简介卡片标题放大一档（仅 card 档）：用 :not(:has(.site-desc)) 避免误伤有简介卡片 ----- */
 .nav-hub:not([class*="lyr-"]) .site-card:not(:has(.site-desc)) .site-title {
     font-size: 1rem;
     line-height: 1.35;
 }
 
-/* ----- R-14 · 目录宽度/表面变体(与六档 toc-style-* 并存,不互斥) -----
-   档位类挂 <aside id="navToc">;仅 ≥768 桌面侧栏生效,<768 仍退回 offcanvas
-   抽屉宽度(:3183 --bs-offcanvas-width),窄栏/白卡宽度不参与抽屉,不溢出。 */
+/* ----- R-14 目录宽度/表面变体：仅 ≥768 桌面侧栏生效，窄栏/白卡不参与抽屉 ----- */
 @media (min-width: 768px) {
-    /* 窄栏档(2026-11-23 返工):80px 时分类名只剩「文…」「编…」,信息量归零。改成
-       「首字徽章」形态 —— 每个分类一颗圆角字块(取名称首字),整名进 title,
-       二级/计数/折叠一律收起;宽度给到 104px,truncate 不再出现。
-       data-ini 由 nav-sites.js 的 tocPaintIni() 写(中英文切换后重算)。 */
+    /* 窄栏档改为「首字徽章」：data-ini 由 tocPaintIni() 写入，整名放 title，二级/计数/折叠收起，宽度 104px */
     .nav-toc.toc-width-narrow { width: var(--nav-toc-w-narrow); padding: .5rem .35rem; }
     .nav-toc.toc-width-narrow .toc-num,
     .nav-toc.toc-width-narrow .toc-subs,
@@ -4244,9 +4147,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
         background: color-mix(in srgb, var(--accent, var(--bs-body-color)) 13%, transparent);
         border: 1px solid color-mix(in srgb, var(--accent, var(--bs-body-color)) 22%, transparent);
     }
-    /* 白卡(2026-12-13 从「目录宽度」搬进「列表样式」):它是表面样式,不是宽度档。
-       外层正文灰底圆角包裹,内层 .toc-scroll 托白卡;表面/边框全走 bs 变量,不写硬编码色。
-       宽度用同一颗变量,切到白卡时目录自动收到 180px,与窄栏档互斥。 */
+    /* 白卡（列表样式，180px 宽）：正文灰底圆角外壳 + 内层白卡，走 bs 变量 */
     .nav-toc.toc-style-card {
         width: var(--nav-toc-w-card);
         background: var(--bs-tertiary-bg, var(--bs-body-bg));
@@ -4260,10 +4161,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     }
 }
 
-/* ----- R-12 · 顶部分类溢出条 -----
-   外层 #navCatStrip 为 flex 包裹,内层 #navCatStripScroll 横滚;横滚隐藏滚动条复用
-   :768-769 手法(scrollbar-width:none + ::-webkit-scrollbar 隐藏)。More 按钮仅溢出时可见,
-   由 JS 量宽切 d-none;CSS 不写第二套下拉定位补丁。 */
+/* ----- R-12 顶部分类溢出条：#navCatStripScroll 横滚隐藏滚动条，More 按钮溢出时才由 JS 显示 ----- */
 #navCatStrip {
     display: flex; flex-wrap: nowrap; align-items: center; gap: .4rem;
     min-width: 0;
@@ -4277,19 +4175,12 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
 #navCatStripScroll::-webkit-scrollbar { display: none; }
 #navCatStrip .nav-cat-chip { flex: 0 0 auto; max-width: 160px; }
 #navCatMoreBtn { flex: 0 0 auto; }
-/* D5:≤767.98 More 下拉右对齐到触发器右缘。触发器在分类条最右端,菜单默认 left:0 向右
-   展开会被视口右缘裁(390 实测 right≈490>390);right:0 / left:auto 与既有
-   .dropdown-menu-end 同款口径(assets/tailwind.css:121),不写第二套定位/翻转机制,
-   不改模板与 JS shim;1440 行为不变。 */
+/* ≤767.98 分类 More 下拉右对齐，避免展开被视口右缘裁切 */
 @media (max-width: 767.98px) {
     #navCatMoreWrap .dropdown-menu { left: auto; right: 0; }
 }
 
-/* ----- R-13 · 吸顶分组 Tabs + 滑块跟随 -----
-   sticky 偏移消费 --nav-toc-sticky-top(与 C-07 目录块不混淆:本选择器不含 .nav-toc/#navToc);
-   z-index 20,低于 .nav-topbar(40)与抽屉/弹层;≤768 横滚不换行。外层 #navGroupTabs 为
-   sticky 条,内层 #groupTabsScroll 横滚;滑块 translateX 跟随 active,过渡 .18s;位置/宽度由
-   JS 按当前项量宽写入。.group-tab 壳貌复用 Bootstrap btn-outline-secondary,此处只补 nowrap/激活态。 */
+/* ----- R-13 吸顶分组 Tabs：sticky 偏移同目录，z-index 20；横滚不换行，滑块位置由 JS 量宽，过渡 .18s ----- */
 #navGroupTabs {
     position: sticky;
     top: var(--nav-toc-sticky-top);
@@ -4321,9 +4212,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     transition: transform .18s ease;
 }
 
-/* ----- R-09 · app-first 二级胶囊条 -----
-   横滚渐变遮罩复用 #navRecentRow :747 mask 手法;激活态用 --accent;≤768 抽屉内全宽。
-   禁写 html.nav-guest-mode 几何补丁(geometry:136-139)。 */
+/* ----- R-09 二级胶囊条：横滚渐变遮罩，激活态用 --accent，抽屉内全宽 ----- */
 #navSubCapsule {
     display: flex; flex-wrap: nowrap; align-items: center; gap: .4rem;
     overflow-x: auto; min-width: 0; max-width: 100%;
@@ -4357,9 +4246,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     #navSubCapsule { width: 100%; }
 }
 
-/* ----- R-19 · 二级子页入口 + 前端过滤态 -----
-   入口按钮 .nav-sub-enter 停在二级标题行右端;过滤态由 .nav-hub.nav-sub-filter-on
-   驱动显隐,不写内联 display、不动既有搜索/折叠的内联样式;清除后摘类即复原。 */
+/* ----- R-19 二级子页入口 + 过滤态：.nav-hub.nav-sub-filter-on 驱动显隐，不写内联 display ----- */
 .nav-sub-title { display: flex; align-items: center; gap: .35rem; }
 .nav-sub-enter {
     margin-left: auto; flex: 0 0 auto;
@@ -4397,9 +4284,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
 .nav-hub.nav-sub-filter-on #navGroups > .nav-cat.is-sub-filter-cat > .cat-body > .row { display: none; }
 .nav-hub.nav-sub-filter-on #navGroups > .nav-cat.is-sub-filter-cat > .cat-body > .is-sub-filter-target { display: block; }
 
-/* ----- R-16 · 加载环(纯 SVG stroke 旋转) -----
-   不引第三方 spinner 图;动效尊重 :318 既有 prefers-reduced-motion 模式。
-   环:首圆轨道(18% currentColor)、末圆弧线(currentColor,圆头);显隐由既有渲染回调切 d-none。 */
+/* ----- R-16 加载环：纯 SVG stroke 旋转，尊重 prefers-reduced-motion ----- */
 #navLoadRing {
     display: block; margin: 10px auto;
     color: var(--accent, var(--nav-accent));
@@ -4413,11 +4298,9 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     #navLoadRing { animation: none; }
 }
 
-/* ----- 主区视图条(2026-12-12) -----
-   标签筛选 / 多选 / 身份从「···」二级菜单搬到内容区顶部:
-   高频操作不再多点一次,「···」只留低频数据与工具。 */
+/* ----- 主区视图条：标签筛选/多选/身份从二级菜单搬到内容区顶部 ----- */
 .nav-view-bar {
-    display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center;
+    display: flex; flex-wrap: wrap; justify-content: flex-start; align-items: center;
     gap: 6px; min-height: 30px; margin: 0 0 8px;
 }
 .nav-view-bar .dropdown { display: inline-flex; }
@@ -4501,10 +4384,7 @@ body.nav-focus-mode #navFocusExit { display: inline-flex; }
 }
 #navCrumb .nav-crumb-sep { color: color-mix(in srgb, currentColor 55%, transparent); }
 
-/* ----- R-15 · 移动顶栏让位复核 -----
-   实测 390/360 顶栏折行后高 87px,既有锚点 scroll-margin-top 84px 差 3px,分类标题首行
-   会贴到 sticky 顶栏底边;≤767.98 把锚点让位补到 96px(顶栏高 + 9px 呼吸)。纯 CSS 媒体查询,
-   不新增面板、不改结构、不写 guest 几何补丁;桌面档既有 84/90px 不动。 */
+/* ----- R-15 移动顶栏让位：≤767.98 锚点 scroll-margin-top 补到 96px ----- */
 @media (max-width: 767.98px) {
     .nav-cat[id], .nav-sub[id], .nav-sub2[id], #toolsSection { scroll-margin-top: 96px; }
 }
@@ -4516,17 +4396,8 @@ body.nav-focus-mode #navFocusExit { display: inline-flex; }
     width: min(var(--nav-gallery-search-w), 95%);
 }
 
-/* ----- R-10 收口 · 卡高随简介行数档 -----
-   根因判定:.site-card-box 的 contain-intrinsic-size(:1993, auto 92px)是虚拟化离屏回填
-   高度,被 CSS grid auto 行高采纳为固定行高,再经 box/card 的 height:100% 链把卡片拉伸到
-   92px;3 行档简介(56px)超出后被 overflow:hidden 切掉。固定 92px 是无意的(回填占位
-   被当成真实行高);有意的同行等高拉伸保留(grid stretch),不撤。
-   处置(card 档;lyr-list/lyr-icon 各自占位 :1995-1996 不覆盖):
-   1) 中性化离屏回填占位为 0,不再喂给 onscreen 行高;
-   2) 撤掉 box/card 的 height:100% 拉伸链,高度回到内容驱动;
-   3) min-height 随 --nav-desc-lines 联动(实测自然高 1 行 78 / 2 行 92 / 3 行 106,
-      每行 +14px),2 行档与改前一致。注:Chromium 的 contain-intrinsic-size 只吃固定 px,
-      calc/var 会整条丢弃回落 92px,故联动高度放在 min-height,不放在回填占位属性里。 */
+/* ----- R-10 卡高随简介行数档：离屏回填占位归 0，撤掉 height:100% 拉伸链，min-height 按 --nav-desc-lines 联动；
+   ⚠️ contain-intrinsic-size 只吃固定 px，不能写 calc/var ===== */
 .nav-hub:not(.lyr-icon):not(.lyr-list):not(.lyr-mag):not(.lyr-min):not(.lyr-cols) .site-card-box {
     contain-intrinsic-size: auto 0px;
     height: auto;
@@ -4537,9 +4408,7 @@ body.nav-focus-mode #navFocusExit { display: inline-flex; }
     min-height: calc(64px + var(--nav-desc-lines, 2) * 14px);
 }
 
-/* ----- 门户密度预设 · 参考 0x3.com(2026-11-23) -----
-   只改视觉几何:分类名变成左侧行标签,站点区 6 列密排,卡片退成「图标+站名」的入口行。
-   不改 DOM、不改数据键;隐藏目录/简介/标签由预设包内的既有开关负责,本段不碰设置。 */
+/* ----- 门户密度预设：分类名作左侧行标签，站点 6 列密排，图标+站名入口行；不改 DOM/数据键 ----- */
 .nav-hub.nav-preset-portal { --portal-label-w: 96px; }
 /* 门户态只保留一条顶部分类 Tabs;面包屑与横向 chip 条会与左侧行标签重复,收起。 */
 .nav-hub.nav-preset-portal #navCrumb,
@@ -4703,18 +4572,14 @@ body.nav-focus-mode #navFocusExit { display: inline-flex; }
     .nav-hub.nav-preset-portal .nav-sub-title { text-align: left; padding: 0; margin-bottom: .3rem; }
 }
 
-/* ==========================================================================
-   2026-11-23 回迁：杂志 / 极简 / 分栏 三种布局
-   来源：11-21 快照 97f9948（11-22 的“三档精简”把这三档连同 57 处规则删掉）。
-   已按当前 .site-card-box（按钮外置、虚拟化占位）结构补齐盒子高度与按钮定位。
-   ========================================================================== */
+/* ===== 回迁杂志 / 极简 / 分栏 三种布局，按当前 .site-card-box 结构补齐盒子高度与按钮定位 ===== */
 /* 首字母兜底块随布局尺寸 */
 .nav-hub.lyr-mag .fav-letter { line-height: 44px; font-size: min(max(var(--fav-fs, 20px), 10px), 28px); border-radius: var(--nav-r-sm); padding: 0 5px; }
 .nav-hub.lyr-min .fav-letter { line-height: 18px; font-size: min(max(var(--fav-fs, 10px), 8px), 12px); border-radius: var(--nav-r-xs); padding: 0 2px; }
 
 /* 杂志：两列宽卡，大图标 + 完整简介 */
 .nav-hub.lyr-mag .cat-body.row, .nav-hub.lyr-mag .row.g-2, .nav-hub.lyr-min .cat-body.row, .nav-hub.lyr-min .row.g-2 { display: grid; gap: .8rem; }
-.nav-hub.lyr-mag .cat-body.row, .nav-hub.lyr-mag .nav-cat > .row.g-2, .nav-hub.lyr-mag .cat-body > .row.g-2 { grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); }
+.nav-hub.lyr-mag .cat-body.row, .nav-hub.lyr-mag .nav-cat > .row.g-2, .nav-hub.lyr-mag .cat-body > .row.g-2 { grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); }
 .nav-hub.lyr-mag [data-site-item], .nav-hub.lyr-min [data-site-item] { width: auto; flex: none; max-width: none; }
 .nav-hub.lyr-mag .site-card { padding: 16px 18px; border-radius: var(--nav-r-lg); display: block; }
 .nav-hub.lyr-mag .site-card .site-fav { width: 44px; height: 44px; border-radius: var(--nav-r-sm); float: left; margin: 0 12px 6px 0; }
@@ -4811,9 +4676,7 @@ body > .dropdown-menu.nav-menu-portal {
     .nav-hub.lyr-cols.cols-even .nav-cols { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* 2026-11-23:内置网站分组开关(只影响本机浏览器)。
-   data-builtin 由 views_nav_sites 打在 .nav-cat / 目录项 / 分类条 chip / 吸顶 tab 上,
-   class 打在 .nav-hub 上,一处规则同时收起四处,不用 JS 逐个 find。 */
+/* 内置网站分组开关：data-builtin + .nav-hub 类一处收起分类/目录/分类条/Tabs 四处 */
 .nav-hub.hide-builtin [data-builtin="1"] { display: none !important; }
 
 /* 2026-11-23:内置网站分组关掉后的空态提示条(带「重新显示」) */
@@ -4825,15 +4688,11 @@ body > .dropdown-menu.nav-menu-portal {
     font-size: .86rem;
 }
 
-/* 2026-11-23:多站点表单的 tab 条只允许横向滚动。
-   原来用 overflow-auto,容器高度一紧就长出纵向滚动条 —— Windows 上就是那一对
-   碍眼的上下小箭头。这里锁死 overflow-y,并隐藏横向滚动条(和目录/分类条同一手法)。 */
+/* 多站点表单 tab 条只允许横向滚动，隐藏滚动条，锁死 overflow-y */
 .sf-tabs { overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .sf-tabs::-webkit-scrollbar { display: none; }
 
-    /* ===== 自定义皮肤(2026-11-25):主色/页面底/卡片底/文字色/圆角 + 一段自定义 CSS =====
-       颜色全部由 JS 写到 :root 的 --nav-custom-* 变量,这里只负责把它们接到 Bootstrap 变量上。
-       自定义 CSS 由 theme.js 注入 <style id="navCustomSkinCss">,随切肤自动清理。 */
+    /* ===== 自定义皮肤：:root --nav-custom-* 接到 Bootstrap 变量；自定义 CSS 注入 #navCustomSkinCss 随切肤清理 ===== */
     body[data-nav-theme="custom"] {
         --bs-body-bg: var(--nav-custom-card, rgba(255, 255, 255, .92));
         --bs-body-color: var(--nav-custom-text, #23272f);
@@ -4853,15 +4712,11 @@ body > .dropdown-menu.nav-menu-portal {
         border-radius: var(--nav-custom-radius, 14px) !important;
     }
 
-/* 2026-12-02:大页面分类级数据懒加载。
-   首屏只渲染前若干个分类的卡片，其余分类保留标题/目录/锚点，这里只负责占位骨架。
-   骨架高度按一行卡片估，避免加载瞬间把下面的分类整体推走太远。 */
+/* 大页面分类级懒加载占位骨架：按一行卡片估高，避免加载时把下方分类推走 */
 .nav-lazy-body { min-height: 92px; }
 .nav-lazy-skeleton {
     display: flex; align-items: center; gap: .55rem;
-    /* 2026-12-05:按本站点数估高。原来固定 76px,一屏内 IntersectionObserver 会同时
-       抓到后面 5~6 个分类(2200px 窗口 ÷ 76px),2000 站时首屏一次拉 1300+ 张卡、
-       DOM 涨到 4MB。按「4 列 × 100px/行」估算后,一屏只会预取 1~2 组。 */
+    /* 骨架高度按本站点数估算：固定 76px 会让一屏预取 5~6 个分类，按 4 列×100px 估后只预取 1~2 组 */
     min-height: max(76px, calc(var(--lazy-n, 8) * 25px));
     padding: 14px 16px;
     border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-md);
@@ -4978,6 +4833,26 @@ body.site-sort-crosscat #navToc .toc-scroll a { transition: background-color .12
     opacity: 0;
     pointer-events: none;
 }
+/* 单分类聚焦排序：只解锁当前分类，其余遮罩禁指针；不用 display:none，避免页面跳动 */
+body.site-sort-focus .nav-hub #navGroups > .nav-cat:not(.site-sort-on),
+body.site-sort-focus .nav-hub #toolsSection,
+body.site-sort-focus .nav-hub .nav-tools,
+body.site-sort-focus .nav-hub .nav-cat-add,
+body.site-sort-focus #navToc {
+    opacity: .3;
+    filter: grayscale(.7);
+    pointer-events: none;
+    user-select: none;
+}
+body.site-sort-focus .nav-hub #navGroups > .nav-cat.site-sort-on {
+    opacity: 1;
+    filter: none;
+    pointer-events: auto;
+}
+body.site-sort-focus .nav-hub #navGroups > .nav-cat.site-sort-on .nav-cat-sort {
+    color: var(--nav-accent, #635bff);
+}
+.nav-cat-sort { display: inline-flex; align-items: center; }
 .site-sort-grip {
     position: absolute;
     top: -6px;
@@ -4991,8 +4866,312 @@ body.site-sort-crosscat #navToc .toc-scroll a { transition: background-color .12
     border-radius: 50%;
     background: var(--nav-accent, #635bff);
     color: #fff;
+    touch-action: none;          /* 触屏按住手柄拖动排序,别被浏览器手势吞掉 */
+    cursor: grab;
+    user-select: none;
+    -webkit-user-select: none;
     font-size: .62rem;
     line-height: 1;
     box-shadow: 0 1px 4px rgba(0, 0, 0, .22);
     pointer-events: none;
+}
+
+/* ===== 设置 → 快捷键：名称+说明在左，键帽+开关在右；浅灰底块卡片 + 凹槽行 ===== */
+.nav-hk-list { display: flex; flex-direction: column; gap: 4px; }
+.nav-hk-list.is-master-off .nav-hk-row { opacity: .45; }
+.nav-hk-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 7px 9px;
+    border-radius: var(--nav-r-sm, 6px);
+    background: var(--bs-body-bg);
+    transition: opacity .15s ease;
+}
+.nav-hk-row.is-off { opacity: .5; }
+.nav-hk-info { min-width: 0; }
+.nav-hk-name {
+    font-size: calc(.8rem * var(--nav-fs, 1)); font-weight: 600;
+    color: var(--bs-body-color); line-height: 1.3;
+}
+.nav-hk-desc {
+    margin-top: 1px;
+    font-size: calc(.72rem * var(--nav-fs, 1));
+    color: var(--bs-secondary-color); line-height: 1.35;
+}
+.nav-hk-ctrl { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.nav-hk-key {
+    display: inline-flex; align-items: center; gap: 3px;
+    font-size: calc(.74rem * var(--nav-fs, 1)); line-height: 1;
+    color: var(--bs-body-color);
+    white-space: nowrap;
+}
+.nav-hk-kbd {
+    display: inline-block; min-width: 20px; padding: 3px 6px; text-align: center;
+    font-family: inherit; font-size: inherit; font-weight: 600; line-height: 1.1;
+    color: var(--bs-body-color);
+    background: var(--bs-body-bg);
+    border-radius: var(--nav-r-xs);
+    box-shadow: 0 1px 0 color-mix(in srgb, var(--bs-body-color) 22%, transparent),
+                0 0 0 1px color-mix(in srgb, var(--bs-body-color) 10%, transparent);
+}
+.nav-hk-plus { font-size: calc(.66rem * var(--nav-fs, 1)); color: var(--bs-secondary-color); }
+.nav-hk-key--btn {
+    padding: 0; border: 0; background: transparent; cursor: pointer;
+    border-radius: var(--nav-r-sm, 6px);
+}
+.nav-hk-key--btn:hover .nav-hk-kbd {
+    color: var(--nav-accent, #635bff);
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--nav-accent, #635bff) 45%, transparent);
+}
+.nav-hk-key--btn:focus-visible {
+    outline: 2px solid var(--nav-accent, #635bff);
+    outline-offset: 2px;
+}
+.nav-hk-key--btn.is-listening {
+    padding: 4px 8px;
+    font-weight: 600;
+    color: var(--nav-accent, #635bff);
+    background: color-mix(in srgb, var(--nav-accent, #635bff) 12%, var(--bs-body-bg));
+    box-shadow: 0 0 0 1px color-mix(in srgb, var(--nav-accent, #635bff) 45%, transparent);
+}
+.nav-hk-switch { flex-shrink: 0; display: flex; align-items: center; margin: 0; }
+.nav-hk-switch .form-check-input { margin: 0; float: none; }
+.nav-hk-row--fixed { background: transparent; padding-top: 5px; padding-bottom: 5px; }
+
+@media (hover: none), (pointer: coarse) {
+    .site-sort-grip {
+        width: 28px;
+        height: 28px;
+        top: -9px;
+        left: -9px;
+        font-size: .92rem;
+        box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
+    }
+}
+
+/* ===== 桌宠天气卡片(2026-12-18 P2):七日高低温带 / 未来 24 小时 / 日出日落弧线 =====
+   图标内联 SVG + --nav-wx-* 变量；面板颜色全用 Bootstrap 变量；弹窗挂 body 下，--nav-accent 带兜底 */
+#navPetWeatherModal {
+    --nav-wx-sun: #f5a623; --nav-wx-moon: #8ea2ff; --nav-wx-cloud: #9aa7b8;
+    --nav-wx-rain: #4f9cf0; --nav-wx-snow: #7cc4f5; --nav-wx-thunder: #b07cff; --nav-wx-fog: #93a0ad;
+    --nav-wx-lo: #4f9cf0; --nav-wx-hi: #f08a3c;
+    --nav-wx-bg: var(--bs-body-bg, #fff); --nav-wx-ink: var(--bs-body-color, #222);
+    --nav-wx-dim: var(--bs-secondary-color, #6b7280); --nav-wx-line: var(--bs-border-color, #dee2e6);
+    --nav-wx-soft: var(--bs-secondary-bg, #f3f4f6);
+}
+#navPetWeatherModal .nav-wx-dlg { max-width: min(94vw, 420px); }
+#navPetWeatherModal .modal-content { border-radius: var(--nav-r-lg, 16px); overflow: hidden; }
+#navPetWeatherModal .modal-title { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; min-width: 0; }
+#navPetWeatherModal .nav-wx-place { font-weight: 500; }
+#navPetWeatherModal .nav-wx-stamp { font-size: .7rem; font-weight: 400; color: var(--nav-wx-dim); }
+#navPetWeatherModal .nav-wx-bodywrap { padding-top: .6rem; }
+#navPetWeatherModal .nav-wx-body { min-height: 172px; }
+.nav-wx-ico { width: 1.35rem; height: 1.35rem; flex: none; color: var(--nav-wx-cloud); }
+.nav-wx-ico--sm { width: 1.05rem; height: 1.05rem; }
+.nav-wx-ico--xl { width: 3rem; height: 3rem; }
+.nav-wx-ico--sun { color: var(--nav-wx-sun); }
+.nav-wx-ico--moon { color: var(--nav-wx-moon); }
+.nav-wx-ico--cloud { color: var(--nav-wx-cloud); }
+.nav-wx-ico--rain { color: var(--nav-wx-rain); }
+.nav-wx-ico--snow { color: var(--nav-wx-snow); }
+.nav-wx-ico--thunder { color: var(--nav-wx-thunder); }
+.nav-wx-ico--fog { color: var(--nav-wx-fog); }
+.nav-wx-hero {
+    display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem;
+    padding: .65rem .8rem; border-radius: var(--nav-r-md, 12px); border: 1px solid var(--nav-wx-line);
+    background: linear-gradient(135deg, color-mix(in srgb, var(--nav-accent, #635bff) 13%, var(--nav-wx-bg)), var(--nav-wx-bg));
+}
+.nav-wx-hero-main { display: flex; align-items: center; gap: .6rem; flex: 1 1 auto; min-width: 0; }
+.nav-wx-hero-temp { font-size: 2.5rem; font-weight: 700; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.nav-wx-deg { font-size: 1rem; font-weight: 500; vertical-align: top; }
+.nav-wx-hero-info { min-width: 0; }
+.nav-wx-hero-text { font-size: .95rem; font-weight: 600; }
+.nav-wx-hero-hilo { font-size: .78rem; color: var(--nav-wx-dim); font-variant-numeric: tabular-nums; }
+.nav-wx-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .35rem; width: 100%; }
+.nav-wx-metric { display: flex; flex-direction: column; align-items: center; gap: .05rem; padding: .3rem .2rem; border-radius: var(--nav-r-sm, 8px); background: var(--nav-wx-soft); min-width: 0; }
+.nav-wx-mlabel { font-size: .68rem; color: var(--nav-wx-dim); }
+.nav-wx-mval { font-size: .8rem; font-weight: 600; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-wx-tabs { display: flex; gap: .25rem; margin: .65rem 0 .55rem; padding: .2rem; border-radius: var(--nav-r-pill, 999px); background: var(--nav-wx-soft); }
+.nav-wx-tab {
+    flex: 1 1 0; min-width: 0; border: 0; background: transparent; color: var(--nav-wx-dim);
+    font-size: .78rem; font-weight: 500; padding: .32rem .2rem; border-radius: var(--nav-r-pill, 999px);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: background .18s, color .18s;
+}
+.nav-wx-tab.is-on { background: var(--nav-wx-bg); color: var(--nav-wx-ink); font-weight: 600; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+.nav-wx-tab:focus-visible { outline: 2px solid var(--nav-accent, #635bff); outline-offset: 1px; }
+.nav-wx-empty { padding: 1.4rem .4rem; text-align: center; font-size: .82rem; color: var(--nav-wx-dim); }
+.nav-wx-note { margin-top: .5rem; font-size: .68rem; color: var(--nav-wx-dim); }
+.nav-wx-days { display: flex; flex-direction: column; gap: .1rem; }
+.nav-wx-day {
+    display: grid; align-items: center; gap: .35rem; padding: .32rem .15rem; font-size: .82rem;
+    grid-template-columns: 2.1em 1.25em 3.6em 2.1em minmax(44px, 1fr) 2.1em 2.3em;
+    border-bottom: 1px dashed color-mix(in srgb, var(--nav-wx-line) 70%, transparent);
+}
+.nav-wx-day:last-child { border-bottom: 0; }
+.nav-wx-daylab { font-weight: 600; }
+.nav-wx-dayico { display: inline-flex; justify-content: center; }
+.nav-wx-daytxt { font-size: .76rem; color: var(--nav-wx-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nav-wx-lo { color: var(--nav-wx-lo); text-align: right; font-variant-numeric: tabular-nums; }
+.nav-wx-hi { color: var(--nav-wx-hi); font-variant-numeric: tabular-nums; }
+.nav-wx-track { position: relative; height: 6px; border-radius: var(--nav-r-pill, 999px); background: color-mix(in srgb, var(--nav-wx-line) 60%, transparent); }
+.nav-wx-band { position: absolute; top: 0; bottom: 0; border-radius: var(--nav-r-pill, 999px); background: linear-gradient(90deg, var(--nav-wx-lo), var(--nav-wx-hi)); opacity: .9; }
+.nav-wx-dayrain-slot { text-align: right; }
+.nav-wx-dayrain { font-size: .68rem; font-weight: 600; color: var(--nav-wx-rain); }
+.nav-wx-hours { display: flex; gap: .25rem; overflow-x: auto; padding-bottom: .4rem; scrollbar-width: thin; scroll-snap-type: x proximity; }
+.nav-wx-hr {
+    flex: 0 0 3.35rem; display: flex; flex-direction: column; align-items: center; gap: .18rem;
+    padding: .4rem .1rem; border-radius: var(--nav-r-sm, 8px); background: var(--nav-wx-soft);
+    font-size: .72rem; scroll-snap-align: start;
+}
+.nav-wx-hr:first-child { background: color-mix(in srgb, var(--nav-accent, #635bff) 15%, var(--nav-wx-soft)); font-weight: 600; }
+.nav-wx-hr-t { color: var(--nav-wx-dim); font-variant-numeric: tabular-nums; }
+.nav-wx-hr-temp { font-size: .8rem; font-weight: 600; }
+.nav-wx-hr-rain { min-height: 1em; font-size: .66rem; color: var(--nav-wx-rain); }
+.nav-wx-sun { text-align: center; }
+.nav-wx-sun-svg { display: block; width: 100%; max-width: 320px; height: auto; margin: 0 auto; overflow: visible; }
+.nav-wx-sun-arc { fill: none; stroke: var(--nav-wx-line); stroke-width: 1.6; stroke-dasharray: 3 4; }
+.nav-wx-sun-horizon { stroke: var(--nav-wx-line); stroke-width: 1.2; }
+.nav-wx-sun-dot { fill: var(--nav-wx-sun); }
+.nav-wx-sun-halo { fill: var(--nav-wx-sun); opacity: .2; }
+.nav-wx-sun-times { display: flex; justify-content: space-between; max-width: 300px; margin: .15rem auto 0; font-size: .74rem; color: var(--nav-wx-dim); }
+.nav-wx-sun-head { margin-top: .3rem; font-size: .86rem; font-weight: 600; }
+.nav-wx-daybar {
+    position: relative; height: 10px; max-width: 300px; margin: .55rem auto .2rem; border-radius: var(--nav-r-pill, 999px);
+    overflow: hidden; background: color-mix(in srgb, #1f2a44 70%, var(--nav-wx-bg));
+}
+.nav-wx-daybar-day { position: absolute; top: 0; bottom: 0; background: linear-gradient(180deg, #ffd479, #ffb347); }
+.nav-wx-daybar-now { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--nav-wx-bg); box-shadow: 0 0 0 1px var(--nav-wx-ink); }
+.nav-wx-sun-foot { display: flex; justify-content: space-between; max-width: 300px; margin: 0 auto; font-size: .66rem; color: var(--nav-wx-dim); }
+@media (max-width: 420px) {
+    .nav-wx-day { grid-template-columns: 2em 1.15em 3.2em 2em minmax(36px, 1fr) 2em 2.2em; gap: .25rem; font-size: .78rem; }
+    .nav-wx-hero-temp { font-size: 2.1rem; }
+    .nav-wx-ico--xl { width: 2.5rem; height: 2.5rem; }
+}
+/* 天气卡片·气象预警条(2026-12-18 P3):按预警级别上色(红/橙/黄/蓝),底色用同色 12% 混面板底,
+   暗色皮肤也不会刺眼;左边一道 3px 级别色条做最醒目的区分,不只靠颜色辨认(有三角图标+文字标题)。 */
+.nav-wx-alarms { display: flex; flex-direction: column; gap: .3rem; }
+.nav-wx-alarms:not(:empty) { margin-bottom: .5rem; }
+.nav-wx-alarm {
+    --wx-c: #3b82f6; display: flex; align-items: flex-start; gap: .45rem; padding: .4rem .55rem;
+    border-radius: var(--nav-r-sm, 8px); border: 1px solid color-mix(in srgb, var(--wx-c) 38%, transparent);
+    border-left: 3px solid var(--wx-c); background: color-mix(in srgb, var(--wx-c) 12%, var(--nav-wx-bg));
+}
+.nav-wx-alarm--red { --wx-c: #dc2626; }
+.nav-wx-alarm--orange { --wx-c: #ea7317; }
+.nav-wx-alarm--yellow { --wx-c: #d4a017; }
+.nav-wx-alarm--blue { --wx-c: #3b82f6; }
+.nav-wx-alarm-ico { width: 1.05rem; height: 1.05rem; flex: none; margin-top: .1rem; color: var(--wx-c); }
+.nav-wx-alarm-txt { min-width: 0; }
+.nav-wx-alarm-title { font-size: .76rem; font-weight: 600; line-height: 1.35; color: var(--nav-wx-ink); }
+.nav-wx-alarm-time { margin-top: .1rem; font-size: .66rem; color: var(--nav-wx-dim); }
+/* 天气卡片·动效与交互打磨(2026-12-18 P5:切页 0.24s 混入 + scale .96→1,光晕 6s 呼吸)
+   全部挂 prefers-reduced-motion:reduce 关掉,系统开了「减少动态效果」就静止显示。 */
+@keyframes navWxBodyIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@keyframes navWxHalo { 0%, 100% { opacity: .14; } 50% { opacity: .34; } }
+.nav-wx-body.is-enter { transform-origin: 50% 30%; animation: navWxBodyIn .24s cubic-bezier(.2, .7, .2, 1) both; }
+.nav-wx-sun-halo { animation: navWxHalo 6s ease-in-out infinite; }
+.nav-wx-tab { transition: background .18s, color .18s, transform .12s; }
+.nav-wx-tab:active { transform: scale(.96); }
+/* 预报加载占位(P13):轻呼吸的提示文案,替代先前加载中也显示「暂时取不到」的误导 */
+@keyframes navWxPulse { 0%, 100% { opacity: .45; } 50% { opacity: 1; } }
+.nav-wx-loading { animation: navWxPulse 1.4s ease-in-out infinite; }
+.nav-wx-hours { cursor: grab; }
+.nav-wx-hours.is-drag { cursor: grabbing; scroll-snap-type: none; user-select: none; }
+@media (prefers-reduced-motion: reduce) {
+    .nav-wx-body.is-enter, .nav-wx-sun-halo, .nav-wx-loading { animation: none; }
+    .nav-wx-tab { transition: none; }
+    .nav-wx-tab:active { transform: none; }
+}
+/* 天气卡片·手动刷新按钮(2026-12-18 P6):标题右侧一枚圆形箭头,点一下排到 .is-spin 转圈;
+   视觉与 .btn-close 平级,靠右成组;转圈在 reduced-motion 下停下只改透明度。 */
+@keyframes navWxSpin { to { transform: rotate(360deg); } }
+#navPetWeatherModal .nav-wx-refresh {
+    margin-left: auto; display: inline-flex; align-items: center; justify-content: center;
+    width: 1.8rem; height: 1.8rem; padding: 0; border: 0; border-radius: var(--nav-r-pill, 999px);
+    background: transparent; color: var(--nav-wx-dim); transition: background .15s, color .15s;
+}
+#navPetWeatherModal .nav-wx-refresh:hover { background: var(--nav-wx-soft); color: var(--nav-wx-ink); }
+#navPetWeatherModal .nav-wx-refresh:focus-visible { outline: 2px solid var(--nav-accent, #635bff); outline-offset: 1px; }
+#navPetWeatherModal .nav-wx-refresh svg { width: 1.05rem; height: 1.05rem; }
+#navPetWeatherModal .nav-wx-refresh.is-spin svg { animation: navWxSpin .7s linear infinite; }
+#navPetWeatherModal .modal-header .btn-close { margin-left: .35rem; }
+@media (prefers-reduced-motion: reduce) {
+    #navPetWeatherModal .nav-wx-refresh.is-spin svg { animation: none; opacity: .45; }
+}
+/* 天气卡片·悬浮提示与空气指标(2026-12-18 P7):七日行与逐小时列有原生 title 提示,
+   桌面上给一点轻微高亮提示「这里能停」;手机上不依赖 hover,不占布局。 */
+.nav-wx-day { border-radius: var(--nav-r-sm, 8px); transition: background .15s; }
+.nav-wx-day:hover { background: color-mix(in srgb, var(--nav-wx-line) 26%, transparent); }
+.nav-wx-hr { transition: background .15s; }
+/* 逐小时页标「现在」的那一列(P20,按当地当前整点匹配,不再写死第一列) */
+.nav-wx-hr.is-now { background: color-mix(in srgb, var(--nav-accent, #635bff) 9%, transparent); }
+.nav-wx-hr.is-now .nav-wx-hr-t { color: var(--nav-accent, #635bff); font-weight: 600; }
+.nav-wx-hr:hover { background: color-mix(in srgb, var(--nav-accent, #635bff) 10%, var(--nav-wx-soft)); }
+/* 天气卡片·手机底部抽屉(2026-12-18 P8):<=575.98px 从底部滑出，内容区自滚并避开 safe-area；桌面仍居中弹窗 */
+@media (max-width: 575.98px) {
+    #navPetWeatherModal .modal-dialog {
+        position: fixed; left: 0; right: 0; bottom: 0; top: auto;
+        margin: 0; width: 100%; max-width: 100%; min-height: 0; height: auto; display: block;
+        /* P13:bootstrap-shim 的 uiMakeMovable 会给 .modal-dialog 内联 resize:both/overflow:auto,
+           底部抽屉是固定版式,不要用户拉大小,也不要在外层再套一条滚动条 */
+        resize: none !important; overflow: visible !important;
+    }
+    #navPetWeatherModal .modal-content {
+        display: flex; flex-direction: column; max-height: 82dvh;
+        border-radius: var(--nav-r-lg, 16px) var(--nav-r-lg, 16px) 0 0; border-bottom: 0;
+    }
+    #navPetWeatherModal .modal-body {
+        flex: 1 1 auto; min-height: 0; overflow-y: auto;
+        padding-bottom: calc(.9rem + env(safe-area-inset-bottom));
+    }
+    #navPetWeatherModal .modal-dialog { transition: transform .22s ease-out; transform: translateY(28px); }
+    #navPetWeatherModal.show .modal-dialog { transform: none; }
+}
+@media (max-width: 575.98px) and (prefers-reduced-motion: reduce) {
+    #navPetWeatherModal .modal-dialog { transition: none; transform: none; }
+}
+/* 天气卡片·空气质量分档上色(2026-12-18 P9):按国标标签(优/良/轻度·中度/重度及以上)给指标值上色,
+   同时悬浮提示给出 PM2.5 浓度。只改文字颜色,不铺底色,浅色/暗色皮肤都稳。 */
+.nav-wx-mval--good { color: #1fa463; }
+.nav-wx-mval--ok { color: #d39a1c; }
+.nav-wx-mval--bad { color: #dd6b20; }
+.nav-wx-mval--very { color: #e04848; }
+
+/* ===== 搜索框右侧天气胶囊(2026-12-18 P21)：挂在 #navWebSearch 表单内绝对定位到右侧 12px，高 38px 垂直居中；
+   复用 --nav-wx-* 变量与 petWxIcon；空间不足由 petWxChipFit() 加 .is-tight 收起，窄屏媒体查询兜底 ===== */
+#navWxChip {
+    --nav-wx-sun: #f5a623; --nav-wx-moon: #8ea2ff; --nav-wx-cloud: #9aa7b8;
+    --nav-wx-rain: #4f9cf0; --nav-wx-snow: #7cc4f5; --nav-wx-thunder: #b07cff; --nav-wx-fog: #93a0ad;
+    position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%);
+    display: inline-flex; align-items: center; gap: .35rem;
+    height: 38px; padding: 0 .75rem 0 .55rem;
+    border: 1px solid color-mix(in srgb, var(--bs-body-color) 8%, transparent);
+    border-radius: var(--nav-r-pill);
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    box-shadow: 0 6px 20px -12px rgba(15, 23, 42, .28), 0 1px 2px rgba(15, 23, 42, .05);
+    font-size: .82rem; line-height: 1; white-space: nowrap; cursor: pointer;
+    transition: border-color .18s ease, box-shadow .18s ease;
+}
+#navWxChip:hover {
+    border-color: color-mix(in srgb, var(--nav-accent, #635bff) 42%, transparent);
+    box-shadow: 0 8px 24px -12px rgba(15, 23, 42, .34), 0 1px 2px rgba(15, 23, 42, .06);
+}
+#navWxChip:focus-visible { outline: 2px solid var(--nav-accent, #635bff); outline-offset: 2px; }
+#navWxChip.is-stale { opacity: .72; }
+#navWxChip.is-hidden,
+#navWxChip.is-tight,
+body.nav-hide-wxchip #navWxChip,
+body.nav-focus-mode #navWxChip { display: none !important; }
+.nav-wx-chip__ico { width: 1.15rem; height: 1.15rem; }
+.nav-wx-chip__temp { font-weight: 600; font-variant-numeric: tabular-nums; }
+.nav-wx-chip__place {
+    color: var(--bs-secondary-color); font-size: .78rem;
+    max-width: 5.5em; overflow: hidden; text-overflow: ellipsis;
+}
+.nav-wx-chip__alarm { color: #d97706; font-size: .8rem; line-height: 1; }
+@media (max-width: 1099.98px) {
+    #navWxChip { display: none !important; }
+}
+@media (prefers-reduced-motion: reduce) {
+    #navWxChip { transition: none; }
 }

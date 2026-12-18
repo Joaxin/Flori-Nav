@@ -34,6 +34,7 @@ NAV_AI_IMPORT_MAX = 20   # AI 候选单次导入上限(测活逐条最久 8s 超
 
 
 NAV_CHILDREN_MAX = 30
+NAV_CHILD_TAG_MAX = 20
 
 
 NAV_SITE_ORDER_MAX = 500   # 卡片拖拽只在少量站点时可用;大库走右键菜单的单条排序
@@ -181,20 +182,49 @@ def _seed_nav_sites():
     只覆盖 is_builtin=True 的行:用户自己收录/导入过的同 URL 站点(哪怕名称、分类
     都被改过)不会被「恢复内置」抢走 —— 内置只有 17 条,冲突概率不高,但一旦被覆盖
     就是静默改名换分类,比不做更糟。
+
+    2026-12-17:整批查一次 + bulk_create/bulk_update,避免每次播种 10 次 SELECT +
+    10 次写库(测试 setUp 高频调用,占全量测试约 3 秒)。
     """
+    urls = [item['url'] for item in DEFAULT_SITES]
+    existing = {site.url: site for site in NavSite.objects.filter(url__in=urls)}
+    # SQLite 空库首次播种固定 pk(1..N)，保证测试回滚重建后整页缓存命中；
+    # PostgreSQL 序列不随显式 pk 前移，仅 SQLite 且表为空时启用。
+    from django.db import connection
+    fixed_pks = (connection.vendor == 'sqlite' and not existing
+                 and not NavSite.objects.exists())
+    creates, updates = [], []
+    fields = ['name', 'category', 'subcat', 'description', 'tags', 'children',
+              'alternates', 'is_builtin']
     for item in DEFAULT_SITES:
-        existing = NavSite.objects.filter(url=item['url']).first()
-        if existing is not None and not existing.is_builtin:
+        row = existing.get(item['url'])
+        if row is not None and not row.is_builtin:
             continue
-        NavSite.objects.update_or_create(
-            url=item['url'],
-            defaults={'name': item['name'], 'category': item['category'],
-                      'subcat': item.get('subcat', ''),
-                      'description': item.get('description', ''),
-                      'tags': _clean_nav_tags(item.get('tags')),
-                      'children': _clean_nav_children(item.get('children')),
-                      'alternates': _clean_nav_children(item.get('alternates')),
-                      'is_builtin': True})
+        vals = {'name': item['name'], 'category': item['category'],
+                'subcat': item.get('subcat', ''),
+                'description': item.get('description', ''),
+                'tags': _clean_nav_tags(item.get('tags')),
+                'children': _clean_nav_children(item.get('children')),
+                'alternates': _clean_nav_children(item.get('alternates')),
+                'is_builtin': True}
+        if row is None:
+            pk = (len(creates) + 1) if fixed_pks else None
+            creates.append(NavSite(pk=pk, url=item['url'], **vals) if pk else
+                          NavSite(url=item['url'], **vals))
+        else:
+            for key, value in vals.items():
+                setattr(row, key, value)
+            updates.append(row)
+    if creates:
+        NavSite.objects.bulk_create(creates)
+    if updates:
+        NavSite.objects.bulk_update(updates, fields)
+    if creates or updates:
+        try:
+            from .signals import schedule_snapshot_refresh
+            schedule_snapshot_refresh()
+        except Exception:
+            pass
     return len(DEFAULT_SITES)
 
 
@@ -246,7 +276,10 @@ def _normalize_nav_url(url):
 
 
 def _clean_nav_children(raw):
-    """规范化 [{name, url}] 列表(children/alternates 共用):仅保留 url 合法的条目,去重限长。"""
+    """规范化 [{name, url, tag?}] 列表(children/alternates 共用):仅保留 url 合法的条目,去重限长。
+
+    tag 为可选自定义标签(子页弹窗按相同标签分 Tab);空标签不写入,保持旧数据形状不变。
+    """
     if not isinstance(raw, list):
         return []
     cleaned, seen = [], set()
@@ -257,7 +290,13 @@ def _clean_nav_children(raw):
         if not url or url in seen:
             continue
         name = (item.get('name') or '').strip()[:100] or (urlparse(url).hostname or url)
-        cleaned.append({'name': name, 'url': url})
+        entry = {'name': name, 'url': url}
+        raw_tag = item.get('tag')
+        if isinstance(raw_tag, str):
+            tag = re.sub(r'\s+', ' ', raw_tag).strip()[:NAV_CHILD_TAG_MAX]
+            if tag:
+                entry['tag'] = tag
+        cleaned.append(entry)
         seen.add(url)
         if len(cleaned) >= NAV_CHILDREN_MAX:
             break

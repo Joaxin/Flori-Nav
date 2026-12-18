@@ -149,14 +149,17 @@ def api_nav_bing_bg(request):
 def api_nav_bing_bg_raw(request):
     """必应壁纸原图代理:同源输出图片字节,前端 canvas 取色不被跨域污染。"""
     from django.core.cache import cache
-    key = 'nav_bing_bg_raw_v1'
+    import hashlib
+    meta = json.loads(api_nav_bing_bg(request).content)
+    if meta.get('status') != 'ok':
+        return JsonResponse({'status': 'error',
+                             'message': meta.get('message', '获取失败')}, status=502)
+    # 缓存键跟当期必应图址走:元数据缓存 6h、原图 1h,跨过边界时老原图会落后于新图址,
+    # 前端取到的色板与屏幕上的必应壁纸对不上(2026-12-16)
+    key = 'nav_bing_bg_raw_v2_' + hashlib.md5(meta['url'].encode()).hexdigest()
     data = cache.get(key)
     if not data:
         try:
-            meta = json.loads(api_nav_bing_bg(request).content)
-            if meta.get('status') != 'ok':
-                return JsonResponse({'status': 'error',
-                                     'message': meta.get('message', '获取失败')}, status=502)
             # 壁纸地址来自外部 JSON:逐跳校验,别让它 302 到内网
             r = _safe_get(meta['url'], timeout=12, headers={'User-Agent': _NAV_META_UA})
             r.raise_for_status()

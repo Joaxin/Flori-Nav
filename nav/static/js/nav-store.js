@@ -1,9 +1,6 @@
-/* 本机持久化薄封装(2026-11-19):大对象/长列表走 IndexedDB,小偏好仍用 localStorage。
-   - 主客共用:访客态同样可写,不经过服务端、不触发 /api/nav/ 请求。
-   - IDB 不可用(隐私模式 / 被禁用 / 老浏览器)时自动回落 localStorage,不抛错中断页面。
-   - 存值支持字符串 / 普通对象 / Blob / File(结构化克隆);小标量偏好不必走这一层。
-   对外:window.navStore.get(key, fallback) / set(key, value) / remove(key)。
-   读是异步 Promise;首屏就要同步读到的小设置仍直接用 localStorage,不要套这层。 */
+/* 本机持久化薄封装：大对象/长列表走 IndexedDB，小偏好仍用 localStorage；主客共用、不经服务端。
+   IDB 不可用时自动回落 localStorage；支持字符串/对象/Blob/File。
+   对外：window.navStore.get(key, fallback) / set(key, value) / remove(key)（读为 Promise）。 */
 (function () {
     'use strict';
 

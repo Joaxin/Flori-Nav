@@ -14,14 +14,7 @@ from django.test import TestCase
 from django.urls import reverse
 
 from .models import NavSite
-
-
-def static_text(rel):
-    return (pathlib.Path(settings.BASE_DIR) / 'nav' / 'static' / rel).read_text(encoding='utf-8')
-
-
-def tpl_text(rel):
-    return (pathlib.Path(settings.BASE_DIR) / 'nav' / 'templates' / rel).read_text(encoding='utf-8')
+from .tests_nav_common import nav_text, static_text
 
 
 class NavCardMarkupTests(TestCase):
@@ -75,6 +68,7 @@ class NavCardMarkupTests(TestCase):
         stars = static_text('js/stars-filter.js')
         self.assertIn('function openSubModal', stars)
         self.assertIn("closest('.site-tag[data-subpages]')", stars)
+        self.assertIn("closest('.ng-meta-badge[data-subpages]')", stars)
         self.assertIn('subFaviconFor(url)', stars)
         self.assertIn('sub-open', stars)
         self.assertIn('sub-ico-letter', stars)
@@ -93,9 +87,48 @@ class NavCardMarkupTests(TestCase):
             css,
             r'#subModal\s+\.modal-dialog-centered\s*\{[^}]*justify-content:\s*center',
         )
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         chunk = tpl[tpl.index('id="subModal"'):]
         self.assertIn('modal-dialog-centered', chunk[:400])
+
+    def test_submodal_adapts_width_and_scrolls_inside_viewport(self):
+        """子页/备用弹窗不能缩成内容小条:宽屏走 820 档,小屏留 24px 边,条目多时 body 内部滚动。"""
+        css = static_text('css/nav-sites.css')
+        self.assertRegex(
+            css,
+            r'#subModal\s+\.modal-dialog\s*\{[^}]*width:\s*min\(820px,\s*calc\(100vw - 24px\)\)[^}]*max-width:\s*820px',
+        )
+        self.assertRegex(
+            css,
+            r'#subModal\s+\.modal-content\s*\{[^}]*width:\s*100%[^}]*max-height:\s*calc\(100dvh - 32px\)[^}]*overflow:\s*hidden',
+        )
+        self.assertRegex(css, r'#subModalBody\s*\{[^}]*overflow-y:\s*auto')
+        self.assertIn('#subModalBody {', css)
+        self.assertRegex(css, r'@media \(min-width: 768px\)\s*\{\s*#subModalBody \.list-group-item')
+
+    def test_submodal_tabs_style_and_label_contract(self):
+        """子页弹窗按自定义标签分 Tab:顶部 tablist + 胶囊样式,无标签或单组时不显示。"""
+        css = static_text('css/nav-sites.css')
+        self.assertRegex(css, r'\.sub-tabs\s*\{[^}]*display:\s*flex[^}]*flex-wrap:\s*wrap')
+        self.assertRegex(css, r'\.sub-tabs\s+\.sub-tab\.active\s*\{[^}]*color:\s*var\(--nav-accent\)')
+        for token in ('.sub-row .sub-row-tag', '.nge-link-row { display: grid; grid-template-columns: 1.05fr 1.35fr 1.05fr .72fr auto;'):
+            self.assertIn(token, css)
+        tpl = nav_text('templates/nav/nav_sites.html')
+        self.assertIn('id="subModalTabs" role="tablist"', tpl)
+        stars = static_text('js/stars-filter.js')
+        for token in ('data-sub-tag', 'data-sub-main', "makeTab('', '全部')", "makeTab('__untagged__', '未分组')",
+                      'groupCount >= 2', "'ArrowLeft'", "'ArrowRight'"):
+            self.assertIn(token, stars)
+        owner_js = static_text('js/nav-sites.js')
+        guest_js = static_text('js/nav-guest-manage.js')
+        for js in (owner_js, guest_js):
+            self.assertIn('标签(可选)', js)
+            self.assertIn('同标签自动分 Tab', js)
+        self.assertIn('sub-row-tag', owner_js)
+        self.assertIn("inputs[3]", guest_js)
+        card = nav_text('templates/nav/components/_nav_site_card.html')
+        self.assertIn('data-tag="{{ sub.tag|default:\'\' }}"', card)
+        self.assertIn('data-tag="{{ alt.tag|default:\'\' }}"', card)
 
     def test_submodal_has_no_duplicate_main_site_button(self):
         """第一行就是主站,底部「打开主站」按钮与倒计时提示是重复入口,不再保留。"""
@@ -151,7 +184,7 @@ class SearchBoxMarkupTests(TestCase):
     """
 
     def test_hidden_engine_input_stays_inside_the_form(self):
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         form = tpl.find('id="navWebSearch"')
         hidden = tpl.find('id="navEngineSel"')
         suggest = tpl.find('id="navSuggest"')
@@ -162,7 +195,7 @@ class SearchBoxMarkupTests(TestCase):
 
     def test_add_engine_button_lives_in_the_dropdown_not_the_tail(self):
         """「+」不再是框尾的独立方块:它在引擎下拉里,框尾只留一个内嵌箭头按钮。"""
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         menu = tpl.find('id="navEngineMenu"')
         add = tpl.find('id="navEngineAdd"')
         go = tpl.find('class="nav-search__go"')
@@ -172,7 +205,7 @@ class SearchBoxMarkupTests(TestCase):
         self.assertIn('nav-search__go', tpl)
 
     def test_engine_modal_add_button_sits_next_to_url_and_copy_is_fixed(self):
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         url = tpl.find('id="engUrl"')
         add = tpl.find('id="engAddBtn"')
         footer = tpl.find('<div class="modal-footer">', add)
@@ -215,7 +248,7 @@ class SearchBoxMarkupTests(TestCase):
 
     def test_placeholder_no_longer_teaches_the_other_box(self):
         """两个搜索框并用时,占位符只能靠长句教用户去看顶栏 —— 短到能读完才算合并完成。"""
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         # 2026-11-14 标点统一为全角,占位符随之变化
         self.assertIn('搜索站内书签，Enter 全网搜索', tpl)
         self.assertNotIn('站内过滤请用顶栏', tpl)
@@ -722,7 +755,8 @@ class MediaRowLayoutTests(TestCase):
         css = static_text('css/nav-sites.css')
         self.assertIn('.nav-hub.lyr-list .site-card .site-fav { flex: 0 0 40px; width: 40px; height: 40px;', css)
         self.assertIn('.nav-hub.lyr-list .site-card .site-name { display: flex; align-items: center; gap: 10px;', css)
-        self.assertIn('minmax(320px, 1fr)', css)          # 左边多了封面,列宽跟着抬
+        self.assertIn('minmax(min(320px, 100%), 1fr)', css)          # 左边多了封面,列宽跟着抬;手机窄屏用 min() 封顶防溢出
+        self.assertIn('minmax(min(400px, 100%), 1fr)', css)          # 杂志布局同理,手机上不撑出横向滚动
         self.assertIn('contain-intrinsic-size: auto 60px', css)
 
 
@@ -992,7 +1026,7 @@ class NavCatDragOrderTests(TestCase):
         self.assertEqual(swapped, refreshed)
 
     def test_template_keeps_drag_handle_and_compact_ops(self):
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         # 主人端排序行 + 访客本机排序行各一个手柄
         self.assertGreaterEqual(tpl.count('cat-order-handle'), 2)
         # 阶段四 4.1:四个箭头已下线,每行只留 显隐 + 重命名
@@ -1038,13 +1072,13 @@ class DeferredScriptLoadingTests(TestCase):
                                subcat='', description='主站')
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         for name in self.LAZY:
-            self.assertIn(f"data-nav-lazy=\"{{% static 'js/{name}.js' %}}", tpl_text('nav/nav_sites.html'))
+            self.assertIn(f"data-nav-lazy=\"{{% static 'js/{name}.js' %}}", nav_text('templates/nav/nav_sites.html'))
             # 标签仍在 HTML 里(占位),但不是可执行的 script src
             self.assertIn(f'js/{name}.js', html)
             self.assertNotRegex(html, rf'<script[^>]+src="[^"]*js/{re.escape(name)}\.js')
 
     def test_loader_runs_after_idle_or_first_interaction(self):
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         self.assertIn('window.navLoadDeferred', tpl)
         self.assertIn("querySelectorAll('script[data-nav-lazy]')", tpl)
         self.assertIn('requestIdleCallback', tpl)
@@ -1059,7 +1093,7 @@ class LinkIndexOnDemandTests(TestCase):
     """2026-12-11: 测活索引不再内联首页,改开弹窗时拉 /api/nav/link-index/。"""
 
     def test_template_no_longer_inlines_link_index(self):
-        tpl = tpl_text('nav/nav_sites.html')
+        tpl = nav_text('templates/nav/nav_sites.html')
         for el in ('navCatUrls', 'navCatChildUrls', 'navSiteMap'):
             self.assertNotIn(f'id="{el}"', tpl)
         # 添加表单的小分类提示仍内联(很小,且级联脚本初始化就要用)

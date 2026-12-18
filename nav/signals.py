@@ -68,9 +68,7 @@ def write_public_snapshot(force=False) -> bool:
     即使结果为空也生效。
     """
     payload = public_payload()
-    # 公开快照可能是一份人工整理/历史快照,而库里此刻只有隐藏分类里的
-    # 内置站点。空结果直接覆盖会把访客页清空,所以保留已有非空快照;
-    # 真要清空请显式切换范围或跑 manage.py export_nav_public。
+    # 空结果不覆盖已有非空快照，避免清空访客页；需清空请显式切换范围或运行导出命令。
     if not payload.get('sites') and _existing_site_count() > 0 and not force:
         logger.warning('跳过空快照写入:库里没有可见站点,保留现有快照')
         return False

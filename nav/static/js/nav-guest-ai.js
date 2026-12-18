@@ -1,11 +1,6 @@
-/* 访客本机 AI 套件(2026-11-20):
-   找站 / 分类 / 对话 / 快捷问答 / 碎碎念 / 余额,全部用访客自己填的 OpenAI 兼容接口,
-   浏览器直连,不经过本站服务端、不落库。候选与分类结果只写这台浏览器的书签。
-   边界:
-   - 配置/对话记忆走 navStore(IndexedDB),不写 localStorage 大对象;
-   - 上游没开 CORS 时给明确提示,不伪装成"AI 没配置";
-   - 不调用任何本站写接口,也不依赖服务端 AI 配置。
-   对外:window.navGuestAi / window.openGuestLocalAiPanel / window.navGuestProbeUrl。 */
+/* 访客本机 AI 套件：找站 / 分类 / 对话 / 快捷问答 / 碎碎念 / 余额，直连访客自己的 OpenAI 兼容接口，不经过本站服务端。
+   配置与对话记忆走 navStore(IndexedDB)；上游缺 CORS 明确提示；不调用本站写接口。
+   对外：window.navGuestAi / window.openGuestLocalAiPanel / window.navGuestProbeUrl。 */
 (function () {
     'use strict';
     if (!window.NAV_GUEST_MODE) return;
@@ -508,6 +503,8 @@
                 if (!/^https?:\/\//i.test(u)) return;
                 var item = { url: u, description: String(x.description || '').trim().slice(0, 200) };
                 item.name = String(x.name || '').trim().slice(0, 80);
+                var tag = String(x.tag || '').trim().slice(0, 20);
+                if (tag) item.tag = tag;
                 if (needName && !item.name) item.name = '子页面';
                 out.push(item);
             });
@@ -542,8 +539,13 @@
             + '约束: category 必须是现有大类之一;tags 优先用词表里的词;icon_text 中文取前两字、英文取首字母。\n'
             + '站点: 名称「' + name + '」 网址 ' + url + (desc ? ' 简介「' + desc + '」' : '') + '\n'
             + (wantLinks
-                ? 'children/alternates 里每项 {"name":"名称","url":"https://...","description":"一句话"};'
+                ? 'children/alternates 里每项 {"name":"名称","url":"https://...","description":"一句话","tag":"自定义标签(可空)"};'
                     + '只给该站确定存在、可直接打开的地址,不确定就留空数组,绝不要猜路径。'
+                    + '如果同一服务有官方国内版与国外版(或中国大陆站/国际站)两个独立入口,'
+                    + '优先在 alternates 里各给一条,name 分别写「国内版」「国外版」(官方有固定地区名时用官方名),'
+                    + '并给对应条目 tag 填「国内」「国外」;'
+                    + '主站网址若是其中一个版本,另一个版本也要放进 alternates;不要拿第三方镜像冒充官方入口。'
+                    + '子页/备用若有明确分组可填简短自定义 tag(如「文档」「工具」),拿不准就留空。'
                 : '不要输出 children 或 alternates 字段。');
         return chatJson(system, user, parseSuggest, { task: 'suggest', temperature: 0.2, timeout: wantLinks ? 60 : 45, maxTokens: wantLinks ? 600 : 200 })
             .then(function (r) { return r.value; });
@@ -919,7 +921,7 @@
             '<div class="modal-body">' +
             '<div class="small mb-2">填一份 OpenAI 兼容接口（DeepSeek 只是最常见的例子）。「AI 找网站」和桌宠的聊天、AI 碎碎念、查余额都用这一份。不接也完全不影响——找网站有手动模式，桌宠本地碎碎念、动画、互动一切照旧。</div>' +
             '<div class="mb-2"><span class="small fw-bold">接口状态</span> <span id="gaiAiStatus" class="badge bg-secondary ms-1">未检测</span>' +
-            '<button class="btn btn-sm btn-link p-0 text-decoration-none ms-2" id="gaiBalanceBtn" type="button">💰 查余额</button>' +
+            '<button class="btn btn-sm btn-link p-0 text-decoration-none ms-2" id="gaiBalanceBtn" type="button"><i class="fas fa-wallet me-1"></i>查余额</button>' +
             '</div>' +
             '<div class="d-flex gap-2 flex-wrap nav-ai-config-row">' +
             '<div class="nav-ai-field nav-ai-field-base"><label class="small text-muted mb-1" for="gaiBase">接口地址（Base URL）</label>' +
@@ -1016,7 +1018,7 @@
             toast('查询余额中…');
             balance().then(function (r) {
                 toast(r.status === 'ok'
-                    ? ('💰 余额 ' + (r.total_balance || '—') + ' ' + (r.currency || '') + (r.is_available ? '' : '（账号不可用）'))
+                    ? ('余额 ' + (r.total_balance || '—') + ' ' + (r.currency || '') + (r.is_available ? '' : '（账号不可用）'))
                     : ('✗ ' + (r.message || '查询失败')));
                 renderLogs();
             });

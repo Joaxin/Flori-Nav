@@ -1,8 +1,5 @@
-/* 访客本机批量维护 + 分组/站点排序显隐(线 B,2026-11-20)
-   ----------------------------------------------------------------------------
-   只依赖 window.navGuestLocal 冻结 API(批量 / 分组 / 站点排序扩展接口 + onRender 钩子),
-   不碰存储层、不调任何服务端接口;所有动作只写这台浏览器的本机数据。
-   对外:window.navGuestBatch.siteAct(url, act) 供模板右键菜单分支挂接。 */
+/* 访客本机批量维护 + 分组/站点排序显隐。只经 window.navGuestLocal 冻结 API 写本机数据，不调服务端接口。
+   对外：window.navGuestBatch.siteAct(url, act)。 */
 (function () {
     'use strict';
     if (!window.NAV_GUEST_MODE) return;
@@ -161,7 +158,6 @@
         hiddenModal.className = 'modal fade';
         hiddenModal.id = 'ngbHiddenModal';
         hiddenModal.tabIndex = -1;
-        hiddenModal.setAttribute('data-no-resize', '1');
         hiddenModal.innerHTML =
             '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
             '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-eye-slash me-2"></i>' + T('隐藏的分组') + '</h5>' +
@@ -275,7 +271,7 @@
                 '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="deltag">' + T('删标签') + '</button>' +
               '</div>' +
               '<div class="ms-more-row">' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="archive">💤 ' + T('休眠') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="archive"><i class="fas fa-moon me-1"></i>' + T('休眠') + '</button>' +
                 '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="wake">↩ ' + T('唤醒') + '</button>' +
               '</div>' +
               '<div class="ms-more-row">' +

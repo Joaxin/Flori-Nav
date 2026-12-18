@@ -19,6 +19,9 @@ from urllib.parse import urlparse, urljoin
 import requests
 import time
 
+# 探测模型遇到 429/5xx 时的单次退避秒数;测试里会 patch 成 0 以免空等。
+AI_PROBE_RETRY_DELAY = 0.4
+
 
 def _nav_ai_last_check(cfg):
     """最近一次模型探活的诊断摘要(时间用本地时区字符串,前端直接显示)。"""
@@ -276,9 +279,7 @@ def api_nav_ai_model_test(request):
     payload = {'model': model,
                'messages': [{'role': 'user', 'content': '只回复 OK'}],
                'max_tokens': 8, 'temperature': 0}
-    # 探活要重试一次(2026-11-19):用户点「保存」前当场复测,而免费/本地网关在
-    # 批量测完 31 个模型后常常排队 —— 单次 10s 超时会把一个明明可用的模型判死,
-    # 于是「显示可用却保存失败」。第一次 10s,失败(超时/连不上/429/5xx)再给 15s。
+    # 探活失败（超时/连不上/429/5xx）重试一次：首次 10s，重试 15s，避免网关排队误判不可用。
     resp = None
     last_err = ''
     for attempt in range(2):
@@ -296,7 +297,7 @@ def api_nav_ai_model_test(request):
             continue
         if attempt == 0 and resp.status_code in (429, 500, 502, 503, 504):
             last_err = f'HTTP {resp.status_code}'
-            time.sleep(0.4)
+            time.sleep(AI_PROBE_RETRY_DELAY)
             resp = None
             continue
         break
@@ -588,9 +589,7 @@ def api_nav_ai_import(request):
                          'truncated_names': overflow[:10]})
 
 
-# ===== AI 分类(给库里已有站点重判大类/小分类) =====
-# 与「AI 找站」相反:不造新站。前端只展示"建议移动"的条目(分类本来就对的直接藏掉),
-# 每条右边一个「采纳」按钮 —— 分类结果全量展示会吵得没法看。
+# ===== AI 分类：只给已有站点重判分类；前端只展示建议移动的条目，逐条采纳 =====
 NAV_AI_CLASSIFY_BATCH = 40        # 一次喂模型多少条:再多容易漏条、序号串位
 NAV_AI_CLASSIFY_LIMIT_MAX = 200   # 单次最多处理多少条
 NAV_AI_CLASSIFY_UNSET = ('', '未分类', '自定义')   # 视作"还没分类"

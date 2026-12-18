@@ -1,12 +1,6 @@
-/* 主题皮肤 + 自定义背景 + 壁纸(取色/图源/遮罩模糊)+ 图标本地化 + 时钟问候/日历/倒计时
-   ——从 nav_sites.html 拆出的第六刀(2026-10-25,渐进拆分,同 pet.js 模式)。
-   边界约定见 pet.js 文件头:主脚本挂 window 的共享工具(csrf/showToast)与主题色系统
-   (navAccentKey/applyNavAccent,主脚本定义处挂 window)在此取用;
-   URL 走模板渲染的 JSON 配置岛 #navThemeUrls(静态文件里禁模板标签)。
-   对外暴露 window.navApplyTheme/navApplyBgSource/navExtractAndStore/navExtractPalette/
-   navApplyWallTweaks/navTickClock/navRenderCal/navRenderCountdowns/navRenderCdManager,
-   主脚本(时钟开关/UI 模式/壁纸滑杆/取色按钮)与第二脚本经 window 调用。
-   本文件随导航页加载,不依赖 searchapp/content_engine(模块移植规则)。*/
+/* 主题皮肤 + 自定义背景 + 壁纸（取色/图源/遮罩模糊）+ 图标本地化 + 时钟问候/日历/倒计时。
+   共享工具与主色系统从 window 取用；URL 读 #navThemeUrls；
+   对外：navApplyTheme/navApplyBgSource/navExtractAndStore/navExtractPalette/navApplyWallTweaks/navTickClock/navRenderCal/navRenderCountdowns/navRenderCdManager。 */
 jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
@@ -40,6 +34,44 @@ jQuery(function ($) {
         const last = localStorage.getItem('navBgLast');
         if (last === 'custom') return customBgNow();
         return last;
+    }
+    // 必应原图代理是固定端点，在图址查询串挂指纹让缓存键/取色按图唯一（后端忽略查询串）。
+    function navBgFingerprint(s) {
+        let h = 0;
+        for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0;
+        return (h >>> 0).toString(36);
+    }
+    function navHexRgbLocal(hex) {
+        const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(String(hex || ''));
+        if (!m) return null;
+        let h = m[1];
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        const n = parseInt(h, 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function navRgbContrastWhite(rgb) {
+        const f = function(c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+        const lum = 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+        return 1.05 / (lum + 0.05);   // 白字压在它上面 / 它当文字压在白底上,同一个比值
+    }
+    // 壁纸取色：按频次取第一个与白色对比度 ≥4.5 的颜色；都不达标则把最靠前色相压暗到达标。
+    function navPickAccent(hexes) {
+        const rgbs = [];
+        hexes.forEach(function(hex) {
+            const rgb = navHexRgbLocal(hex);
+            if (rgb) rgbs.push(rgb);
+        });
+        if (!rgbs.length) return hexes[0] || '';
+        for (let i = 0; i < rgbs.length; i++) {
+            if (navRgbContrastWhite(rgbs[i]) >= 4.5) {
+                return '#' + rgbs[i].map(function(x) { return ('0' + x.toString(16)).slice(-2); }).join('');
+            }
+        }
+        let out = rgbs[0];
+        for (let k = 0; k < 18 && navRgbContrastWhite(out) < 4.5; k++) {
+            out = out.map(function(c) { return Math.round(c * 0.86); });
+        }
+        return '#' + out.map(function(x) { return ('0' + x.toString(16)).slice(-2); }).join('');
     }
     function navExtractPalette(src, cb) {
         const img = new Image();
@@ -90,7 +122,11 @@ jQuery(function ($) {
     }
     function navExtractAndStore(force) {
         const src = navWallSrc();
-        if (!src) { navRenderWallSwatches([]); return; }
+        if (!src) {
+            navRenderWallSwatches([]);
+            if (force && typeof window.navToast === 'function') window.navToast('还没有壁纸，先设置壁纸再取色');
+            return;
+        }
         const key = src.length + ':' + src.slice(-48);
         let saved = null;
         try { saved = JSON.parse(localStorage.getItem(WALL_PALETTE_KEY) || 'null'); } catch (e) { saved = null; }
@@ -99,12 +135,17 @@ jQuery(function ($) {
             return;
         }
         navExtractPalette(src, function(hexes) {
-            if (!hexes.length) { navRenderWallSwatches([]); return; }
+            if (!hexes.length) {
+                navRenderWallSwatches([]);
+                if (force && typeof window.navToast === 'function') window.navToast('这张壁纸取不到颜色，换一张试试');
+                return;
+            }
             try { localStorage.setItem(WALL_PALETTE_KEY, JSON.stringify({ key: key, colors: hexes })); } catch (e) {}
             navRenderWallSwatches(hexes);
             if (localStorage.getItem('navWallAccentAuto') === '1') {
-                localStorage.setItem(navAccentKey, hexes[0]);
-                applyNavAccent(hexes[0]);   // 自动跟随:壁纸换色主题色跟着换
+                const picked = navPickAccent(hexes);   // 自动跟随时挑能读清的一枚(对比度兜底)
+                localStorage.setItem(navAccentKey, picked);
+                applyNavAccent(picked);   // 自动跟随:壁纸换色主题色跟着换
             }
         });
     }
@@ -127,9 +168,7 @@ jQuery(function ($) {
         $('#navWallMaskR').val(mask); $('#navWallMaskV').text(mask + '%');
         $('#navWallBlurR').val(blur); $('#navWallBlurV').text(blur + 'px');
     }
-    // 图片壁纸会盖住主题底色与背景特效层:原来把「明暗 / 皮肤 / 特效」一起锁死,
-    // 用户明确要求「壁纸模式下也要能设主题」——现在只锁背景特效(它和壁纸叠在一起没有意义),
-    // 明暗与皮肤照常可切:壁纸上换配色仍然生效。只在 data-nav-wall=1 时锁。
+    // 壁纸模式只锁背景特效；明暗/皮肤仍可切换（data-nav-wall=1 时生效）。
     function navApplyWallLocks() {
         const locked = !!(document.body && document.body.dataset.navWall === '1');
         const $groups = $('#navColorModeGroup, #navThemeMenu, #navThemeGroup');
@@ -150,32 +189,139 @@ jQuery(function ($) {
     // 全部本机:颜色写到 :root 的 --nav-custom-* 变量,自定义 CSS 注入 <style id="navCustomSkinCss">;
     // 切到别的皮肤时把注入的 CSS 清空(变量留着也无害:CSS 只在 body[data-nav-theme=custom] 下引用)。
     var CUSTOM_SKIN_KEY = 'navCustomSkin';
+    var CUSTOM_SKIN_DEFAULTS = {accent: '#635bff', bg: '#f4f6fb', card: '#ffffff', text: '#23272f', radius: 14};
+    var CUSTOM_SKIN_COLORS = ['accent', 'bg', 'card', 'text'];
+    function skinT(zh) { return (window.NavI18n && window.NavI18n.t) ? window.NavI18n.t(zh) : zh; }
+    function skinSay(zh) {
+        var msg = skinT(zh);
+        if (window.navToast) window.navToast(msg);
+        else if (window.console) console.warn('[nav] ' + msg);
+    }
+    function skinColor(v) {
+        if (typeof v !== 'string') return null;
+        var s = v.trim();
+        if (/^#[0-9a-f]{3}$/i.test(s)) s = '#' + s[1] + s[1] + s[2] + s[2] + s[3] + s[3];
+        return /^#[0-9a-f]{6}$/i.test(s) ? s.toLowerCase() : null;
+    }
+    function skinRadius(v, fallback) {
+        if (v == null || v === '') return fallback;
+        var n = Number(v);
+        if (!isFinite(n)) return fallback;
+        return Math.min(30, Math.max(0, Math.round(n)));
+    }
+    function sanitizeSkinCss(raw) {
+        var css = String(raw || '');
+        // 仅做分享导入时的基础止血:去掉 @import / url() / expression(),不假装完整 CSS 消毒器
+        css = css.replace(/@import\b[\s\S]*?(?:;|$)/gi, '');
+        css = css.replace(/url\s*\(\s*(?:"[^"]*"|'[^']*'|[^)]*)\s*\)/gi, 'none');
+        css = css.replace(/expression\s*\([^)]*\)/gi, '');
+        return css;
+    }
     function customSkinData() {
         var d = null;
         try { d = JSON.parse(localStorage.getItem(CUSTOM_SKIN_KEY) || 'null'); } catch (e) { d = null; }
-        return (d && typeof d === 'object') ? d : {};
+        return (d && typeof d === 'object' && !Array.isArray(d)) ? d : {};
+    }
+    function customSkinPayload() {
+        var d = customSkinData(), out = {format: 'pinsflora-skin', version: 1};
+        CUSTOM_SKIN_COLORS.forEach(function(k) {
+            out[k] = skinColor(d[k]) || CUSTOM_SKIN_DEFAULTS[k];
+        });
+        out.radius = skinRadius(d.radius, CUSTOM_SKIN_DEFAULTS.radius);
+        out.css = String(d.css || '');
+        return out;
+    }
+    function parseCustomSkin(raw) {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {error: '皮肤 JSON 解析失败'};
+        if (raw.format != null && raw.format !== 'pinsflora-skin') return {error: '不是 Flori-Nav 皮肤 JSON'};
+        var hasAny = false, out = {}, i, k, c, n;
+        for (i = 0; i < CUSTOM_SKIN_COLORS.length; i++) {
+            k = CUSTOM_SKIN_COLORS[i];
+            if (raw[k] !== undefined) hasAny = true;
+            if (raw[k] == null || raw[k] === '') { out[k] = CUSTOM_SKIN_DEFAULTS[k]; continue; }
+            c = skinColor(raw[k]);
+            if (!c) return {error: '皮肤 JSON 里的颜色格式不对'};
+            out[k] = c;
+        }
+        if (raw.radius !== undefined) hasAny = true;
+        if (raw.radius == null || raw.radius === '') {
+            out.radius = CUSTOM_SKIN_DEFAULTS.radius;
+        } else {
+            n = Number(raw.radius);
+            if (!isFinite(n)) return {error: '皮肤 JSON 里的圆角格式不对'};
+            out.radius = skinRadius(n, CUSTOM_SKIN_DEFAULTS.radius);
+        }
+        if (raw.css !== undefined) hasAny = true;
+        var css = raw.css == null ? '' : raw.css;
+        if (typeof css !== 'string') return {error: '皮肤 JSON 解析失败'};
+        if (css.length > 20000) return {error: '皮肤 CSS 太长(上限 20000 字符)'};
+        out.css = sanitizeSkinCss(css);
+        if (!hasAny) return {error: '皮肤 JSON 里没有可导入的字段'};
+        return {data: out, stripped: out.css !== css};
     }
     function customSkinFillForm(d) {
         $('#navCustomSkinBox [data-skin-field]').each(function() {
             var k = this.getAttribute('data-skin-field');
             var v = d[k];
-            if (v == null || v === '') return;
-            this.value = String(v);
+            if (v == null || v === '') v = (k === 'css') ? '' : CUSTOM_SKIN_DEFAULTS[k];
+            this.value = String(v == null ? '' : v);
         });
     }
     function navApplyCustomSkin(d) {
         d = d || customSkinData();
         var r = document.documentElement.style;
-        r.setProperty('--nav-custom-accent', d.accent || '#635bff');
-        r.setProperty('--nav-custom-page', d.bg || '#f4f6fb');
-        r.setProperty('--nav-custom-card', d.card || '#ffffff');
-        r.setProperty('--nav-custom-text', d.text || '#23272f');
-        r.setProperty('--nav-custom-radius', String(Math.min(30, Math.max(0, parseInt(d.radius, 10) || 0))) + 'px');
+        r.setProperty('--nav-custom-accent', skinColor(d.accent) || CUSTOM_SKIN_DEFAULTS.accent);
+        r.setProperty('--nav-custom-page', skinColor(d.bg) || CUSTOM_SKIN_DEFAULTS.bg);
+        r.setProperty('--nav-custom-card', skinColor(d.card) || CUSTOM_SKIN_DEFAULTS.card);
+        r.setProperty('--nav-custom-text', skinColor(d.text) || CUSTOM_SKIN_DEFAULTS.text);
+        r.setProperty('--nav-custom-radius', String(skinRadius(d.radius, CUSTOM_SKIN_DEFAULTS.radius)) + 'px');
         var el = document.getElementById('navCustomSkinCss');
         var css = String(d.css || '');
         if (!css) { if (el) el.textContent = ''; return; }
         if (!el) { el = document.createElement('style'); el.id = 'navCustomSkinCss'; document.head.appendChild(el); }
         el.textContent = css;
+    }
+    function applyCustomSkinText(text) {
+        var raw;
+        try { raw = JSON.parse(String(text || '').trim()); } catch (e) { skinSay('皮肤 JSON 解析失败'); return false; }
+        var parsed = parseCustomSkin(raw);
+        if (parsed.error) { skinSay(parsed.error); return false; }
+        try {
+            localStorage.setItem(CUSTOM_SKIN_KEY, JSON.stringify(parsed.data));
+            localStorage.setItem('navTheme', 'custom');
+        } catch (e) { skinSay('保存失败,请检查浏览器存储'); return false; }
+        navApplyTheme('custom');
+        skinSay(parsed.stripped ? '已导入皮肤(已去掉 @import / url())' : '已导入皮肤');
+        return true;
+    }
+    function skinCopyText(text) {
+        function legacyCopy() {
+            var ta = document.createElement('textarea');
+            ta.value = text;
+            ta.setAttribute('readonly', '');
+            ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
+            document.body.appendChild(ta);
+            var ok = false;
+            try { ta.select(); ok = document.execCommand('copy'); } catch (e) { ok = false; }
+            document.body.removeChild(ta);
+            return ok;
+        }
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+            return navigator.clipboard.writeText(text).then(function() { return true; }).catch(legacyCopy);
+        }
+        return Promise.resolve(legacyCopy());
+    }
+    function showSkinPaste(text) {
+        $('#navCustomSkinPasteBox').removeClass('d-none');
+        var $ta = $('#navCustomSkinJsonInput').val(String(text || ''));
+        if ($ta.length) {
+            $ta.trigger('focus');
+            try { $ta[0].select(); } catch (e) {}
+        }
+    }
+    function hideSkinPaste() {
+        $('#navCustomSkinPasteBox').addClass('d-none');
+        $('#navCustomSkinJsonInput').val('');
     }
     function navApplyTheme(t) {
         if (t && t !== 'default') document.body.dataset.navTheme = t;
@@ -191,7 +337,8 @@ jQuery(function ($) {
         } catch (e) {}
         const bgExtract = custom ? 'custom'
             : (bgSource && bgSource.type === 'random') ? 'https://picsum.photos/seed/' + Date.now() + '/1920/1080'
-            : (bgSource && bgSource.type === 'bing' && bgSource.url) ? THEME_URLS.bingRaw : '';
+            : (bgSource && bgSource.type === 'bing' && bgSource.url)
+                ? THEME_URLS.bingRaw + '?v=' + navBgFingerprint(bgSource.url) : '';
         const bgUrl = custom ? 'url("' + custom + '")'
             : (bgSource && bgSource.type === 'random') ? 'url("' + bgExtract + '")'
             : (bgSource && bgSource.type === 'bing' && bgSource.url) ? 'url("' + bgSource.url + '")' : '';
@@ -263,6 +410,37 @@ jQuery(function ($) {
         try { localStorage.setItem(CUSTOM_SKIN_KEY, JSON.stringify(d)); } catch (e) {}
         if ((localStorage.getItem('navTheme') || 'default') === 'custom') navApplyCustomSkin(d);
     });
+    // 自定义皮肤 JSON 复制 / 粘贴导入(2026-12-18):单段 JSON 即可在浏览器/朋友间搬运
+    $('#navCustomSkinCopy').on('click', function() {
+        var text = JSON.stringify(customSkinPayload());
+        skinCopyText(text).then(function(ok) {
+            if (ok) { skinSay('已复制皮肤 JSON'); return; }
+            skinSay('复制失败,请手动复制');
+            showSkinPaste(text);
+        });
+    });
+    $('#navCustomSkinPaste').on('click', function() {
+        function manual() {
+            skinSay('浏览器不让读剪贴板，请手动粘贴到下方');
+            showSkinPaste('');
+        }
+        if (navigator.clipboard && navigator.clipboard.readText) {
+            navigator.clipboard.readText().then(function(text) {
+                var s = String(text || '').trim();
+                if (!s) { skinSay('请先粘贴皮肤 JSON'); showSkinPaste(''); return; }
+                if (applyCustomSkinText(s)) hideSkinPaste();
+                else showSkinPaste(s);
+            }).catch(manual);
+        } else {
+            manual();
+        }
+    });
+    $('#navCustomSkinImportBtn').on('click', function() {
+        var text = String($('#navCustomSkinJsonInput').val() || '').trim();
+        if (!text) { skinSay('请先粘贴皮肤 JSON'); return; }
+        if (applyCustomSkinText(text)) hideSkinPaste();
+    });
+    $('#navCustomSkinPasteCancel').on('click', hideSkinPaste);
 
     // 背景特效开关(2026-11-10):一层 .nav-fx 的显隐,跟主题解耦,换肤不影响开关
     function navApplyFx(on) {
@@ -360,11 +538,7 @@ jQuery(function ($) {
         reader.readAsDataURL(file);
         this.value = '';
     });
-    // D4:「清除壁纸」抽成可被外部安全调用的函数(命令面板/其它模块/未来主页面入口均可经
-    // window.navClearWallpaper 调用)。按标题语义清掉所有壁纸来源(自定义/随机/必应);
-    // 否则只删自定义,随机/必应图源还在,页面看起来没反应,壁纸模式的控件锁也不会解除。
-    // 清完 navApplyTheme 会重跑 navApplyWallLocks:body[data-nav-wall] 锁解除,
-    // 明暗 / 皮肤 / 特效按钮的禁用态一并恢复。
+    // D4：清除所有壁纸来源（自定义/随机/必应），并重跑 navApplyWallLocks 恢复按钮禁用态；对外 window.navClearWallpaper。
     function navClearWallpaper() {
         clearCustomBg();
         localStorage.removeItem('navBgSource');
@@ -415,12 +589,7 @@ jQuery(function ($) {
             error: function() { $btn.prop('disabled', false); $('#navFavLocalResult').text('请求失败'); }
         });
     });
-    // 时钟问候(默认显示,设置里可关)
-    // 2026-11-13 重排:原来一行灰小字里塞了「问候 + 月日 + 星期 + 时间」,下面紧跟的日历行
-    // 又把月日星期说了一遍,两行同级同色同字号 —— 像系统日志,没有节奏。
-    // 现在一行大号时间(唯一主视觉)+ 一行小号辅助信息(日期 / 第几天 / 距下班),字号拉开对比。
-    // 壁纸态问候语整块是一枚半透明药丸底板:时钟/问候/日期全关掉时会剩一个空胶囊,
-    // 看起来像页面上莫名其妙的一个小灰条。三个子项都没内容时整块隐藏(2026-11-24)
+    // 时钟问候：大号时间主视觉 + 小号日期/第几天/距下班；三个子项全关时整块隐藏，避免剩空胶囊。
     function navSyncGreet() {
         const box = document.querySelector('.nav-greet');
         if (!box) return;
@@ -458,17 +627,17 @@ jQuery(function ($) {
         const MONTHS_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
         const DAYS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
         let line = en
-            ? MONTHS_EN[now.getMonth()] + ' ' + now.getDate() + ', ' + DAYS_EN[now.getDay()] +
-              ' · Day ' + dayOfYear + ' of ' + now.getFullYear()
-            : (now.getMonth() + 1) + '月' + now.getDate() + '日 星期' + week +
-              ' · 今年第 ' + dayOfYear + ' 天';
+            ? MONTHS_EN[now.getMonth()] + ' ' + now.getDate() + ', ' + DAYS_EN[now.getDay()].slice(0, 3) +
+              ' · Day ' + dayOfYear + '/' + now.getFullYear()
+            : (now.getMonth() + 1) + '月' + now.getDate() + '日 周' + week +
+              ' · 今年第' + dayOfYear + '天';
         const h = now.getHours();
         // 下班倒计时(off-work 思路):工作日 9~18 点显示距 18:00 的剩余时间
         if (h >= 9 && h < 18 && now.getDay() >= 1 && now.getDay() <= 5) {
             const mins = (18 - h) * 60 - now.getMinutes();
             line += en
                 ? ' · ' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm to off work'
-                : ' · 距下班 ' + Math.floor(mins / 60) + ' 小时 ' + (mins % 60) + ' 分';
+                : ' · 距下班 ' + Math.floor(mins / 60) + 'h ' + (mins % 60) + 'm';
         }
         el.textContent = line;
     }

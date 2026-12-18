@@ -1,14 +1,5 @@
-/* 命令面板(2026-11-20 P1)
-   ----------------------------------------------------------------------------
-   为什么单独做:站内搜索框在页面中部,想快速找站还得先滚上去点一下。命令面板
-   用 Ctrl/Cmd+K 在任意位置唤起,输入同时镜像进 #navSearch —— 站内过滤、多词 AND、
-   拼音首字母、空分类隐藏全部还是 stars-filter.js 那一条管道,不再重写一套匹配。
-   结果面板只是同一份索引的可视化:先列命令(足迹/备份/外观开关),再列命中的站点;
-   回车打开站点走真实卡片 click(点击埋点跟着生效；子页从卡片胶囊打开),不另开 window.open。
-
-   键盘约定与 nav-search.js 一致:↑↓ 选、Enter 执行、Esc 关闭;输入法组合期间
-   (isComposing / keyCode 229)整段跳过,避免把候选词操作抢走。
-*/
+/* 命令面板：Ctrl/Cmd+K 唤起，输入镜像进 #navSearch 复用站内搜索；结果先列命令再列命中站点。
+   打开站点走真实卡片 click（点击埋点/子页逻辑一致）；↑↓ 选择、Enter 执行、Esc 关闭，输入法组合期间跳过。 */
 (function () {
     'use strict';
 
@@ -41,9 +32,10 @@
         return true;
     }
 
-    function commands() {
+    function builtinCommands() {
         return [
-            {id: 'focus', icon: 'fa-magnifying-glass', title: '聚焦搜索框', hint: '/',
+            {id: 'focus', icon: 'fa-magnifying-glass', title: '聚焦搜索框',
+             hint: window.navHotkeys ? window.navHotkeys.label('focusSearch') : '/',
              run: function () { var q = document.getElementById('navEngineQ'); if (q) { q.focus(); q.select(); } }},
             {id: 'footprints', icon: 'fa-fire', title: '足迹热力图', hint: '本机',
              run: function () { if (window.navFootprint) window.navFootprint.openPanel(); }},
@@ -60,6 +52,59 @@
             {id: 'top', icon: 'fa-arrow-up', title: '回到顶部', hint: '',
              run: function () { window.scrollTo({top: 0, behavior: 'smooth'}); }}
         ];
+    }
+
+    // 极简注册口:给以后的懒加载模块(桌宠/AI/工具等)挂一条命令,不再改这里的内置数组。
+    // 只收 {id, icon, title, hint, run, when};同 id 可覆盖已注册项,但不能顶掉内置命令。
+    var registered = [];
+
+    function cleanIcon(raw) {
+        var s = String(raw || 'fa-gear').trim().replace(/^fa-/, '');
+        return /^[a-z0-9-]+$/.test(s) ? s : 'gear';
+    }
+
+    function registerCommand(cmd) {
+        if (!cmd || typeof cmd !== 'object' || typeof cmd.run !== 'function') return false;
+        var id = String(cmd.id || '').trim();
+        var title = String(cmd.title || '').trim();
+        if (!id || !title) return false;
+        var builtin = builtinCommands();
+        for (var i = 0; i < builtin.length; i++) {
+            if (builtin[i].id === id) return false;
+        }
+        var entry = {
+            id: id,
+            icon: cleanIcon(cmd.icon),
+            title: title,
+            hint: String(cmd.hint || ''),
+            run: cmd.run,
+            when: typeof cmd.when === 'function' ? cmd.when : null
+        };
+        for (var j = 0; j < registered.length; j++) {
+            if (registered[j].id === id) { registered[j] = entry; return true; }
+        }
+        registered.push(entry);
+        return true;
+    }
+
+    function unregisterCommand(id) {
+        id = String(id || '').trim();
+        for (var i = 0; i < registered.length; i++) {
+            if (registered[i].id === id) { registered.splice(i, 1); return true; }
+        }
+        return false;
+    }
+
+    function commands() {
+        var out = builtinCommands();
+        for (var i = 0; i < registered.length; i++) {
+            var c = registered[i];
+            if (c.when) {
+                try { if (!c.when()) continue; } catch (e) { continue; }
+            }
+            out.push(c);
+        }
+        return out;
     }
 
     function siteMatches(q) {
@@ -173,7 +218,7 @@
     function execute(i) {
         var r = rows[i];
         if (!r) return;
-        if (r.kind === 'cmd') { close(); if (r.cmd.run) r.cmd.run(); return; }
+        if (r.kind === 'cmd') { close(); if (r.cmd.run) r.cmd.run({close: close, open: openPanel}); return; }
         if (r.kind === 'web') {
             var q = input.value.trim();
             close();
@@ -219,6 +264,16 @@
         input = document.getElementById('navCmdInput');
         list = document.getElementById('navCmdList');
 
+        // 占位符里的组合键跟着当前改键走(设置 → 快捷键 改完即时同步,不用刷新)
+        function syncKeyHint() {
+            if (!input) return;
+            var hk = window.navHotkeys;
+            var label = hk ? hk.label('command') : 'Ctrl/Cmd+K';
+            input.setAttribute('placeholder', '搜站点、跑命令…(' + label + ')');
+        }
+        syncKeyHint();
+        document.addEventListener('nav:hotkeys-changed', syncKeyHint);
+
         input.addEventListener('compositionstart', function () { composing = true; });
         input.addEventListener('compositionend', function () { composing = false; syncMirror(); render(this.value); });
         input.addEventListener('input', function (e) {
@@ -235,8 +290,11 @@
 
         document.addEventListener('keydown', function (e) {
             if (e.isComposing || e.keyCode === 229) return;
-            var mod = e.ctrlKey || e.metaKey;
-            if (mod && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K')) {
+            // 2026-12-16:唤起组合键由 window.navHotkeys 决定(默认 Ctrl/Cmd+K,可在设置里改键或关闭)
+            var hk = window.navHotkeys;
+            var hit = hk ? hk.match('command', e)
+                : ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && (e.key === 'k' || e.key === 'K'));
+            if (hit) {
                 e.preventDefault();
                 e.stopPropagation();
                 if (open) close(); else openPanel();
@@ -270,5 +328,10 @@
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
     else init();
 
-    window.navCmdPal = {open: openPanel, close: close};
+    window.navCmdPal = {
+        open: openPanel,
+        close: close,
+        registerCommand: registerCommand,
+        unregisterCommand: unregisterCommand
+    };
 })();

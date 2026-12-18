@@ -55,9 +55,7 @@ jQuery(function ($) {
     function toggleBulkMode() { setBulkMode(!bulkMode); }
 
     function postBatch(payload) {
-        // 拆分模块的边界铁律:主闭包里的 csrf 是加载期快照,必须经 window 现取 + 判存
-        // (裸引用闭包局部名会恒 false 静默失效)。取不到就没有 X-CSRFToken 头 → 后端 403,
-        // 所以宁可明着报错也不发一个注定被拒的请求。
+        // csrf 必须经 window 现取 + 判存；取不到就直接报错，避免发注定 403 的请求。
         if (typeof window.navCsrf !== 'function') {
             if (window.navToast) { window.navToast(T('页面脚本没加载完,请刷新后重试')); }
             return Promise.reject(new Error('navCsrf unavailable'));
@@ -118,7 +116,7 @@ jQuery(function ($) {
                     '<button class="btn btn-sm btn-outline-primary" id="navMsGoTags" data-bulk-act="tags">' + T('加标签') + '</button>' +
                 '</div>' +
                 '<div class="ms-more-row">' +
-                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoArch" data-bulk-act="arch" title="' + T('收起来,不进分类;数据一条不动,体检篮 → 🩺 保养 页下方可唤醒') + '">' + T('💤 休眠') + '</button>' +
+                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoArch" data-bulk-act="arch" title="' + T('收起来,不进分类;数据一条不动,体检篮 → 保养 页下方可唤醒') + '"><i class="fas fa-moon me-1"></i>' + T('休眠') + '</button>' +
                 '</div>' +
             '</div>';
         msBar.style.display = 'flex';
@@ -155,9 +153,7 @@ jQuery(function ($) {
             runBatch({action: 'archive', ids: selIds()});
         });
         msBar.querySelector('#navMsGoDel').addEventListener('click', function () {
-            // 不问,直接删(2026-10-30 全站下线原生 confirm):批量删除本来就是可撤销的——
-            // runBatch 的 delete 分支拿到整行 rows,「全部撤销」逐条 POST /api/nav/restore/ 建回。
-            // 反悔的机会放在做完之后,比弹窗少一次点击。
+            // 不弹确认：批量删除可撤销，「全部撤销」逐条 POST /api/nav/restore/ 建回。
             runBatch({action: 'delete', ids: selIds()});
         });
         msBar.querySelector('#navMsCancel').addEventListener('click', function () { setBulkMode(false); });
@@ -232,9 +228,7 @@ jQuery(function ($) {
         postBatch(payload).then(function (d) {
             if (d.status !== 'ok') { showToast(d.message || T('批量操作失败')); return; }
             if (payload.action === 'delete') {
-                // 2026-12-13：卡片当场摘下、撤销原地放回，不再靠 9 秒后整页刷新兜底。
-                // 以前删除后页面还挂着已删的卡片，只能等 reload；点了「全部撤销」又得再 reload
-                // 一次，一个批量删除要付两次白屏。现在复用单条删除那套 navCardTake/PutBack。
+                // 卡片当场摘下、撤销原地放回，复用单条删除的 navCardTake/PutBack，不再整页刷新。
                 const cards = Array.from(sel).filter(function (c) {
                     return c && c.parentNode;
                 });
@@ -285,8 +279,8 @@ jQuery(function ($) {
                 return;
             }
             if (payload.action === 'archive') {
-                // 休眠不删数据,所以不必等刷新:卡片当场收起,唤醒在「🩺 保养」下方(那里要刷新才回分类)
-                showToast(T('已休眠 {n} 个站点(名称/网址/星标/体检记录都没动,体检篮 → 🩺 保养 页下方可唤醒)').replace('{n}', String(d.updated)));
+                // 休眠不删数据,所以不必等刷新:卡片当场收起,唤醒在「保养」下方(那里要刷新才回分类)
+                showToast(T('已休眠 {n} 个站点(名称/网址/星标/体检记录都没动,体检篮 → 保养 页下方可唤醒)').replace('{n}', String(d.updated)));
                 sel.forEach(el => el.remove());
                 msClear();
                 return;
@@ -329,10 +323,8 @@ jQuery(function ($) {
     document.addEventListener('keydown', function (e) {
         if (e.key === 'Escape' && sel.size) msClear();
     });
-    // ===== #11 统一多选 API(window.navBulk) =====
-    // 主人侧状态在本闭包;访客侧 nav-guest-batch.js 以同形方法挂到同一对象。动作钮两端共用
-    // [data-bulk-act];主人条保留旧 id #navMsBar / #navMsCancel(既有 CSS 规则按旧 id 命中),
-    // 访客条走新契约钩子 #navBulkBar / #navBulkCount / #navBulkExit。
+    // ===== #11 统一多选 API(window.navBulk)：访客侧 nav-guest-batch.js 以同形方法挂到同一对象。
+    // 动作钮共用 [data-bulk-act]；主人条保留 #navMsBar / #navMsCancel，访客条用 #navBulkBar / #navBulkCount / #navBulkExit。
     window.navBulk = Object.assign(window.navBulk || {}, {
         enter: function () { setBulkMode(true); },
         exit: function () { setBulkMode(false); },

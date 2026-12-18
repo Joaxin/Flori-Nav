@@ -1,17 +1,6 @@
-/* 整包备份 / 恢复(2026-11-20 P2,2026-11-21 脱敏)
-   ----------------------------------------------------------------------------
-   备份的是"这台浏览器里的全部导航本机数据":书签、工具、分组顺序、外观/壁纸、
-   桌宠偏好、足迹、本机 AI 配置……也就是所有 nav* 前缀的 localStorage 键 + IndexedDB
-   (pinsflora-nav / kv) 里的全部键;不包含服务端数据库(那是主人侧的站点库,另有导出)。
-   注意:AI 配置里的 apiKey / key / token 不进整包(换机需重填);恢复时若入站配置
-   没带 Key 而本机当前有,保留本机当前 Key,避免"恢复一次就把 Key 弄丢"。
-   恢复是覆盖式写入:先确认、再逐项落盘、最后刷新页面;失败项汇总提示,不静默吞。
-
-   文件格式:
-   {format:'pinsflora-nav-local', version:1, created_at, mode:'guest'|'owner',
-    entries: {key: {type:'ls'|'idb', value}}}
-   旧导出({sites:[...]})不当作整包文件,交给原来的导入管道处理。
-*/
+/* 整包备份 / 恢复：导出本机全部 nav* localStorage 键 + IndexedDB（pinsflora-nav / kv），不含服务端库。
+   备份剔除 apiKey/key/token；恢复时入站缺 Key 保留本机 Key。恢复为覆盖式：先确认、逐项落盘、最后刷新，失败项汇总提示。
+   格式：{format:'pinsflora-nav-local', version:1, created_at, mode, entries:{key:{type:'ls'|'idb', value}}}；旧导出 {sites:[...]} 交原导入管道。 */
 (function () {
     'use strict';
 
@@ -60,9 +49,7 @@
             + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
     }
 
-    // 采集端脱敏:AI 配置里的 Key 类字段不进整包;baseUrl / model / modelClassify /
-    // persona / memoryRounds 等非敏感配置保留。LS 条目是字符串、IDB 条目是对象,
-    // 擦除后必须保持原类型,否则恢复端写回会错。
+    // 采集端脱敏：剔除 apiKey/key/token，保留其余配置；LS 字符串/IDB 对象擦除后必须保持原类型。
     function scrubAiCfgEntry(entry) {
         if (!entry) return entry;
         var raw = entry.value;
@@ -213,9 +200,7 @@
         }
         return Promise.resolve(fromLs);
     }
-    // 恢复防呆:入站配置没带 apiKey(整包已脱敏)而本机当前有 Key 时,保本机当前 Key,
-    // 避免"恢复一次就把 Key 弄丢"。这是保守决策:若希望整包彻底覆盖 AI 配置,
-    // 可去掉这里的合并、直接写回入站值。读本机配置失败不抛错,不阻断其它键的恢复。
+    // 恢复防呆：入站缺 apiKey 而本机有 Key 时保留本机 Key；读取失败不阻断其它键恢复。
     function keepLocalAiKey(rec) {
         var inbound = parseCfgLike(rec.value);
         if (!inbound || typeof inbound !== 'object') return Promise.resolve(rec.value);

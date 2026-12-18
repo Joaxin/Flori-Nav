@@ -1,7 +1,5 @@
-/* 导出 / 导入(JSON 预览 + 浏览器书签)/ 恢复内置——从 nav_sites.html 拆出的第四刀(2026-10-25,渐进拆分,同 pet.js 模式)。
-   边界约定见 pet.js 文件头:主脚本挂 window 的共享工具在此取用(siteMap 由主脚本解析 JSON 岛后挂 window);
-   URL 走模板渲染的配置岛 #navIeUrls(静态文件里禁模板标签)。
-   对外:无(window 上只有事件绑定,外部不直接调用)。*/
+/* 导出 / 导入（JSON 预览 + 浏览器书签）/ 恢复内置。
+   共享工具从 window 取用，URL 读 #navIeUrls；对外无接口，仅事件绑定。 */
 jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
@@ -129,9 +127,7 @@ jQuery(function ($) {
         reader.onload = () => navBmOpen(String(reader.result || ''));
         reader.readAsText(file);
     }
-    // 解析收藏夹 HTML:根 DL → 递归 DT;H3=文件夹(1层=大类,2层=小分类,3层+拼 ' / '),A=书签
-    // 「书签栏」这类容器层(PERSONAL_TOOLBAR_FOLDER="true")不占层级:其子文件夹直接当大类,
-    // 与"书签栏里的文件夹=大类"的历史行为一致,同时不再丢「其他书签/移动书签」里的内容
+    // 解析收藏夹 HTML：根 DL → 递归 DT；H3=文件夹（1层大类、2层小分类、3层+拼 ' / '），A=书签；书签栏容器层不占层级。
     function bmIsToolbarFolder(h3) {
         return String(h3.getAttribute('personal_toolbar_folder') || '').toLowerCase() === 'true';
     }
@@ -144,9 +140,7 @@ jQuery(function ($) {
     }
     function bmParse(text) {
         const doc = new DOMParser().parseFromString(text, 'text/html');
-        // 固定取根 DL。旧写法是 /PERSONAL_TOOLBAR_FOLDER/ 命中就去猜 'body dl dl'(找书签栏),
-        // 但 Firefox 导出里第一个嵌套 DL 是内置的「Mozilla Firefox」文件夹(仅 4 条),
-        // 整份 2154 条只解析出 4 条(2026-10-16 用真实样本实测);改成根 DL + 容器层透传后修复。
+        // 固定取根 DL：旧逻辑猜书签栏会误中 Firefox 内置「Mozilla Firefox」文件夹（2154 条只解析出 4 条）。
         const rootDl = doc.querySelector('body dl') || doc.querySelector('dl');
         if (!rootDl) return null;
         const out = [];
@@ -181,9 +175,7 @@ jQuery(function ($) {
                           category: category || '未分类', subcat: subcat || ''});
             }
         }
-        // 遍历一层子元素:DT 按层级规则处理;DD 与"作为兄弟出现的 DL"是**透明容器**,内容按当前层级继续。
-        // ⚠️ 老版 Firefox 导出会用 <DT><H3/></DT><DD><DL>…</DL></DD> 这种裹一层的写法(README 里的 DT>DD>A),
-        // 旧实现遇到非 DT 节点直接 return → 整棵子树丢失(实测 338 条),所以这里必须下钻。
+        // DT 按层级处理；DD 与兄弟 DL 是透明容器，必须继续下钻（兼容 Firefox <DT><H3/></DT><DD><DL> 写法，否则丢整棵子树）。
         function walkList(children, category, subcat) {
             Array.prototype.forEach.call(children, function(node) {
                 if (node.nodeName === 'DT') { handleDt(node, category, subcat); return; }
@@ -449,9 +441,7 @@ jQuery(function ($) {
     });
     // 预览框被关掉(取消/×/Esc)= 放弃这次导入:抓简介的循环和入库批次都看这两个标记
     $('#bookmarkModal').on('hidden.bs.modal', function() { bmMetaAbort = true; bmAbortAll = true; });
-    // 确认导入:分批提交(每批 BM_BATCH 条,payload 与 JSON 导出同构)。
-    // 大书签集(实测 Firefox 导出 2154 条)不再被 500 条单次上限截断;逐批落库 + 进度条。
-    // 单批失败不中断后续(导入是 upsert 幂等,重跑安全),最后汇总失败批数。
+    // 分批提交（每批 BM_BATCH 条，payload 与 JSON 导出同构）；单批失败不中断，最后汇总失败批数。
     $('#bmImportConfirm').on('click', function() {
         // 覆盖是破坏性且不可撤销的:先走站内确认遮罩(navConfirm),确认后再进原流程
         if (bmMode === 'replace' && !bmWipeOK) {

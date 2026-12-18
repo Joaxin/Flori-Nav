@@ -1,7 +1,5 @@
-{% comment %} 单个分类的卡片区（2026-12-02）。
-    主页面与懒加载接口共用：主页面全量渲染时 include 本文件；大页面后续分类由
-    /api/nav/category-body/ 按 category 返回同一份 HTML。
-    cat_no 必须显式传入（主页面 forloop.counter），否则两级分类的 navSub 锚点会错位。{% endcomment %}
+{% comment %} 单个分类卡片区：主页面与 /api/nav/category-body/ 懒加载共用。
+   cat_no 必须显式传入（主页面用 forloop.counter），否则两级分类的 navSub 锚点错位。{% endcomment %}
 {% if group.tree %}
 {% comment %} 三级模式：小分类名含「 / 」或「 > 」时按 父级→子级 渲染(展示层，不改模型) {% endcomment %}
 {% for p in group.tree %}{% if p.count %}

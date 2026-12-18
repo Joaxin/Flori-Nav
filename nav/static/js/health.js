@@ -1,19 +1,17 @@
-/* 死链篮(叼走死链)+ 保养总览 + 点击热力——2026-10-25 brainstorm 落地,同 pet.js 拆分模式。
-   边界约定见 pet.js 文件头:宿主共享工具经 window 取用;
-   - 死链来源:linktest.js 每轮体检结束调 window.navBasketFromResults(挂掉的 [{url,error}]);
-     篮子存本机 localStorage(navDeadBasket),修/删复用既有 nav_edit(卡片编辑弹窗)与 nav_delete/nav_restore;
-   - 保养总览(2026-10-30 由「健康总览」升级):体检 + 使用两轴,纯前端扫卡片 data-check-at/data-clicks/
-     data-created,不新增后端;分档逻辑抽成纯函数 navMaintenanceBuckets 便于单独验证;
-   - 休眠(2026-10-30):"删之前先收起来"。保养行末 💤 → POST api/nav/archive {id, on},
-     状态落服务端 NavSite.archived_at(随导出 v10 一起走,换机不复活);休眠站不进分类但仍在库里,
-     抽屉「🩺 保养」下方「休眠中」列表可唤醒(唤醒需刷新,卡片是服务端渲染回分类的);
-   - 点击热力:卡片 data-clicks 越大背景越"暖"(color-mix 主题色),零新增控件;
-   URL 走模板渲染的配置岛 #navHealthUrls(静态文件里禁模板标签)。
-   对外暴露:window.navBasketFromResults / navBasketOpen / navBasketRefreshBadge /
-   navApplyClickHeat / navMaintenanceBuckets。*/
+/* 死链篮 + 保养总览 + 点击热力（边界约定见 pet.js 文件头）。
+   死链篮收 linktest 结果存 localStorage(navDeadBasket)；保养总览只扫卡片 data-*，分档纯函数 navMaintenanceBuckets；
+   休眠走 POST api/nav/archive，状态落 NavSite.archived_at；点击热力按 data-clicks 调卡片底色；URL 读 #navHealthUrls。
+   对外：navBasketFromResults/navBasketOpen/navBasketRefreshBadge/navApplyClickHeat/navMaintenanceBuckets。 */
 jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
+    // 与 nav-site-sort.js 同款双语 helper:动态拼出来的文案(NavI18n 整句词条匹配不到)走这里
+    function i18nT(zh, en) {
+        try {
+            if (window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return en;
+        } catch (e) { /* 取不到语言状态就回落中文 */ }
+        return zh;
+    }
     const HEALTH_URLS = JSON.parse(document.getElementById('navHealthUrls').textContent);
     const LT_CHECK_URL = JSON.parse(document.getElementById('navLtUrls').textContent).check;   // 复用测活端点试备用
     const BASKET_KEY = 'navDeadBasket';
@@ -62,9 +60,7 @@ jQuery(function ($) {
         return $('<div>').text(s == null ? '' : String(s)).html().replace(/"/g, '&quot;');
     }
 
-    /* 后端异常类名 → 人话(2026-11-14)。
-       原来每行直接甩 ProxyError / ConnectionError,满屏黑字还看不懂;
-       原文放进 Tooltip,标签只给"代理连接失败"这类结论。 */
+    /* 后端异常类名 → 人话：标签只给结论，原始异常放 Tooltip */
     const ERR_LABELS = [
         [/ProxyError/i, '代理连接失败'],
         [/SSLError|CERTIFICATE_VERIFY/i, 'SSL 异常'],
@@ -348,10 +344,8 @@ jQuery(function ($) {
         }
     };
 
-    // ===== 保养总览(2026-10-30,健康总览升级):体检 + 使用两轴,纯前端扫卡片,零后端 =====
-    // 边界:最近打开时间只存在浏览器(localStorage navRecent 只留 40 条),掉出这 40 条的站
-    // 无法判断"多久没打开",单列成「判断不了」;点击统计是后加的,很早以前点过的站也可能显示 0。
-    // 这两处都如实写在分组提示里,不猜、不把不确定说成结论。
+    // ===== 保养总览：体检 + 使用两轴，纯前端扫卡片 =====
+    // 仅存最近 40 条打开记录，查不到的归「判断不了」；很早以前点过的站可能显示 0，不猜结论。
     const SLEEP_DAYS = 90;         // 超过这么久没打开 = 沉睡
     const NEW_DAYS = 30;           // 收录不足这么久且没点过 = 先留着,别急着清
     const CHECK_STALE_DAYS = STALE_DAYS;   // 体检超过 30 天(与死链篮同口径)
@@ -562,9 +556,12 @@ jQuery(function ($) {
             now: Date.now() / 1000, recents: recents, basket: basketUrls
         });
         const $box = $('#navHealthList').empty();
-        // 健康比例条(2026-11-18):正常/响应慢/打不开/没体检 的占比一眼可读。
-        // 口径与下方分组一致:bad=打不开;没体检=checkAt 为空;响应慢=体检过但 ms>1500
-        // (与状态点 dot-warn 同阈值);正常=其余。颜色沿用 .site-dot 四色,内联样式免重编译
+        const issueCount = b.broken.length + b.sleeping.length + b.neverOld.length + b.unknown.length
+            + b.neverChecked.length + b.staleCheck.length;
+        $('#navHealthSum').text(issueCount
+            ? i18nT(issueCount + ' 项', issueCount + ' items')
+            : i18nT('无异常', 'All clear'));
+        // 健康比例条：bad=打不开；没体检=checkAt 空；响应慢=ms>1500；其余正常（与 .site-dot 四色同口径）
         if (entries.length) {
             let nBad = 0, nSlow = 0, nUnchecked = 0, nOk = 0;
             entries.forEach(function (e) {
@@ -613,13 +610,14 @@ jQuery(function ($) {
         mpSection($box, '🍂 体检超过 ' + CHECK_STALE_DAYS + ' 天', b.staleCheck, 'text-warning-emphasis',
             '体检结论在慢慢变旧;重跑一次测活会刷新。', 'check');
         const quiet = [];
-        if (b.neverNew.length) quiet.push('🌱 新收录不到 ' + NEW_DAYS + ' 天、还没点过 ' + b.neverNew.length + ' 个(先留着)');
-        if (b.active) quiet.push('✅ 近 ' + SLEEP_DAYS + ' 天打开过 ' + b.active + ' 个');
-        if (b.freshCheck.length) quiet.push('🩺 近 ' + CHECK_STALE_DAYS + ' 天体检过 ' + b.freshCheck.length + ' 个');
+        if (b.neverNew.length) quiet.push('新收录不到 ' + NEW_DAYS + ' 天、还没点过 ' + b.neverNew.length + ' 个(先留着)');
+        if (b.active) quiet.push('近 ' + SLEEP_DAYS + ' 天打开过 ' + b.active + ' 个');
+        if (b.freshCheck.length) quiet.push('近 ' + CHECK_STALE_DAYS + ' 天体检过 ' + b.freshCheck.length + ' 个');
         if (quiet.length) $('<div class="small text-muted mt-1">').text(quiet.join(' · ')).appendTo($box);
         if (!b.broken.length && !b.sleeping.length && !b.neverOld.length && !b.unknown.length &&
             !b.neverChecked.length && !b.staleCheck.length) {
-            $('<div class="small text-success-emphasis mt-2">').text('✨ 没有要保养的站。').appendTo($box);
+            $('<div class="small text-success-emphasis mt-2">')
+                .text(i18nT('没有需要保养的站点。', 'Nothing needs attention.')).appendTo($box);
         }
         // 链接检测 / AI 提示词面板入口(2026-11-20):按钮点击由 link-ai.js 委托打开 #navAiLinkModal;
         // 这里只挂按钮,不触碰既有死链篮 / 体检 / URL 卫生逻辑。
@@ -628,9 +626,7 @@ jQuery(function ($) {
             .appendTo($box);
     }
 
-    // ===== 休眠(2026-10-30 点单):"删之前先收起来"。状态落服务端 archived_at,换机带走 =====
-    // 口径(与 views/api_nav_archive 一致):休眠站不进分类(nav_sites 已排除),但仍在库里、
-    // 仍计入顶栏「共 N 个站点」;名称/网址/子页/备用/标签/星标/点击数/体检记录一律不碰。
+    // ===== 休眠：状态落服务端 archived_at；不进分类但计入总数，其余字段原样保留 =====
     function archiveReq(id, on, done) {
         $.ajax({
             url: HEALTH_URLS.archive, type: 'POST', contentType: 'application/json',
@@ -654,17 +650,28 @@ jQuery(function ($) {
 
     function archiveCountPaint() {
         const n = archRows().length;
-        $('#navArchiveTitle').text('休眠中(' + n + ')');
+        $('#navArchiveTitle').text(i18nT('休眠中(' + n + ')', 'Dormant (' + n + ')'));
+        $('#navArchiveSum').text(n ? i18nT(n + ' 条', n + ' items') : i18nT('空', 'empty'));
+        careAuto('archive', n === 0);
         if (n) $('#navArchiveList .arch-empty').remove();
         else if (!$('#navArchiveList .arch-empty').length) {
-            $('#navArchiveList').append('<div class="small text-muted py-1 arch-empty">还没有休眠的站。在上方保养列表里点 💤 就能把不想看见的站先收起来,不用删。</div>');
+            $('#navArchiveList').append('<div class="small text-muted py-1 arch-empty">'
+                + i18nT('还没有休眠的站。在上方保养列表里点「休眠」就能把不想看见的站先收起来，不用删。',
+                        'No dormant sites yet. Use “Dormant” above to tuck away sites you do not need right now — nothing is deleted.')
+                + '</div>');
         }
         archiveFilterApply();
     }
 
     function archiveAddRow(en) {
         const $row = $('<div class="basket-row mp-row arch-row">')
-            .attr('data-arch-search', (en.name + ' ' + en.url + ' ' + (en.cat || '')).toLowerCase());
+            .attr({
+                'data-arch-search': (en.name + ' ' + en.url + ' ' + (en.cat || '')).toLowerCase(),
+                'data-id': en.id,
+                'data-url': en.url,
+                'data-name': en.name,
+                'data-cat': en.cat || ''
+            });
         const $main = $('<div class="mp-main">');
         $('<div class="small fw-bold text-truncate">').text(en.name).attr('title', en.url).appendTo($main);
         const meta = [];
@@ -681,38 +688,107 @@ jQuery(function ($) {
         $row.prependTo('#navArchiveList');
     }
 
+    function archiveRemoveRow(id) {
+        const want = String(id || '');
+        if (!want) return;
+        $('#navArchiveList .arch-row').filter(function () {
+            return String($(this).attr('data-id') || '') === want;
+        }).remove();
+        archiveCountPaint();
+    }
+
+    // 单张隐藏/恢复后同步「休眠中」列表:卡片菜单可能在 health.js 懒加载前就点了,先排队
+    function archiveUiSync(mode, en) {
+        if (!en) return;
+        if (mode === 'add') {
+            const id = String(en.id || '');
+            const exists = $('#navArchiveList .arch-row').filter(function () {
+                return String($(this).attr('data-id') || '') === id;
+            }).length > 0;
+            if (!exists) archiveAddRow(en);
+            archiveCountPaint();
+        } else if (mode === 'remove') {
+            archiveRemoveRow(en.id);
+        }
+    }
+    window.navArchiveUiSync = archiveUiSync;
+    if (Array.isArray(window.navArchiveUiQueue) && window.navArchiveUiQueue.length) {
+        const queued = window.navArchiveUiQueue.slice();
+        window.navArchiveUiQueue = [];
+        queued.forEach(function (op) {
+            try { archiveUiSync(op[0], op[1]); } catch (e) {}
+        });
+    }
+
     function mpArchive(en, $btn) {
         if (!en.id) { showToast('页面上没拿到这条的 id,刷新一下再试'); return; }
         $btn.prop('disabled', true);
         archiveReq(en.id, true, function (err) {
             if (err) { $btn.prop('disabled', false); showToast(err); return; }
-            if (en.el) en.el.remove();            // 卡片当场收起,不等刷新
+            let rec = null;
+            if (en.el) {
+                if (typeof window.navBumpCatCount === 'function') window.navBumpCatCount(en.cat, -1);
+                if (typeof window.navCardTake === 'function') rec = window.navCardTake(en.el);
+                else en.el.remove();            // 卡片当场收起,不等刷新
+            }
             $btn.closest('.basket-row').remove();
             archiveAddRow(en);
             archiveCountPaint();
+            try { window.navApplyFilter && window.navApplyFilter(); } catch (e) {}
             showToast('「' + en.name + '」已休眠,不再出现在分类里', {
                 label: '撤销',
                 fn: function () {
                     archiveReq(en.id, false, function (e2) {
                         if (e2) { showToast(e2); return; }
-                        showToast('已唤醒,正在把它放回分类');
-                        setTimeout(() => location.reload(), 700);
+                        let ok = false;
+                        if (rec && typeof window.navCardPutBack === 'function') ok = window.navCardPutBack(rec, en.id);
+                        if (!ok) {
+                            showToast('已唤醒,正在把它放回分类');
+                            setTimeout(() => location.reload(), 700);
+                            return;
+                        }
+                        if (typeof window.navBumpCatCount === 'function') window.navBumpCatCount(en.cat, 1);
+                        archiveRemoveRow(en.id);
+                        try { window.navApplyFilter && window.navApplyFilter(); } catch (e) {}
+                        showToast('已恢复「' + en.name + '」');
                     });
                 }
             });
         });
     }
 
-    // 唤醒要刷新:卡片是服务端渲染进分类的,不刷新它回不到原来的位置
+    // 唤醒优先就地插回卡片(复用站点卡片接口,不整页刷新);分类不在页面上才退回刷新
     $(document).on('click', '.arch-wake', function () {
         const $btn = $(this);
         const id = parseInt($btn.attr('data-id'), 10);
         if (!id) return;
+        const $row = $btn.closest('.arch-row');
+        const name = String($row.attr('data-name') || '');
+        const catName = String($row.attr('data-cat') || '');
         $btn.prop('disabled', true);
         archiveReq(id, false, function (err) {
             if (err) { $btn.prop('disabled', false); showToast(err); return; }
-            $btn.closest('.arch-row').remove();
+            $row.remove();
             archiveCountPaint();
+            const catOnPage = catName && $('.nav-cat').filter(function () {
+                return String($(this).attr('data-collapse-id') || '') === catName;
+            }).length > 0;
+            if (catOnPage && typeof window.navRefreshCard === 'function') {
+                const xhr = window.navRefreshCard(id, {noReloadFallback: true});
+                if (xhr && typeof xhr.done === 'function') {
+                    xhr.done(function (res) {
+                        if (!res || res.status !== 'ok' || !res.html) { location.reload(); return; }
+                        setTimeout(function () {
+                            const exists = $('[data-site-item]').filter(function () {
+                                return String($(this).attr('data-id') || '') === String(id);
+                            }).length > 0;
+                            if (exists) showToast('已唤醒' + (name ? '「' + name + '」' : '') + ',回到原来的分类');
+                            else location.reload();
+                        }, 0);
+                    }).fail(function () { location.reload(); });
+                    return;
+                }
+            }
             showToast('已唤醒,刷新生效');
             setTimeout(() => location.reload(), 800);
         });
@@ -730,6 +806,42 @@ jQuery(function ($) {
     $(document).on('show.bs.offcanvas', '#navBasketDrawer', function () {
         navSwitchTab(navBasketCurTab);   // 顶栏按钮直接开抽屉(不经 navBasketOpen)也要渲染
     });
+    // 保养三段(重复站点 / 体检健康 / 休眠中)可点标题折叠;空段默认收起成一行轻提示(2026-12-18)
+    const CARE_WRAPS = {dup: '#navDupWrap', health: '#navHealthWrap', archive: '#navArchiveWrap'};
+    const CARE_LS = 'navBasketCareCollapsed';
+    function careRead() {
+        try {
+            const o = JSON.parse(localStorage.getItem(CARE_LS) || '{}');
+            return (o && typeof o === 'object') ? o : {};
+        } catch (e) { return {}; }
+    }
+    function carePaint(key, on) {
+        const sel = CARE_WRAPS[key];
+        if (!sel) return;
+        const $w = $(sel);
+        $w.toggleClass('is-collapsed', !!on);
+        $w.find('.nav-care-head').first().attr('aria-expanded', on ? 'false' : 'true');
+    }
+    function carePersist(key, on) {
+        try {
+            const st = careRead();
+            st[key] = on ? 1 : 0;
+            localStorage.setItem(CARE_LS, JSON.stringify(st));
+        } catch (e) {}
+    }
+    function careAuto(key, empty) {
+        const st = careRead();
+        if (Object.prototype.hasOwnProperty.call(st, key)) return;
+        carePaint(key, !!empty);
+    }
+    $(document).on('click', '#navBasketDrawer .nav-care-head', function() {
+        const key = String($(this).attr('data-care-sec') || '');
+        const sel = CARE_WRAPS[key];
+        if (!sel) return;
+        const on = !$(sel).hasClass('is-collapsed');
+        carePaint(key, on);
+        carePersist(key, on);
+    });
     function navSwitchTab(tab) {
         navBasketCurTab = tab;
         const map = {basket: '#navBasketTabBtn', health: '#navHealthTabBtn', hygiene: '#navHygieneTabBtn'};
@@ -738,7 +850,7 @@ jQuery(function ($) {
         });
         $('#navBasketList').toggleClass('d-none', tab !== 'basket');
         $('#navDupWrap').toggleClass('d-none', tab !== 'health');
-        $('#navHealthList').toggleClass('d-none', tab !== 'health');
+        $('#navHealthWrap').toggleClass('d-none', tab !== 'health');
         // 休眠区跟着「🩺 保养」一起显示(不新开第四个页签)
         $('#navArchiveWrap').toggleClass('d-none', tab !== 'health');
         $('#navHygieneList').toggleClass('d-none', tab !== 'hygiene');
@@ -747,33 +859,36 @@ jQuery(function ($) {
         else hygieneLoad();
     }
 
-    // 重复站点(2026-12-05):同一网址的不同写法 / 重复收藏。只认归一化后完全相同的,
-    // 同域名不同页面不算 —— 那是正常收藏,按域名聚簇会天天误报。
-    // 「合并」只把其余条目 archived_at 打上时间,不删数据,「休眠中」可原样唤醒。
+    // 重复站点：只认归一化后完全相同的网址，同域名不同页面不算；合并=其余条目打 archived_at 休眠，不删数据。
     let dupLoaded = false;
     function dupLoad() {
-        const $box = $('#navDupWrap');
+        const $box = $('#navDupBody');
         if (dupLoaded) return;
         dupLoaded = true;
-        $box.html('<div class="small text-muted p-2">检查重复…</div>');
+        $box.html('<div class="small text-muted p-2">' + i18nT('检查重复…', 'Checking duplicates…') + '</div>');
         fetch(HEALTH_URLS.duplicates).then(r => r.json()).then(function (d) {
             dupRender(d.groups || []);
         }).catch(function () {
-            $box.html('<div class="small text-danger-emphasis p-2">重复检查失败，稍后再试。</div>');
+            $box.html('<div class="small text-danger-emphasis p-2">'
+                + i18nT('重复检查失败，稍后再试。', 'Duplicate check failed — try again later.') + '</div>');
             dupLoaded = false;
         });
     }
     function dupRender(groups) {
-        const $box = $('#navDupWrap').empty();
+        const $box = $('#navDupBody').empty();
+        $('#navDupTitle').text(i18nT('重复站点', 'Duplicates'));
+        $('#navDupSum').text(i18nT(groups.length + ' 组', groups.length + ' groups'));
         if (!groups.length) {
-            $box.html('<div class="small text-muted p-2">✨ 没有重复站点：全库每条网址的写法都不一样。</div>');
+            careAuto('dup', true);
+            $box.html('<div class="small text-muted p-2">'
+                + i18nT('没有重复站点：全库每条网址的写法都不一样。',
+                        'No duplicate sites: every URL is unique.') + '</div>');
             return;
         }
-        $box.append($('<div class="small fw-bold mt-3 mb-1 nav-dup-head">')
-            .append('<i class="fas fa-clone me-1"></i>')
-            .append('重复站点(' + groups.length + ' 组)'));
+        careAuto('dup', false);
         $box.append($('<div class="small text-muted mb-1">')
-            .text('同一条网址的不同写法或重复收藏。点「保留这条」，同组其余的收进休眠（不删除，可在下方唤醒）。'));
+            .text(i18nT('同一条网址的不同写法或重复收藏。点「保留这条」，同组其余的收进休眠（不删除，可在下方唤醒）。',
+                'Different spellings or duplicate saves of the same URL. Pick “Keep this” to archive the rest (nothing is deleted; wake them below).')));
         // 独立滚动容器:十几组重复也不把下面的「体检健康」「休眠中」顶出屏幕
         const $list = $('<div id="navDupList">').appendTo($box);
         groups.forEach(function (g) {
@@ -785,17 +900,20 @@ jQuery(function ($) {
                 $('<div class="small fw-bold text-truncate">').attr('title', s.url)
                     .text((i === 0 ? '⭐ ' : '') + s.name).appendTo($main);
                 $('<div class="mp-meta text-truncate">').text(
-                    (s.category || '未分类') + (s.subcat ? ' / ' + s.subcat : '')
-                    + ' · 点过 ' + (s.clicks || 0) + ' 次 · ' + s.url).appendTo($main);
+                    (s.category || i18nT('未分类', 'Uncategorized')) + (s.subcat ? ' / ' + s.subcat : '')
+                    + i18nT(' · 点过 ' + (s.clicks || 0) + ' 次 · ', ' · ' + (s.clicks || 0) + ' clicks · ') + s.url)
+                    .appendTo($main);
                 const $ops = $('<div class="mp-ops">');
                 $('<a class="btn btn-sm btn-outline-secondary" target="_blank" rel="noopener noreferrer">')
-                    .attr('href', s.url).attr('title', '打开看看').text('↗').appendTo($ops);
+                    .attr('href', s.url).attr('title', i18nT('打开看看', 'Open')).text('↗').appendTo($ops);
                 $('<button type="button" class="btn btn-sm btn-outline-primary nav-dup-keep">')
                     .attr('data-keep', s.id)
                     .attr('data-drop', g.sites.filter(function (x) { return x.id !== s.id; })
                         .map(function (x) { return x.id; }).join(','))
-                    .attr('title', '保留这条，把同组其余 ' + (g.sites.length - 1) + ' 条收进休眠')
-                    .text(i === 0 ? '保留这条' : '改留这条').appendTo($ops);
+                    .attr('title', i18nT('保留这条，把同组其余 ' + (g.sites.length - 1) + ' 条收进休眠',
+                        'Keep this one and archive the other ' + (g.sites.length - 1) + ' in this group'))
+                    .text(i === 0 ? i18nT('保留这条', 'Keep this') : i18nT('改留这条', 'Keep instead'))
+                    .appendTo($ops);
                 $row.append($main).append($ops).appendTo($g);
             });
             $list.append($g);
@@ -807,28 +925,46 @@ jQuery(function ($) {
         const drop = String($btn.attr('data-drop') || '').split(',')
             .filter(Boolean).map(function (x) { return parseInt(x, 10); }).filter(Boolean);
         if (!keep || !drop.length) return;
-        const msg = '保留这条，把同组其余 ' + drop.length + ' 条收进休眠？不删除任何数据，随时能在「休眠中」唤醒。';
+        const msg = i18nT('保留这条，把同组其余 ' + drop.length + ' 条收进休眠？不删除任何数据，随时能在「休眠中」唤醒。',
+            'Keep this one and archive the other ' + drop.length + ' in this group? Nothing is deleted — wake them from Dormant anytime.');
         // 站内确认遮罩(项目禁用原生 confirm)
         const ask = window.navConfirm
-            ? window.navConfirm({ title: '合并重复站点', body: msg, confirmLabel: '合并', danger: true })
+            ? window.navConfirm({
+                title: i18nT('合并重复站点', 'Merge duplicate sites'),
+                body: msg,
+                confirmLabel: i18nT('合并', 'Merge'),
+                danger: true
+            })
             : Promise.resolve(true);
         ask.then(function (ok) {
             if (!ok) return;
-            $btn.prop('disabled', true).text('合并中…');
+            $btn.prop('disabled', true).text(i18nT('合并中…', 'Merging…'));
             fetch(HEALTH_URLS.duplicates, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
                 body: JSON.stringify({ keep: keep, drop: drop })
             }).then(r => r.json()).then(function (d) {
-                if (d.status !== 'ok') { showToast(d.message || '合并失败'); $btn.prop('disabled', false).text('重试'); return; }
-                $btn.closest('.nav-dup-group').remove();
-                const left = $('#navDupWrap .nav-dup-group').length;
-                if (left) $('#navDupWrap .nav-dup-head').text('重复站点(' + left + ' 组)');
-                showToast('已收进休眠 ' + ((d.archived || []).length) + ' 条');
-                if (!left) {
-                    $('#navDupWrap').html('<div class="small text-muted p-2">✨ 重复已清完。休眠的站在「保养」最下方，可随时唤醒。</div>');
+                if (d.status !== 'ok') {
+                    showToast(d.message || i18nT('合并失败', 'Merge failed'));
+                    $btn.prop('disabled', false).text(i18nT('重试', 'Retry'));
+                    return;
                 }
-            }).catch(function () { showToast('合并失败，稍后再试'); $btn.prop('disabled', false).text('重试'); });
+                $btn.closest('.nav-dup-group').remove();
+                const left = $('#navDupBody .nav-dup-group').length;
+                $('#navDupSum').text(i18nT(left + ' 组', left + ' groups'));
+                showToast(i18nT('已收进休眠 ' + ((d.archived || []).length) + ' 条',
+                    (d.archived || []).length + ' archived'));
+                if (!left) {
+                    $('#navDupBody').html('<div class="small text-muted p-2">'
+                        + i18nT('重复已清完。休眠的站在「保养」最下方，可随时唤醒。',
+                                'All duplicates cleared. Archived sites are at the bottom of Care and can be restored anytime.')
+                        + '</div>');
+                    careAuto('dup', true);
+                }
+            }).catch(function () {
+                showToast(i18nT('合并失败，稍后再试', 'Merge failed — try again later'));
+                $btn.prop('disabled', false).text(i18nT('重试', 'Retry'));
+            });
         });
     });
 
@@ -842,8 +978,10 @@ jQuery(function ($) {
             const items = (d.items || []).filter(x => !x.conflict);
             const conflicts = (d.items || []).length - items.length;
             if (!items.length) {
-                $box.html('<div class="small text-muted p-2">✨ 全库很干净,没有可清理的 URL(跟踪参数/尾斜杠/大写域名)。' +
-                    (conflicts ? '(另有 ' + conflicts + ' 条因清理后会和其他站重复,已跳过)' : '') + '</div>');
+                $box.html('<div class="small text-muted p-2">'
+                    + i18nT('全库没有可清理的 URL(跟踪参数/尾斜杠/大写域名)。',
+                            'No URLs need cleanup (tracking params / trailing slash / uppercase host).')
+                    + (conflicts ? '(另有 ' + conflicts + ' 条因清理后会和其他站重复,已跳过)' : '') + '</div>');
                 return;
             }
             $box.empty();
@@ -871,7 +1009,7 @@ jQuery(function ($) {
                         success: function (r) {
                             if (window.navPetState) {
                                 window.navPetState('happy');
-                                window.navPetSay('🧹 清理了 ' + r.applied + ' 条 URL,导航干净多了!', 3400);
+                                window.navPetSay(i18nT('清理了 ' + r.applied + ' 条 URL', 'Cleaned up ' + r.applied + ' URLs'), 3400);
                             }
                             showToast('已清理 ' + r.applied + ' 条');
                             setTimeout(() => location.reload(), 900);
@@ -884,9 +1022,7 @@ jQuery(function ($) {
     }
     $(document).on('click', '#navHygieneTabBtn', function () { navSwitchTab('hygiene'); });
 
-    // 点击热力:data-clicks 越大,卡片背景越偏主题色(封顶 12%,足够隐又不抢眼)
-    // 大图标布局不铺底色:它靠「透明卡片 + 图标」呼吸,给外层栅格列刷热力色会变成
-    // 大小不一的深色/白色方块,正好破坏大图标的留白。其它布局照旧。
+    // 点击热力：按 data-clicks 给卡片底色染主题色（封顶 12%）；大图标布局不铺底色，避免破坏留白。
     window.navApplyClickHeat = function () {
         const iconLayout = $('.nav-hub').hasClass('lyr-icon');
         $('.nav-hub [data-site-item][data-clicks]').each(function () {

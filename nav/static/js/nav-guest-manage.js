@@ -1,8 +1,5 @@
-/* 访客本机管理(2026-11-20):
-   书签编辑/新增(含标签、子网页、备用网址、自定义图标)、工具元数据编辑、
-   体检篮、本机统计、标签快筛。
-   全部只读写这台浏览器的 navStore / 内存里的访客书签,不调用本站任何写接口。
-   对外:window.navGuestEdit / window.navGuestToolEdit / window.navGuestBasket / window.navGuestStatsOpen。 */
+/* 访客本机管理：书签编辑/新增、工具元数据编辑、体检篮、本机统计、标签快筛。只读写本机 navStore / 访客书签。
+   对外：window.navGuestEdit / window.navGuestToolEdit / window.navGuestBasket / window.navGuestStatsOpen。 */
 (function () {
     'use strict';
     if (!window.NAV_GUEST_MODE) return;
@@ -50,7 +47,6 @@
         editModal.className = 'modal fade';
         editModal.id = 'navGuestEditModal';
         editModal.tabIndex = -1;
-        editModal.setAttribute('data-no-resize', '1');
         editModal.innerHTML =
             '<div class="modal-dialog modal-lg"><div class="modal-content">' +
             '<div class="modal-header"><h5 class="modal-title" id="ngeTitle">编辑本机书签</h5>' +
@@ -99,9 +95,11 @@
             '<button type="button" class="btn btn-link btn-sm p-0 nge-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>' +
             '<input class="form-control form-control-sm nge-desc" maxlength="200" placeholder="一句话说明用途"></div>' +
             '</div>' +
-            '<div class="d-flex align-items-center gap-2 my-2 flex-wrap">' +
+            '<div class="d-flex align-items-center gap-2 my-2 flex-wrap nge-ai-row">' +
             '<button type="button" class="btn btn-sm btn-outline-primary nge-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从本机现有清单里挑">' +
             '<i class="fas fa-robot me-1"></i>AI 推荐</button>' +
+            '<label class="form-check form-check-inline small text-muted mb-0" title="勾上才让 AI 一起给子网页、备用网址和官方国内版/国外版入口；它只给确定存在的地址，不确定就留空">' +
+            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">顺带生成子页/备用/国内外入口</span></label>' +
             '<span class="small text-muted nge-status"></span></div>' +
             '<div class="row g-2 mb-2">' +
             '<div class="col-4"><label class="form-label small mb-1">大类</label>' +
@@ -116,12 +114,10 @@
             '<button type="button" class="btn btn-sm btn-link p-0 mb-1 nge-adv-toggle" aria-expanded="false">' +
             '<i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>' +
             '<div class="collapse nge-adv mb-1">' +
-            '<label class="form-check form-check-inline small text-muted mb-2" title="勾上才让 AI 一起给子网页与备用网址；它只给确定存在的地址，不确定就留空">' +
-            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">AI 顺带生成子页/备用</span></label>' +
-            '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择)</span></label>' +
+            '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择；每行可填标签，同标签自动分 Tab)</span></label>' +
             '<div class="nge-children"></div>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-child"><i class="fas fa-plus me-1"></i>添加子页</button>' +
-            '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点资源站/备份/新域名等,点胶囊选择)</span></label>' +
+            '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点的资源站/备份/新域名/国内版/国外版等,点胶囊选择；同标签自动分 Tab)</span></label>' +
             '<div class="nge-alts"></div>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-alt"><i class="fas fa-plus me-1"></i>添加备用网址</button>' +
             '<input type="hidden" class="nge-title"><input type="hidden" class="nge-favicon">' +
@@ -183,6 +179,11 @@
         pane.setAttribute('role', 'tabpanel');
         pane.innerHTML = ngeFormHtml();
         editModal.querySelector('#ngePanes').appendChild(pane);
+        // 未配置访客自带 AI 时,单站「AI 推荐」增强行静默隐藏(2026-12-18)
+        if (!(window.navGuestAi && window.navGuestAi.configured())) {
+            var aiRow = pane.querySelector('.nge-ai-row');
+            if (aiRow) aiRow.classList.add('d-none');
+        }
         try { pane.querySelector('.nge-ai-links').checked = localStorage.getItem(AI_LINKS_KEY) === '1'; } catch (e) {}
         fillPane(pane, src || {});
         renumberTabs();
@@ -334,12 +335,17 @@
                 sug.children.forEach(function (c) { addLinkRow(box, 'child', c); });
                 notes.push('子网页 ' + sug.children.length);
             }
+            var addedAlts = 0;
             if (wantLinks && sug.alternates && sug.alternates.length) {
                 var abox = pane.querySelector('.nge-alts');
-                sug.alternates.forEach(function (a) { addLinkRow(abox, 'alt', a); });
-                notes.push('备用 ' + sug.alternates.length);
+                sug.alternates.forEach(function (a) {
+                    if (!a || !a.url || ngeHasLink(pane, 'alt', a.url)) return;
+                    addLinkRow(abox, 'alt', a);
+                    addedAlts++;
+                });
+                if (addedAlts) notes.push('入口/备用 ' + addedAlts);
             }
-            if (wantLinks && ((sug.children && sug.children.length) || (sug.alternates && sug.alternates.length))) {
+            if (wantLinks && ((sug.children && sug.children.length) || addedAlts)) {
                 setAdv(pane, true);
             }
             st.textContent = notes.length ? 'AI 已填：' + notes.join(' / ') : 'AI 没给出建议';
@@ -400,19 +406,43 @@
         desc.maxLength = 200;
         desc.placeholder = '简介(可空)';
         desc.value = (data && data.description) || '';
+        var tag = document.createElement('input');
+        tag.className = 'form-control form-control-sm';
+        tag.maxLength = 20;
+        tag.placeholder = '标签(可选)';
+        tag.title = '自定义标签: 相同标签会在子页弹窗里分到同一个 Tab';
+        tag.value = (data && data.tag) || '';
         var del = document.createElement('button');
         del.type = 'button';
         del.className = 'btn btn-sm btn-outline-danger py-0 px-2';
         del.title = '删除此行';
         del.innerHTML = '<i class="fas fa-times"></i>';
         del.addEventListener('click', function () { row.remove(); });
-        row.appendChild(name); row.appendChild(url); row.appendChild(desc); row.appendChild(del);
+        row.appendChild(name); row.appendChild(url); row.appendChild(desc); row.appendChild(tag); row.appendChild(del);
         return row;
     }
     function addLinkRow(box, kind, data) {
         if (box) box.appendChild(linkRow(kind, data || {}));
     }
     function clearLinkRows(box) { if (box) box.innerHTML = ''; }
+    function ngeLinkKey(raw) {
+        var s = String(raw || '').trim().toLowerCase();
+        if (!s) return '';
+        if (!/^https?:\/\//.test(s)) s = 'https://' + s;
+        return s.replace(/\/+$/, '');
+    }
+    function ngeHasLink(pane, kind, rawUrl) {
+        var key = ngeLinkKey(rawUrl);
+        if (!key) return true;
+        if (kind === 'alt' && key === ngeLinkKey(paneField(pane, 'nge-url').value)) return true;
+        var box = pane.querySelector(kind === 'alt' ? '.nge-alts' : '.nge-children');
+        var rows = box ? box.querySelectorAll('.nge-link-row') : [];
+        for (var i = 0; i < rows.length; i++) {
+            var input = rows[i].querySelectorAll('input')[1];
+            if (input && ngeLinkKey(input.value) === key) return true;
+        }
+        return false;
+    }
     function collectLinks(kind, box) {
         var rows = box ? box.querySelectorAll('.nge-link-row') : [];
         var out = [];
@@ -421,6 +451,7 @@
             var name = inputs[0].value.trim();
             var rawUrl = inputs[1].value.trim();
             var desc = inputs[2].value.trim();
+            var tag = inputs[3] ? inputs[3].value.replace(/\s+/g, ' ').trim().slice(0, 20) : '';
             if (!name && !rawUrl && !desc) continue;
             if (!rawUrl) return { error: '第 ' + (i + 1) + ' 条链接缺少网址' };
             var url = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://' + rawUrl;
@@ -432,6 +463,7 @@
             var item = { url: parsed.href, description: desc.slice(0, 200) };
             if (kind === 'child') item.name = (name || parsed.hostname).slice(0, 80);
             else item.name = name.slice(0, 80);
+            if (tag) item.tag = tag;
             out.push(item);
         }
         return { list: out };
@@ -1137,7 +1169,6 @@
         toolModal.className = 'modal fade';
         toolModal.id = 'navGuestToolEditModal';
         toolModal.tabIndex = -1;
-        toolModal.setAttribute('data-no-resize', '1');
         toolModal.innerHTML =
             '<div class="modal-dialog"><div class="modal-content">' +
             '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-pen me-2 acc-ico"></i>编辑工具</h5>' +
@@ -1197,6 +1228,20 @@
         });
     }
     window.navGuestToolEdit = openToolEdit;
+
+    // AI 入口状态(2026-12-18):独立 AI 入口常驻并标「未配置」,嵌入表单的 AI 推荐未配置时隐藏
+    function syncGuestAiUi() {
+        var on = !!(window.navGuestAi && window.navGuestAi.configured());
+        document.querySelectorAll('[data-ai-badge]').forEach(function (el) {
+            el.textContent = on ? '' : '未配置';
+            el.classList.remove('is-warn');
+        });
+        document.querySelectorAll('.nge-ai-row').forEach(function (row) {
+            row.classList.toggle('d-none', !on);
+        });
+    }
+    window.addEventListener('nav-guest-ai-config', syncGuestAiUi);
+    setTimeout(syncGuestAiUi, 0);
 
     // ===== 入口委托 =====
     document.addEventListener('click', function (ev) {

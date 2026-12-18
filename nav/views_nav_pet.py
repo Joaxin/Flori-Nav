@@ -140,9 +140,7 @@ def api_nav_pet_ai_config(request):
     if err:
         return err
     cfg = NavAiConfig.get_solo()
-    # 2026-11-19:字段缺省就不覆盖。桌宠人设/记忆轮数搬到「宠物设置 → 聊天」后,
-    # 那个保存按钮只提交 persona/memory_rounds —— 再按老写法无条件写 base_url/model
-    # 会把接口地址和模型清空,桌宠与找网站一起失联。
+    # 字段缺省不覆盖：聊天设置保存只提交 persona/memory_rounds，不能清空 base_url/model。
     if 'base_url' in data:
         cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')[:300]
     if str(data.get('api_key') or '').strip():
@@ -322,7 +320,8 @@ def api_nav_pet_weather(request):
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         return JsonResponse({'status': 'error', 'message': '经纬度不合法'}, status=400)
     name = (request.GET.get('name') or '').strip()[:50]
-    wx = pet_weather.weather_cached(lat, lon, name)
+    fresh = request.GET.get('fresh') in ('1', 'true')   # 手动刷新:跳过缓存重取(内部 15 秒冷却锁)
+    wx = pet_weather.weather_cached(lat, lon, name, fresh=fresh)
     if not wx:
         return JsonResponse({'status': 'error', 'message': '天气服务暂时取不到'}, status=502)
     return JsonResponse({'status': 'ok', 'weather': wx})
@@ -339,21 +338,51 @@ def api_nav_pet_brief(request):
         return JsonResponse({'status': 'error', 'message': '缺少经纬度'}, status=400)
     if not (-90 <= lat <= 90 and -180 <= lon <= 180):
         return JsonResponse({'status': 'error', 'message': '经纬度不合法'}, status=400)
+    name = (request.GET.get('name') or '').strip()[:50]
+    fresh = request.GET.get('fresh') in ('1', 'true')   # 手动刷新(P8):跳过 30 分钟缓存重取,15 秒冷却锁
     key = 'nav_pet_brief_%.2f_%.2f' % (lat, lon)
-    cached = cache.get(key)
-    if cached is not None:
-        return JsonResponse(cached)
+    if fresh and not cache.get(key + ':freshlock'):
+        cache.set(key + ':freshlock', 1, pet_weather._FRESH_COOLDOWN)
+    else:
+        cached = cache.get(key)
+        if cached is not None:
+            return JsonResponse(cached)
     aqi = pet_sources.air_quality(lat, lon)
-    # 明日预报优先复用实况那一次的结果(中国气象局每日预报就在 view 段里),
-    # 省一次境外请求;实况缓存没命中/是海外城市时再回落到 open-meteo 的 daily。
-    wx = pet_weather.weather_cached(lat, lon)
+    # 明日预报优先复用实况缓存（省一次境外请求），未命中回落 open-meteo daily；
+    # name 须原样传入（缓存键含显示名）；fresh=True 同步强制重取实况（共用 freshlock）。
+    wx = pet_weather.weather_cached(lat, lon, name, fresh=fresh)
     tomorrow = (wx or {}).get('tomorrow') or pet_sources.daily_forecast(lat, lon)
     if not aqi and not tomorrow:
         return JsonResponse({'status': 'error', 'message': '空气和预报都取不到'},
                             status=502)
-    payload = {'status': 'ok', 'aqi': aqi, 'tomorrow': tomorrow}
+    # 预警回传给桌宠气泡(2026-12-18 P7):brief 本来就从 wx 复用同一条实况缓存,顺手带上,不增加上游请求
+    alarms = (wx or {}).get('alarms') if isinstance(wx, dict) else None
+    payload = {'status': 'ok', 'aqi': aqi, 'tomorrow': tomorrow,
+               'alarms': alarms[:4] if isinstance(alarms, list) else []}
     cache.set(key, payload, 1800)
     return JsonResponse(payload)
+
+
+@require_http_methods(['GET'])
+def api_nav_pet_forecast(request):
+    """七日 + 未来 24 小时 + 日出日落(2026-12-18 P2):按需加载,30 分钟缓存。
+
+    只有展开完整天气卡片时才调它;桌宠实况气泡仍只走 pet-weather,不给首屏加请求。
+    """
+    try:
+        lat = float(request.GET.get('lat'))
+        lon = float(request.GET.get('lon'))
+    except (TypeError, ValueError):
+        return JsonResponse({'status': 'error', 'message': '缺少经纬度'}, status=400)
+    if not (-90 <= lat <= 90 and -180 <= lon <= 180):
+        return JsonResponse({'status': 'error', 'message': '经纬度不合法'}, status=400)
+    # name 透传给 forecast_cached:境外源挂掉时国内降级预报要用它复用实况同源的 CMA days(2026-12-18 P4)
+    name = (request.GET.get('name') or '').strip()[:50]
+    fresh = request.GET.get('fresh') in ('1', 'true')   # 手动刷新:跳过缓存重取
+    fc = pet_weather.forecast_cached(lat, lon, name, fresh=fresh)
+    if not fc:
+        return JsonResponse({'status': 'error', 'message': '预报暂时取不到'}, status=502)
+    return JsonResponse({'status': 'ok', 'forecast': fc})
 
 
 @require_http_methods(['GET'])

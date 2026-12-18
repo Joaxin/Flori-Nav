@@ -1,22 +1,6 @@
-/* ==========================================================================
-   nav-skins.js — R-25 全屏背景皮肤(纯视觉层,2026-11-22)
-
-   边界约定:
-   · 只做最底层背景叠加;不改 body 背景色,不改写壁纸(navWall*)、
-     主题(navTheme)、配色模式(navColorMode)的存储键与既有规则。
-   · 访客零写库:本文件全流程不发任何 /api/nav/ 请求,只读写 localStorage
-     (try/catch 包裹);无图片资源、无第三方库。
-   · 背景层 #navSkinLayer 由本脚本在启动时创建;控件(.nav-skin-*)经注册表
-     window.NavWidgets.register 挂入;注册表尚不存在时推入
-     window.__navWidgetQueue 兜底队列,由注册表落地后统一 drain,不自造
-     第二套挂载系统。
-
-   存储键(本机):
-   · navBgSkin    none | aurora | grid   默认 none;非法值归 none
-   · navBgSkinFollow  1 | 0              默认 1(跟随明暗调整深浅)
-
-   对外调试句柄:window.navSkins = { readSkin, setSkin, setFollow, apply }
-   ========================================================================== */
+/* nav-skins.js — R-25 全屏背景皮肤（纯视觉层）。只增 #navSkinLayer 背景层，不改 body 背景/壁纸/主题/配色存储与既有规则。
+   访客零写库、无图片、无第三方库；控件经 NavWidgets 挂载（未就绪推 __navWidgetQueue）。
+   存储：navBgSkin(none|aurora|grid，默认 none) / navBgSkinFollow(1|0，默认 1)；对外 window.navSkins = {readSkin,setSkin,setFollow,apply}。 */
 (function () {
     'use strict';
 

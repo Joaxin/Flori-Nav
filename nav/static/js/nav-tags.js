@@ -1,21 +1,5 @@
-/* ==========================================================================
-   R-23 标签前端词表 + 稳定哈希配色(独立组件,档位 A 零迁移方案)
-
-   职责只做两件,不碰其它:
-     1. 词表补全:从已渲染卡片收集标签词(去空 / 去重 / 按频次排序 / 上限封顶),
-        运行时注入一个 <datalist>,给添加 / 编辑弹窗的标签输入挂 list= 建议;
-        不在模板里硬写 datalist,重复注入幂等。
-     2. 稳定配色:标签名 → 稳定哈希 → 固定调色板下标 → 同一字符串恒等同一色;
-        以 data-nav-tag-color 属性 + 内联 CSS 变量 --nav-tag-c 落到 chip 上。
-        主人页与访客页按同一规则前端计算,同名标签两端同色。
-
-   边界约束(契约,与 nav-widgets.js 注册表同口径):
-     - 零网络:无 fetch / XMLHttpRequest / sendBeacon / $.ajax / axios / 后端接口;
-     - 零存储:不读写 localStorage / sessionStorage / cookie;
-     - 不写库、不加后端字段、不改 data-layout 三值白名单;访客态零写请求;
-     - 注册表协议:window.NavWidgets 存在则 register;否则推入 __navWidgetQueue
-       兜底队列,等注册表 drain。不自造第二套注册机制。
-   ========================================================================== */
+/* R-23 标签前端词表 + 稳定哈希配色：从卡片收集标签生成 datalist 建议；同名标签按稳定哈希映射固定色（data-nav-tag-color / --nav-tag-c）。
+   零网络、零存储、不改后端；经 NavWidgets 注册表挂载（或 __navWidgetQueue 兜底）。 */
 (function () {
     'use strict';
 
@@ -143,9 +127,7 @@
     function refreshDatalist() {
         if (!datalist) return;
         var words = suggestWords();
-        // 关键:观察器监听 body 子树 childList;若每次清空重填,清空/追加本身
-        // 会产生 mutation → 再排一次 rAF → 再清空,形成 60fps 自激。
-        // 词表未变时直接返回,仅在真正增删词时重写 DOM。
+        // 词表未变直接返回，避免清空重填触发 mutation → rAF 的 60fps 自激循环。
         var existing = Array.prototype.map.call(datalist.options, function (opt) {
             return opt.value;
         });

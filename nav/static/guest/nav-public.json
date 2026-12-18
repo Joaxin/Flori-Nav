@@ -1,15 +1,14 @@
 {
  "format": "nav-public",
  "version": 1,
- "generatedAt": "2026-12-13T04:11:06.756905+00:00",
+ "generatedAt": "2026-12-18T13:31:28.291515+00:00",
  "scope": "public",
  "brand": {
   "name": "寻花集",
   "tagline": "网址导航"
  },
  "categories": [
-  "内置网站",
-  "自定义"
+  "内置网站"
  ],
  "sites": [
   {
@@ -47,7 +46,7 @@
     "免费",
     "多模态"
    ],
-   "order": 1
+   "order": null
   },
   {
    "name": "Claude",
@@ -84,7 +83,7 @@
     "免费",
     "编程"
    ],
-   "order": 2
+   "order": null
   },
   {
    "name": "Gemini",
@@ -121,7 +120,7 @@
     "订阅",
     "多模态"
    ],
-   "order": 3
+   "order": null
   },
   {
    "name": "Grok",
@@ -154,7 +153,7 @@
     "订阅",
     "长文本"
    ],
-   "order": 4
+   "order": null
   },
   {
    "name": "DeepSeek",
@@ -187,7 +186,7 @@
     "免费",
     "编程"
    ],
-   "order": 5
+   "order": null
   },
   {
    "name": "通义千问 Qwen",
@@ -224,7 +223,7 @@
     "免费",
     "多模态"
    ],
-   "order": 6
+   "order": null
   },
   {
    "name": "豆包",
@@ -257,7 +256,7 @@
     "免费",
     "语音"
    ],
-   "order": 7
+   "order": null
   },
   {
    "name": "智谱清言 GLM",
@@ -290,7 +289,7 @@
     "免费",
     "编程"
    ],
-   "order": 8
+   "order": null
   },
   {
    "name": "Kimi",
@@ -319,7 +318,7 @@
     "免费",
     "长文本"
    ],
-   "order": 9
+   "order": null
   },
   {
    "name": "MiniMax",
@@ -356,23 +355,7 @@
     "免费",
     "语音"
    ],
-   "order": 10
-  },
-  {
-   "name": "百度一下，你就知道",
-   "url": "https://www.baidu.com",
-   "category": "自定义",
-   "subcat": "",
-   "description": "全球领先的中文搜索引擎 · 致力于让网民更便捷地获取信息，找到所求。百度超过千亿的中文网页数据库，可以瞬间找到相关的搜索结果。",
-   "site_title": "百度一下，你就知道",
-   "favicon": "https://www.baidu.com/favicon.ico",
-   "icon_text": "",
-   "icon_color": "",
-   "icon_size": 0,
-   "children": [],
-   "alternates": [],
-   "tags": [],
-   "order": 1
+   "order": null
   }
  ],
  "gate": {

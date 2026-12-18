@@ -1,7 +1,5 @@
-/* 访客快照站点:站点编辑/删除、分类菜单、新建站点、多选。
-   主人分享的 419 条快照只读;这里的编辑/删除/隐藏全部写本机覆盖表
-   `navGuestSnapshotOverridesV1`,不改服务端、也不改主人库。
-   对外:window.navGuestSnapshot = { toggleBulk, editSite, hideSite, renderHiddenBar }; */
+/* 访客快照站点：编辑/删除/隐藏写本机覆盖表 navGuestSnapshotOverridesV1，不改服务端快照。
+   对外：window.navGuestSnapshot = {toggleBulk, editSite, hideSite, renderHiddenBar}。 */
 (function () {
     'use strict';
     if (!window.NAV_GUEST_MODE || !window.navGuestLocal) return;
@@ -430,9 +428,7 @@
                                 renderHiddenBar: renderHiddenBar };
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applySnapshotOrder);
     else setTimeout(applySnapshotOrder, 0);
-    // #11 统一多选 API:快照站点这条路径不再自成一套,状态与动作以同形方法挂到
-    // window.navGuestSnapshotBulk,由 nav-guest-batch.js 在 ready 末尾按当前页主内容路由进
-    // window.navBulk(enter/exit/isActive/count/render/selectAll),与主人侧、本机书签侧同一口径。
+    // 快照多选以同形方法挂到 window.navGuestSnapshotBulk，由 nav-guest-batch.js 路由进 window.navBulk。
     window.navGuestSnapshotBulk = {
         active: function () { return bulkOn; },
         enter: function () { toggleBulk(true); },

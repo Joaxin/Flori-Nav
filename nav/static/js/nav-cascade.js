@@ -1,18 +1,5 @@
-/* ==========================================================================
-   R-23 分类级联(零迁移前端增强,独立组件)
-   - 前缀补全:按现有分类 / 子分类全集,为主分类、二级、三级输入提供 datalist 候选;
-     候选只作建议,仍可自由输入新名称。
-   - 上级变更清下级:主分类输入值变化后,清空二级 / 三级(访客端清空小分类);
-     用「值比较 + WeakMap 记录上一次值」判定,值未变直接返回,不写事件、不回流。
-   - 边界:纯前端交互,不发任何网络请求,不读写 localStorage / sessionStorage /
-     cookie,不写库;不新增弹窗,不改 data-layout 白名单。
-   - 注册表协议:window.NavWidgets 存在则 register;否则推入 __navWidgetQueue
-     兜底队列,等注册表落地后 drain。不自己实现第二套注册表。
-   - 数据源(全部只读):
-       1. #navCatSubs JSON(主人页 {大类: ["二级 / 三级", ...]};访客页为 "{}");
-       2. window.navGuestLocal.subs()(访客本机书签 + 快照覆盖,只读调用);
-       3. DOM 卡片 [data-site-item][data-cat] 的大类属性。
-   ========================================================================== */
+/* R-23 分类级联：按现有分类全集补全 datalist，主分类变更时清空下级；纯前端，零网络/存储/DOM 破坏。
+   数据源只读：#navCatSubs、window.navGuestLocal.subs()、卡片 data-cat。走 NavWidgets 注册表（或 __navWidgetQueue 兜底队列）。 */
 (function () {
     'use strict';
 

@@ -1,26 +1,45 @@
-# nav/tests_nav_guest.py
-"""游客只读页 / 公开快照（2026-11-19，2026-11-21 改为复用主人页模板）。
+"""游客端域测试(合并自原 tests_nav_guest / identity / quiz / webdav / fs_backup / guest_card_menu)。
 
-只跑本域：`python manage.py test nav.tests_nav_guest`。
-契约重点：游客页与主人页同一套模板（设置抽屉、桌宠、卡片全复用），区别只有
-`NAV_GUEST_MODE` + 前端请求闸门；游客页 GET 0 查询，站点来自公开快照，
-数据库里的内容一条都不能漏出去。
+覆盖:只读游客页与公开快照、主客双端骨架对齐、单入口身份判定、
+访客准入答题门、游客端 WebDAV 直连、文件夹备份、访客卡片右键/长按菜单。
 """
 
 import json
 import os
-from unittest.mock import patch
 import re
 import tempfile
+import pathlib
+
+from unittest.mock import patch
 from pathlib import Path
 from unittest import mock
-
 from django.core.management import call_command
 from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
-
 from .models import NavCategory, NavPublicConfig, NavSite
+from .models import NavSite
+from contextlib import ExitStack
+from config import middleware
+from .management.commands.export_nav_public import quiz_gate_key
+from .models import NavPublicConfig
+from django.conf import settings
+
+from .tests_nav_common import (
+    NAV_DIR,
+    nav_text,
+    read_text,
+    static_text,
+    strip_js_comments,
+    strip_css_comments,
+    strip_html_comments,
+    strip_django_comments,
+    strip_comments,
+    function_body,
+    slice_between,
+    css_rules,
+    assert_guest_local_only,
+)
 
 
 class GuestPageTests(TestCase):
@@ -197,7 +216,7 @@ class DualEndSkeletonParityTests(TestCase):
     """2026-11-25 双端骨架复核(以主人态为基准,游客直接复用主人模板与类)。
 
     这里只钉"不会随内容变化的结构计数":顶栏 chip 颗数、设置面板 tab 数、
-    模板注释不得泄漏成正文。位置/宽高的像素级对齐由 tests_nav_modal_geometry
+    模板注释不得泄漏成正文。位置/宽高的像素级对齐由 tests_nav_layout
     与浏览器实测负责,不在这层重复。
     """
 
@@ -223,8 +242,8 @@ class DualEndSkeletonParityTests(TestCase):
         for name, html in (('owner', owner), ('guest', guest)):
             self.assertEqual(html.count('id="navBasketBtn"'), 1, name)
             self.assertEqual(html.count('id="navDataMenu"'), 1, name)
-            # 设置面板 3 个 tab,两端都渲染(外观 / 布局 / 维护)
-            self.assertEqual(html.count('data-bs-target="#setTab'), 3, name)
+            # 设置面板 4 个 tab,两端都渲染(外观 / 布局 / 快捷键 / 维护)
+            self.assertEqual(html.count('data-bs-target="#setTab'), 4, name)
             # 模板注释不得渲染成正文(2026-11-25 曾泄漏过一次)
             self.assertNotIn('{#', html, name)
             self.assertNotIn('#}', html, name)
@@ -287,7 +306,7 @@ class GuestParityTests(TestCase):
     def test_settings_tab_falls_back_when_hidden(self):
         # 记住的页签在访客态被隐藏时,JS 要回落外观页,而不是所有 pane 全空
         js = (Path(__file__).resolve().parent / 'static' / 'js' / 'nav-sites.js').read_text(encoding='utf-8')
-        self.assertIn("SET_TABS = ['view', 'content', 'sort']", js)
+        self.assertIn("SET_TABS = ['view', 'content', 'keys', 'sort']", js)
         self.assertIn("getComputedStyle(lastBtn).display === 'none'", js)
 
     def test_guest_local_bookmark_actions_and_tools(self):
@@ -299,7 +318,7 @@ class GuestParityTests(TestCase):
             self.assertIn(token, html)
         for token in ['navGuestAddBtn', 'addSite']:
             self.assertIn(token, html)
-        for token in ['card-menu.js', 'navGuestLocalCard', 'archiveSite', 'restoreSite', 'moveInGroup', 'archived', '已归档']:
+        for token in ['card-menu.js', 'navGuestLocalCard', 'hide: function', 'archiveSite', 'restoreSite', 'moveInGroup', 'archived', '已归档']:
             self.assertIn(token, html)
         for token in ['renameCat', 'moveCat', 'navGuestCatOrderV1', 'bumpClick', 'clicks']:
             self.assertIn(token, html)
@@ -483,6 +502,12 @@ class GuestLocalAiTests(TestCase):
         self.assertIn('同类服务必须归到同一个分类', self.ai_py)
         self.assertIn('标签只能从用户给出的标签词表里选', self.ai_js)
         self.assertIn('标签只能从用户给出的标签词表里选', self.ai_py)
+        # 添加站点 AI 推荐:国内版/国外版两个官方入口的规则双端同文
+        for token in ('国内版', '国外版'):
+            self.assertIn(token, self.ai_js)
+            self.assertIn(token, self.ai_py)
+        self.assertIn("item.tag = tag", self.ai_js)
+        self.assertIn('"tag":"自定义标签(可空)"', self.ai_js)
         # 手动模式与接口模式共用 parse / 修复重试
         for token in ('parseSiteDrafts', 'parseClassify', 'chatJson', 'extractJsonArray'):
             self.assertIn(token, self.ai_js)
@@ -585,18 +610,32 @@ class GuestSchemaV2Tests(TestCase):
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.batch_js = (base / 'nav-guest-batch.js').read_text(encoding='utf-8')
         self.care_js = (base / 'nav-guest-care.js').read_text(encoding='utf-8')
+        self.css = (Path(__file__).resolve().parent / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
+        self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
 
     def test_schema_v2_fields_normalized_and_snapshotted(self):
         # 书签 v2 全字段都在清洗入口与快照里;工具补图标/更新时间
         for token in ('siteTitle', 'favicon', 'iconText', 'iconColor', 'iconSize',
                       'children', 'alternates', 'createdAt', 'updatedAt', 'archivedAt',
-                      'lastCheck', 'cleanChild', 'cleanAlt', 'cleanCheck'):
+                      'lastCheck', 'cleanChild', 'cleanAlt', 'cleanCheck', 'tag'):
             self.assertIn(token, self.template)
         for token in ('iconText', 'iconColor', 'updatedAt'):
             self.assertIn(token, self.template)
         # lastCheck.code 不可靠:cleanCheck / recordCheck 都不得伪造状态码
         self.assertIn("typeof x.code === 'number'", self.template)
         self.assertIn("typeof res.code === 'number'", self.template)
+
+    def test_sub_link_tags_preserved_in_guest_copy_and_snapshot(self):
+        # 子页/备用自定义标签:本机清洗、复制、快照读取与重建、卡片 data-tag 全链路保留
+        for token in ("var ctag = String(x.tag || '')", "var atag = String(x.tag || '')",
+                      "subA.setAttribute('data-tag', sub.tag || '')",
+                      "altA.setAttribute('data-tag', alt.tag || '')",
+                      "getAttribute('data-tag')", "setAttribute('data-tag', c.tag || '')",
+                      "setAttribute('data-tag', c.tag || '')"):
+            self.assertIn(token, self.template)
+        self.assertIn('nge-link-row { display: grid; grid-template-columns: 1.05fr 1.35fr 1.05fr .72fr auto;', self.css)
+        for token in ('inputs[3]', "item.tag = tag", '标签(可选)'):
+            self.assertIn(token, self.mg_js)
 
     def test_group_order_migrates_legacy_array_and_writes_object(self):
         # 旧字符串数组读取迁移为 {order, hidden};写回新对象
@@ -649,16 +688,11 @@ class GuestSchemaV2Tests(TestCase):
         self.assertLess(self.guest.index('js/nav-guest-manage.js'), self.guest.index('js/nav-guest-batch.js'))
         self.assertLess(self.guest.index('js/nav-guest-batch.js'), self.guest.index('js/nav-guest-care.js'))
 
-    def test_placeholder_modules_are_empty_strict_iife(self):
-        # batch 线已填充,但必须 strict、无原生弹窗、不碰服务端;care 线已落地,断言见 GuestCareLineTests
-        self.assertIn("'use strict'", self.batch_js)
-        self.assertNotIn('window.confirm(', self.batch_js)
-        self.assertNotIn('window.alert(', self.batch_js)
-        self.assertNotIn('window.prompt(', self.batch_js)
-        self.assertNotIn('/api/nav/', self.batch_js)
-
     def test_batch_module_wires_frozen_apis_and_local_ui(self):
         # 线 B:批量 / 分组显隐排序 / 站点换分类只调冻结 API,控件令牌齐全
+        # strict、不弹原生框、不碰主人接口(batch 线无 fetch-meta 例外)
+        self.assertIn("'use strict'", self.batch_js)
+        assert_guest_local_only(self, self.batch_js, 'nav-guest-batch.js', allow_fetch_meta=False)
         for token in ('bulkSetPinned', 'bulkArchive', 'bulkMove', 'bulkAddTags',
                       'bulkRemoveTags', 'bulkDelete', 'setCatHidden', 'moveCatTo',
                       'resetCatOrder', 'moveSiteTo', 'groupOrder',
@@ -737,13 +771,9 @@ class GuestCareLineTests(TestCase):
         self.assertIn('data-nav-care', self.guest)
 
     def test_care_and_manage_are_local_only_no_native_popup(self):
-        for js in (self.care_js, self.mg_js):
-            # 2026-11-24:游客本机管理里唯一放行的是只读抓取 /api/nav/fetch-meta/
-            # (不写库,后端 @require_POST + _guard_public_url/_safe_get 已挡内网),其余 /api/nav/ 仍禁。
-            self.assertNotIn('/api/nav/', js.replace('/api/nav/fetch-meta/', ''))
-            self.assertNotIn('window.confirm(', js)
-            self.assertNotIn('window.alert(', js)
-            self.assertNotIn('window.prompt(', js)
+        # 2026-11-24:唯一放行的是只读抓取 /api/nav/fetch-meta/(不写库,后端已挡内网)
+        for js, label in ((self.care_js, 'nav-guest-care.js'), (self.mg_js, 'nav-guest-manage.js')):
+            assert_guest_local_only(self, js, label, allow_fetch_meta=True)
         # 体检篮扫描 / 重测 / 单条重测都回写 lastCheck;统计弹窗补保养口径指标
         for token in ('writeCheck', 'recordCheck'):
             self.assertIn(token, self.mg_js)
@@ -790,9 +820,12 @@ class GuestMetadataLineTests(TestCase):
         # 卡片图标三级回退:favicon 图片(失败回退字母)→ 文字图标 → 默认首字母
         for token in ('letterFav', 'ng-meta-fav-img', 'favicon', 'iconText', 'iconColor', 'iconSize'):
             self.assertIn(token, self.template)
-        # 子链接 / 备用网址数量角标
+        # 子链接 / 备用网址数量角标 + 对应 CSS 结构类
         for token in ('ng-meta-badge', 'ng-meta-badges', 'childN', 'altN'):
             self.assertIn(token, self.template)
+        for token in ('.ng-meta-badge', '.ng-meta-links', '.ng-meta-link-row',
+                      '.nge-link-row', '.ng-tool-group'):
+            self.assertIn(token, self.css)
 
     def test_card_menu_opens_child_and_alternate_link_panel(self):
         # 访客本机卡不再自建 ngMetaLinkPanel;按主人 _nav_site_card.html 的 data-has-sub
@@ -800,8 +833,11 @@ class GuestMetadataLineTests(TestCase):
         for token in ('data-has-sub', 'data-main-url', 'site-subs', 'site-alt',
                       '子网页', '备用网址'):
             self.assertIn(token, self.template)
+        for token in ("b1.setAttribute('data-subpages', '1')", "b2.setAttribute('data-subpages', '1')", "b1.setAttribute('role', 'button')", "b2.setAttribute('role', 'button')"):
+            self.assertIn(token, self.template)
         stars = (Path(__file__).resolve().parent / 'static' / 'js' / 'stars-filter.js').read_text(encoding='utf-8')
         self.assertIn('site-card[data-has-sub]', stars)
+        self.assertIn('.ng-meta-badge[data-subpages]', stars)
         self.assertNotIn('ngMetaLinkPanel', self.template)
 
     def test_tool_meta_edit_and_grouped_render(self):
@@ -812,17 +848,6 @@ class GuestMetadataLineTests(TestCase):
         for token in ('ng-tool-group', 'ng-tool-group-title', 'ng-tool-group-count',
                       'byCat', '我的工具'):
             self.assertIn(token, self.template)
-
-    def test_metadata_line_local_only_no_native_popup(self):
-        # 只读抓取 fetch-meta 是唯一例外(游客端「识别标题/图标」),其余接口仍然不许出现
-        self.assertNotIn('/api/nav/', self.mg_js.replace('/api/nav/fetch-meta/', ''))
-        self.assertNotIn('window.confirm(', self.mg_js)
-        self.assertNotIn('window.alert(', self.mg_js)
-        self.assertNotIn('window.prompt(', self.mg_js)
-        for token in ('.ng-meta-badge', '.ng-meta-links', '.ng-meta-link-row',
-                      '.nge-link-row', '.ng-tool-group'):
-            self.assertIn(token, self.css)
-
 
 class GuestFavLocalizeTests(TestCase):
     """A 线:图标多源兜底链 + best-effort 本机缓存本地化(纯浏览器直连,不回写书签)。"""
@@ -951,13 +976,6 @@ class GuestLinkCheckPromptTests(TestCase):
         self.assertIn('navigator.clipboard', js)
         self.assertIn('execCommand', js)
 
-    def test_care_red_lines_no_endpoint_no_native_popup(self):
-        js = self.care_js
-        self.assertNotIn('/api/nav/', js)
-        self.assertNotIn('window.confirm(', js)
-        self.assertNotIn('window.alert(', js)
-        self.assertNotIn('window.prompt(', js)
-
 
 class SnapshotSignalTests(TestCase):
     """写库后防抖刷新公开快照:信号已挂到 NavSite / NavCategory。"""
@@ -1073,7 +1091,6 @@ class GuestSnapshotManageTests(TestCase):
         # 快照卡片分类标题有独立 span,便于本机重命名而不改服务端
         self.assertIn('class="nav-cat-name"', self.tpl)
         self.assertIn('.nav-cat-name', self.css)
-
 
 
 class GuestScopeTests(TestCase):
@@ -1223,3 +1240,567 @@ class S1MenuAndLoginContractTests(TestCase):
         self.assertIn("title: '整包备份', hint: '本机'", js)
         self.assertIn("title: '整包恢复(本机)', hint: '本机'", js)
         self.assertNotIn("hint: 'JSON'", js)
+
+
+TOKEN = 'owner-secret'
+
+
+class NavIdentityTests(TestCase):
+    def setUp(self):
+        NavSite.objects.all().delete()
+        # 放一条站点：既是主人页有内容可渲染，也避免 `_seed_nav_sites()` 拖慢用例
+        NavSite.objects.create(name='身份测试站', url='https://id.example.com/',
+                               category='工具', description='测试用')
+        self._env_patch = mock.patch.dict(os.environ, {}, clear=False)
+        self._env_patch.start()
+        os.environ.pop('NAV_WRITE_TOKEN', None)
+        self.addCleanup(self._env_patch.stop)
+
+    def _enable_token(self, token=TOKEN):
+        os.environ['NAV_WRITE_TOKEN'] = token
+
+    def _is_owner_page(self, resp):
+        # 访客态与主人页现在是同一套模板,唯一的稳定分界是模板输出的
+        # `window.NAV_GUEST_MODE = true`;脚本里的属性名本身在主客两态都会出现。
+        return b'window.NAV_GUEST_MODE = true;' not in resp.content
+
+    def test_guest_order_follows_owner_order_field(self):
+        """2026-12-13:主人拖拽写的是 order,访客页必须同序,不能退回建档顺序。"""
+        from .nav_access import _guest_groups
+        snapshot = {
+            'categories': ['工具'],
+            'sites': [
+                {'name': '甲', 'url': 'https://a.example.com/', 'category': '工具',
+                 'subcat': '', 'order': 3},
+                {'name': '乙', 'url': 'https://b.example.com/', 'category': '工具',
+                 'subcat': '', 'order': 1},
+                {'name': '丙', 'url': 'https://c.example.com/', 'category': '工具',
+                 'subcat': '', 'order': 2},
+            ],
+        }
+        groups, _order = _guest_groups(snapshot)
+        names = [row['name'] for row in groups[0]['items'][0][1]]
+        self.assertEqual(names, ['乙', '丙', '甲'])
+
+    # --- 未配置令牌:保持历史行为 -------------------------------------------
+    def test_without_token_always_owner_page(self):
+        resp = self.client.get(reverse('nav_sites'))
+        self.assertEqual(200, resp.status_code)
+        self.assertTrue(self._is_owner_page(resp))
+        self.assertNotIn(b'window.NAV_GUEST_MODE = true;', resp.content)
+
+    # --- 配置令牌后的三种来源 ---------------------------------------------
+    def test_same_url_falls_back_to_guest_without_token(self):
+        self._enable_token()
+        with patch('config.middleware.public_gate', return_value={'enabled': False}):
+            with self.assertNumQueries(0):
+                resp = self.client.get(reverse('nav_sites'))
+        self.assertEqual(200, resp.status_code)
+        self.assertFalse(self._is_owner_page(resp))
+        self.assertIn(b'NAV_GUEST_MODE', resp.content)
+        # 访客分支不查库:测试库里的这条站点不能出现在 HTML 里
+        self.assertNotIn('身份测试站', resp.content.decode('utf-8'))
+
+    def test_cookie_token_opens_owner_page(self):
+        self._enable_token()
+        self.client.cookies['nav_token'] = TOKEN
+        resp = self.client.get(reverse('nav_sites'))
+        self.assertEqual(200, resp.status_code)
+        self.assertTrue(self._is_owner_page(resp))
+        self.assertContains(resp, '身份测试站')
+
+    def test_header_token_opens_owner_page(self):
+        self._enable_token()
+        resp = self.client.get(reverse('nav_sites'), HTTP_X_NAV_WRITE_TOKEN=TOKEN)
+        self.assertTrue(self._is_owner_page(resp))
+
+    def test_query_token_opens_owner_page_and_sets_cookie(self):
+        self._enable_token()
+        resp = self.client.get(reverse('nav_sites'), {'nav_token': TOKEN})
+        self.assertTrue(self._is_owner_page(resp))
+        self.assertEqual(TOKEN, resp.cookies['nav_token'].value)
+
+    def test_wrong_token_stays_guest(self):
+        self._enable_token()
+        self.client.cookies['nav_token'] = 'wrong'
+        resp = self.client.get(reverse('nav_sites'))
+        self.assertFalse(self._is_owner_page(resp))
+        self.assertIn(b'NAV_GUEST_MODE', resp.content)
+
+    def test_guest_branch_never_leaks_owner_data(self):
+        """访客页不能出现数据库里的站点:它连库都不查,站点来自公开快照。"""
+        self._enable_token()
+        resp = self.client.get(reverse('nav_sites'))
+        html = resp.content.decode('utf-8')
+        self.assertNotIn('身份测试站', html)
+        self.assertNotIn('https://id.example.com/', html)
+
+    # --- 兼容入口 ----------------------------------------------------------
+    def test_guest_route_stays_guest_even_with_owner_cookie(self):
+        self._enable_token()
+        self.client.cookies['nav_token'] = TOKEN
+        with patch('config.middleware.public_gate', return_value={'enabled': False}):
+            with self.assertNumQueries(0):
+                resp = self.client.get(reverse('nav_guest'))
+        self.assertFalse(self._is_owner_page(resp))
+        self.assertIn(b'NAV_GUEST_MODE', resp.content)
+
+    # --- 登录 / 退出 -------------------------------------------------------
+    def test_login_with_correct_token_sets_cookie(self):
+        self._enable_token()
+        resp = self.client.post(reverse('nav_login'), data='{"token": "%s"}' % TOKEN,
+                                content_type='application/json')
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('success', resp.json()['status'])
+        cookie = resp.cookies['nav_token']
+        self.assertEqual(TOKEN, cookie.value)
+        self.assertTrue(cookie['httponly'])
+        self.assertEqual('Lax', cookie['samesite'])
+        # 带上这个 cookie,同一个地址就是主人页
+        self.client.cookies['nav_token'] = TOKEN
+        self.assertTrue(self._is_owner_page(self.client.get(reverse('nav_sites'))))
+
+    def test_login_form_post_also_works(self):
+        self._enable_token()
+        resp = self.client.post(reverse('nav_login'), {'token': TOKEN})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual(TOKEN, resp.cookies['nav_token'].value)
+
+    def test_login_with_wrong_token_is_403(self):
+        self._enable_token()
+        resp = self.client.post(reverse('nav_login'), data='{"token": "nope"}',
+                                content_type='application/json')
+        self.assertEqual(403, resp.status_code)
+        self.assertNotIn('nav_token', resp.cookies)
+
+    def test_login_without_token_is_400(self):
+        self._enable_token()
+        resp = self.client.post(reverse('nav_login'), data='{}', content_type='application/json')
+        self.assertEqual(400, resp.status_code)
+
+    def test_login_when_token_not_configured(self):
+        """没配令牌时不报错,直接告诉前端"不用登录";不写 cookie 也不重要。"""
+        resp = self.client.post(reverse('nav_login'), data='{"token": "x"}',
+                                content_type='application/json')
+        self.assertEqual(200, resp.status_code)
+        self.assertFalse(resp.json()['token_required'])
+
+    def test_login_requires_post(self):
+        self.assertEqual(405, self.client.get(reverse('nav_login')).status_code)
+
+    def test_logout_clears_cookie(self):
+        self._enable_token()
+        self.client.cookies['nav_token'] = TOKEN
+        resp = self.client.post(reverse('nav_logout'))
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('', resp.cookies['nav_token'].value)
+        # 清掉之后同一个地址变回访客页
+        self.client.cookies.pop('nav_token', None)
+        self.assertFalse(self._is_owner_page(self.client.get(reverse('nav_sites'))))
+
+
+CONFIG = {
+    'gate_enabled': True,
+    'quiz_question': '本站标题里的第二个字是什么？',
+    'quiz_answers': '花\n寻',
+    'quiz_hint': '两个字，跟导航有关',
+}
+
+
+GATE = {
+    'enabled': True,
+    'question': CONFIG['quiz_question'],
+    'hint': CONFIG['quiz_hint'],
+    'key': quiz_gate_key(CONFIG['quiz_question'], CONFIG['quiz_answers']),
+}
+
+
+class QuizGateTests(TestCase):
+    def setUp(self):
+        middleware.reset_quiz_rate_limit()
+        self.env = patch.dict(os.environ, {'NAV_WRITE_TOKEN': 'owner-secret'}, clear=False)
+        self.env.start()
+        self.addCleanup(self.env.stop)
+        NavPublicConfig.objects.update_or_create(pk=1, defaults=CONFIG)
+
+    def _gate(self, **extra):
+        """两处一起 patch:中间件与答题页视图各自 import 了一份 public_gate。"""
+        gate = dict(GATE)
+        gate.update(extra)
+        stack = ExitStack()
+        stack.enter_context(patch('config.middleware.public_gate', return_value=gate))
+        stack.enter_context(patch('nav.views_nav_quiz.public_gate', return_value=gate))
+        return stack
+
+    # ---------- 门本身 ----------
+
+    def _gate_off(self):
+        stack = ExitStack()
+        off = {'enabled': False}
+        stack.enter_context(patch('config.middleware.public_gate', return_value=off))
+        stack.enter_context(patch('nav.views_nav_quiz.public_gate', return_value=off))
+        return stack
+
+    def test_disabled_lets_everyone_in(self):
+        with self._gate_off():
+            self.assertEqual(self.client.get(reverse('nav_guest')).status_code, 200)
+
+    def test_no_owner_token_means_no_gate(self):
+        """没配 NAV_WRITE_TOKEN = 单机自用,谁都是主人,不能被题挡在外面。"""
+        with patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''}, clear=False):
+            with self._gate():
+                self.assertEqual(self.client.get(reverse('nav_guest')).status_code, 200)
+
+    def test_guest_page_redirects_to_quiz(self):
+        with self._gate():
+            resp = self.client.get(reverse('nav_guest'))
+            self.assertEqual(resp.status_code, 302)
+            self.assertIn('/nav/quiz/', resp['Location'])
+
+    def test_guest_api_blocked(self):
+        with self._gate():
+            resp = self.client.get('/api/nav/bing-bg/')
+            self.assertEqual(resp.status_code, 403)
+            self.assertIn('答对', resp.json()['message'])
+
+    def test_owner_bypasses_gate(self):
+        with self._gate():
+            resp = self.client.get(reverse('nav_guest'), HTTP_X_NAV_WRITE_TOKEN='owner-secret')
+            self.assertEqual(resp.status_code, 200)
+
+    # ---------- 答题页 ----------
+
+    def test_quiz_page_shows_question(self):
+        with self._gate():
+            resp = self.client.get('/nav/quiz/')
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, '本站标题里的第二个字是什么')
+            self.assertContains(resp, '两个字，跟导航有关')
+
+    def test_quiz_page_redirects_when_disabled(self):
+        with self._gate_off():
+            resp = self.client.get('/nav/quiz/')
+            self.assertEqual(resp.status_code, 302)
+
+    def test_correct_answer_gets_pass_cookie(self):
+        with self._gate():
+            with patch('nav.views_nav_quiz.public_gate', return_value=GATE):
+                resp = self.client.post('/nav/quiz/', {'answer': '花', 'next': '/nav/'})
+            self.assertEqual(resp.status_code, 302)
+            self.assertEqual(resp['Location'], '/nav/')
+            cookie = resp.cookies.get(middleware.NAV_QUIZ_COOKIE)
+            self.assertIsNotNone(cookie)
+            self.assertEqual(cookie.value, middleware.quiz_pass_token(GATE['key']))
+            self.assertEqual(self.client.get(reverse('nav_guest')).status_code, 200)
+
+    def test_answer_is_case_insensitive_and_trimmed(self):
+        NavPublicConfig.objects.filter(pk=1).update(quiz_answers='Alpha')
+        with self._gate():
+            with patch('nav.views_nav_quiz.public_gate', return_value=GATE):
+                resp = self.client.post('/nav/quiz/', {'answer': '  alpha  '})
+            self.assertEqual(resp.status_code, 302)
+
+    def test_wrong_answer_shows_error_without_cookie(self):
+        with self._gate():
+            with patch('nav.views_nav_quiz.public_gate', return_value=GATE):
+                resp = self.client.post('/nav/quiz/', {'answer': '错的'})
+            self.assertEqual(resp.status_code, 200)
+            self.assertNotIn(middleware.NAV_QUIZ_COOKIE, resp.cookies)
+            self.assertContains(resp, '不对')
+
+    def test_rate_limited_after_eight_failures(self):
+        with self._gate():
+            with patch('nav.views_nav_quiz.public_gate', return_value=GATE):
+                for _ in range(middleware.NAV_QUIZ_FAIL_MAX):
+                    self.client.post('/nav/quiz/', {'answer': '错的'})
+                resp = self.client.post('/nav/quiz/', {'answer': '花'})
+            self.assertEqual(resp.status_code, 429)
+
+    def test_changing_question_kicks_old_pass(self):
+        """换题/改答案 → key 变 → 老 cookie 立刻失效。"""
+        with self._gate():
+            with patch('nav.views_nav_quiz.public_gate', return_value=GATE):
+                self.client.post('/nav/quiz/', {'answer': '花'})
+            self.assertEqual(self.client.get(reverse('nav_guest')).status_code, 200)
+        with self._gate(key='k-test-002'):
+            self.assertEqual(self.client.get(reverse('nav_guest')).status_code, 302)
+
+    def test_forged_pass_cookie_rejected(self):
+        with self._gate():
+            self.client.cookies[middleware.NAV_QUIZ_COOKIE] = 'deadbeefdeadbeefdeadbeef'
+            self.assertEqual(self.client.get(reverse('nav_guest')).status_code, 302)
+
+    def test_next_is_restricted_to_local_paths(self):
+        with self._gate():
+            with patch('nav.views_nav_quiz.public_gate', return_value=GATE):
+                resp = self.client.post('/nav/quiz/', {'answer': '花', 'next': '//evil.example/'})
+            self.assertEqual(resp['Location'], '/nav/')
+
+    # ---------- 后台配置 ----------
+
+    def test_config_api_get_returns_answers_for_owner(self):
+        with patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''}, clear=False):
+            resp = self.client.get(reverse('api_nav_quiz_config'))
+            self.assertEqual(resp.status_code, 200)
+            self.assertEqual(resp.json()['config']['answers'], '花\n寻')
+
+    def test_config_api_denies_guest(self):
+        resp = self.client.post(reverse('api_nav_quiz_config'),
+                                data='{"enabled": false}', content_type='application/json')
+        self.assertEqual(resp.status_code, 403)
+
+    def test_config_api_saves_and_refreshes_snapshot(self):
+        with patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''}, clear=False):
+            with patch('nav.views_nav_quiz.write_public_snapshot') as snap:
+                resp = self.client.post(reverse('api_nav_quiz_config'),
+                                        data='{"enabled": true, "question": "1+1=?", '
+                                             '"answers": "2\\n二", "hint": "很简单"}',
+                                        content_type='application/json')
+            self.assertEqual(resp.status_code, 200)
+            self.assertTrue(resp.json()['enabled'])
+            snap.assert_called_once_with(force=True)
+            # 保存后必须清掉准入缓存,否则要等 2 分钟才生效
+            middleware.reset_gate_cache()
+        cfg = NavPublicConfig.current()
+        self.assertEqual(cfg.quiz_question, '1+1=?')
+        self.assertTrue(cfg.accepts('二'))
+
+    def test_config_api_rejects_enable_without_question(self):
+        with patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''}, clear=False):
+            resp = self.client.post(reverse('api_nav_quiz_config'),
+                                    data='{"enabled": true, "question": "", "answers": ""}',
+                                    content_type='application/json')
+            self.assertEqual(resp.status_code, 400)
+            self.assertIn('题目', resp.json()['message'])
+
+    def test_config_api_disables(self):
+        with patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''}, clear=False):
+            with patch('nav.views_nav_quiz.write_public_snapshot'):
+                resp = self.client.post(reverse('api_nav_quiz_config'),
+                                        data='{"enabled": false, "question": "", "answers": ""}',
+                                        content_type='application/json')
+            self.assertEqual(resp.status_code, 200)
+            self.assertFalse(resp.json()['enabled'])
+
+    # ---------- 迁移没跑时的降级 ----------
+
+    def test_owner_page_survives_missing_migration(self):
+        """线上少跑一次迁移(缺 gate_enabled 列)时,主人页不能整站 500。
+
+        2026-11-25 用户实测:填主人口令后 500 —— 就是这条。页面走 safe_current 回退。
+        """
+        from django.db import OperationalError
+        err = OperationalError('no such column: navpublicconfig.gate_enabled')
+        with patch('nav.models.NavPublicConfig.current', side_effect=err):
+            with patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''}, clear=False):
+                resp = self.client.get(reverse('nav_sites'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn(b'navQuizSave', resp.content)      # 设置段照常渲染,只是默认关闭
+
+    def test_config_api_explains_missing_migration(self):
+        from django.db import OperationalError
+        err = OperationalError('no such column: navpublicconfig.gate_enabled')
+        with patch('nav.models.NavPublicConfig.current', side_effect=err):
+            with patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''}, clear=False):
+                resp = self.client.post(reverse('api_nav_quiz_config'),
+                                        data='{"enabled": true}', content_type='application/json')
+        self.assertEqual(resp.status_code, 500)
+        self.assertIn('migrate', resp.json()['message'])
+
+
+class GuestWebdavContractTests(TestCase):
+    def setUp(self):
+        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        base = Path(__file__).resolve().parent / 'static' / 'js'
+        self.js = (base / 'nav-webdav.js').read_text(encoding='utf-8')
+        self.backup = (base / 'nav-backup.js').read_text(encoding='utf-8')
+
+    def test_only_guest_mounts_webdav(self):
+        self.assertIn('data-nav-webdav', self.guest)
+        self.assertIn('navWebdavModal', self.guest)
+        self.assertIn('js/nav-webdav.js', self.guest)
+        self.assertNotIn('data-nav-webdav', self.owner)
+        self.assertNotIn('navWebdavModal', self.owner)
+        self.assertNotIn('js/nav-webdav.js', self.owner)
+
+    def test_direct_browser_webdav_no_owner_api(self):
+        for token in ('PROPFIND', 'PUT', 'GET', 'Authorization', 'Basic ', 'Depth',
+                      'CORS', 'navGuestWebdavV1'):
+            self.assertIn(token, self.js)
+        # 游客能力不得夹带任何服务端写接口
+        self.assertNotIn('/api/nav/', self.js)
+        self.assertNotIn('fetch(\'/api/', self.js)
+        # 备份 / 恢复走既有整包管道
+        self.assertIn('navBackup.collect', self.js)
+        self.assertIn('navBackup.restoreObject', self.js)
+        self.assertIn("format: FORMAT", self.backup)
+
+    def test_backup_excludes_credentials(self):
+        self.assertIn("SKIP_KEYS = {'navGuestWebdavV1': 1}", self.backup)
+        self.assertIn('!SKIP_KEYS[k]', self.backup)
+
+
+
+
+class GuestFolderBackupTests(TestCase):
+    def setUp(self):
+        # 本机 .env 可能配了 NAV_WRITE_TOKEN;这组用例要同时拿到访客页与主人页,
+        # 显式把令牌清空,避免 /nav/ 被判成访客态。
+        self.env_patch = mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''})
+        self.env_patch.start()
+        self.addCleanup(self.env_patch.stop)
+        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.fs = (NAV_DIR / 'static' / 'js' / 'nav-fs-backup.js').read_text(encoding='utf-8')
+        self.backup = (NAV_DIR / 'static' / 'js' / 'nav-backup.js').read_text(encoding='utf-8')
+
+    def test_entry_and_module_are_guest_only(self):
+        for token in ('data-nav-fs-save', 'data-nav-fs-open', 'js/nav-fs-backup.js'):
+            self.assertIn(token, self.guest)
+            self.assertNotIn(token, self.owner)
+        self.assertIn('if (!window.NAV_GUEST_MODE) return;', self.fs)
+
+    def test_file_system_access_contract(self):
+        for token in ('showDirectoryPicker', 'isSecureContext', 'getFileHandle',
+                      'createWritable', 'queryPermission', 'requestPermission',
+                      'entries', 'getFile', 'navBackup.collect',
+                      'navBackup.restoreObject', 'navFsBackupModal',
+                      'navFsChoose', 'navFsList'):
+            self.assertIn(token, self.fs)
+
+    def test_directory_handle_has_its_own_indexeddb(self):
+        # 目录句柄不能进 navStore:整包备份会枚举 navStore 里的全部键并 JSON 序列化。
+        self.assertIn("DB_NAME = 'pinsflora-nav-fs'", self.fs)
+        self.assertIn("DIR_KEY = 'backupDir'", self.fs)
+        self.assertNotIn("navStore.set('backupDir'", self.fs)
+        self.assertNotIn("navStore.set(DIR_KEY", self.fs)
+
+    def test_restore_reuses_nav_backup_confirmation(self):
+        # 文件夹恢复必须回到 nav-backup 的同一套 format 校验 + 覆盖确认 + 落盘 + 刷新。
+        for token in ('restoreObject: restorePackObject', 'parse: parsePack'):
+            self.assertIn(token, self.backup)
+        self.assertIn("title: '恢复整包备份'", self.backup)
+        self.assertIn('danger: true', self.backup)
+        self.assertIn('window.navBackup.restoreObject(pack, { source: item.name })', self.fs)
+
+    def test_backup_flushes_in_memory_sites_first(self):
+        self.assertIn('saveNow: function ()', self.guest)
+        self.assertIn('window.navGuestLocal.saveNow', self.fs)
+        self.assertIn('navBackup.collect', self.fs)
+
+    def test_local_only_no_owner_api(self):
+        self.assertNotIn('/api/nav/', self.fs)
+        self.assertNotIn('XMLHttpRequest', self.fs)
+
+
+
+
+CARD_MENU_JS = (NAV_DIR / 'static' / 'js' / 'card-menu.js').read_text(encoding='utf-8')
+
+
+CSS = (NAV_DIR / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
+
+
+TPL = (NAV_DIR / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+
+
+class GuestMenuSourceStructureTests(TestCase):
+    """源码静态断言:访客菜单项数 / 动作回调 / 边界。"""
+
+    def setUp(self):
+        # 主客共用的动作清单（不再有 GUEST 分支内联串）
+        self.actions = slice_between(CARD_MENU_JS, 'function actionItems', 'function build')
+        # guestAct 动作回调函数体
+        self.guest_act = slice_between(CARD_MENU_JS, 'function guestAct', 'function onAct')
+
+    def test_guest_menu_matches_owner_actions(self):
+        # 两端动作清单同源:打开 / 编辑 / 星标 / 复制 / 移动到分类 / 隐藏 / 排序四项 / 删除
+        for act in ('open', 'edit', 'star', 'copy', 'move', 'hide',
+                    'pin-top', 'pin-bottom', 'up', 'down', 'del'):
+            self.assertIn("item('%s'" % act, self.actions)
+
+    def test_guest_ordering_is_local_not_owner_api(self):
+        # 访客排序只能落 navGuestSnapshot.reorder(localStorage 顺序表)
+        self.assertIn('navGuestSnapshot.reorder', self.guest_act)
+        self.assertNotIn('site-order', self.guest_act)
+
+    def test_guest_act_does_not_call_owner_api(self):
+        # 访客动作回调里禁止出现服务端写接口 / fetch / csrf 提交
+        self.assertNotIn('/api/nav/', self.guest_act)
+        self.assertNotIn('fetch(', self.guest_act)
+        self.assertNotIn('csrf', self.guest_act.lower())
+
+    def test_guest_act_delegates_to_local_snapshot_api(self):
+        # 编辑走快照组件暴露的 editSite;删除走 hideSite;星标点既有 .site-star;复制走本机剪贴板
+        self.assertIn('navGuestSnapshot.editSite', self.guest_act)
+        self.assertIn('navGuestSnapshot.hideSite', self.guest_act)
+        self.assertIn('navGuestLocalCard.hide', self.guest_act)
+        self.assertIn(".site-star", self.guest_act)
+        self.assertIn('copyText', self.guest_act)
+
+    def test_guest_card_matcher_covers_snapshot_and_local(self):
+        # 快照卡与本机导入卡共用同一套菜单;HTML 工具卡不进书签菜单
+        self.assertIn("guestCard", CARD_MENU_JS)
+        self.assertIn("#navGuestImports", CARD_MENU_JS)
+        self.assertIn("#toolsSection", CARD_MENU_JS)
+        matcher = slice_between(CARD_MENU_JS, 'function guestCard', 'function toggleStar')
+        self.assertNotIn("closest('#navGuestImports')) return null", matcher)
+        self.assertIn("closest('#toolsSection')", matcher)
+        self.assertIn("function isLocalCard", CARD_MENU_JS)
+        self.assertIn("window.navGuestLocalCard", CARD_MENU_JS)
+
+    def test_guest_page_has_only_one_card_menu(self):
+        # 模板内联 gMenu / #navGuestCardMenu 已删除,页面只留共享 card-menu.js 这一套
+        for dead in ('navGuestCardMenu', 'function gMenuBuild', 'function gOnAct', 'ngMetaLinkPanel'):
+            self.assertNotIn(dead, TPL)
+
+    def test_shared_container_and_geometry_reused(self):
+        # 主客共用同一个 .card-menu 容器类与既有定位/翻边/滚动规则,CSS 不另写访客菜单几何
+        self.assertIn("menu.className = 'card-menu'", CARD_MENU_JS)
+        self.assertIn('.card-menu {', CSS)
+        self.assertIn('position: fixed; z-index: 1085', CSS)
+        self.assertNotRegex(CSS, r'html\.nav-guest-mode\s+\.card-menu[^{]*\{[^}]*width')
+
+    def test_keyboard_and_long_press_behavior_kept(self):
+        # 键盘 ↑↓/Esc、长按 550ms、移动 10px 取消、松手 click 吞咽,主客共用一套
+        for snippet in ("ArrowDown", "ArrowUp", "Escape", "550", "10px", "swallowClick"):
+            self.assertIn(snippet, CARD_MENU_JS)
+
+
+class OwnerMenuUnchangedTests(TestCase):
+    """主人端菜单动作与服务端排序接口原样保留。"""
+
+    def test_owner_branch_ordering_actions_kept(self):
+        actions = slice_between(CARD_MENU_JS, 'function actionItems', 'function build')
+        for act in ('pin-top', 'pin-bottom', 'up', 'down', 'move'):
+            self.assertIn("item('%s'" % act, actions)
+
+    def test_owner_reorder_api_kept(self):
+        # 主人端置顶/移动仍走服务端 order 接口;这段不能被访客分支删掉
+        self.assertIn('/api/nav/site-order/pin/', CARD_MENU_JS)
+        self.assertIn('/api/nav/site-order/swap/', CARD_MENU_JS)
+        self.assertIn('function reorder', CARD_MENU_JS)
+
+    def test_owner_star_and_copy_kept(self):
+        self.assertIn('toggleStar', CARD_MENU_JS)
+        self.assertIn('legacyCopy', CARD_MENU_JS)
+
+
+class GuestMenuPageLoadTests(TestCase):
+    """页面加载:两端都挂 card-menu.js;访客页不泄漏库内站点。"""
+
+    def test_guest_page_loads_shared_menu_script(self):
+        resp = self.client.get(reverse('nav_guest'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('NAV_GUEST_MODE', html)
+        self.assertIn('js/card-menu.js', html)
+
+    def test_owner_page_menu_script_intact(self):
+        resp = self.client.get(reverse('nav_sites'))
+        self.assertEqual(resp.status_code, 200)
+        html = resp.content.decode('utf-8')
+        self.assertIn('js/card-menu.js', html)
+        # 主人端排序配置岛仍在(主人菜单排序动作依赖)
+        self.assertIn('navStarsUrls', html)

@@ -50,6 +50,7 @@ urlpatterns = [
     path('api/nav/category-body/', views.api_nav_category_body, name='nav_category_body'),
     # 链接测活弹窗数据(2026-12-11):按需拉,不再内联进首页
     path('api/nav/link-index/', views.api_nav_link_index, name='api_nav_link_index'),
+    path('api/nav/check-url/', views.api_nav_check_url, name='api_nav_check_url'),
     path('api/nav/site-tree/', views.api_nav_site_tree, name='nav_site_tree'),
     path('api/nav/category-rename/', views.nav_category_rename, name='nav_category_rename'),
     path('api/nav/subcat-rename/', views.nav_subcat_rename, name='nav_subcat_rename'),
@@ -98,5 +99,6 @@ urlpatterns = [
     path('api/nav/pet-ai/balance/', views.api_nav_pet_balance, name='api_nav_pet_balance'),
     # --- 桌宠外部语料(2026-11-10):空气+明日预报 / 每日英语 ---
     path('api/nav/pet-brief/', views.api_nav_pet_brief, name='api_nav_pet_brief'),
+    path('api/nav/pet-forecast/', views.api_nav_pet_forecast, name='api_nav_pet_forecast'),
     path('api/nav/pet-daily-en/', views.api_nav_pet_daily_en, name='api_nav_pet_daily_en'),
 ]

@@ -18,9 +18,6 @@ from .tests_nav_common import (
 class NavAlternatesTests(TestCase):
     """备用网址 alternates:[{name,url}] 镜像/资源站/备份地址 —— 清洗、渲染、导入导出、测活填入与一键加入。"""
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def test_nav_add_cleans_alternates(self):
         response = self._post_json('nav_add', {
@@ -273,6 +270,33 @@ class NavBingBgRawTests(TestCase):
             resp = self.client.get(reverse('api_nav_bing_bg_raw'))
         self.assertEqual(502, resp.status_code)
         self.assertEqual('error', resp.json()['status'])
+
+    def test_raw_cache_follows_current_bing_url(self):
+        """原图缓存键按当期必应图址分开:元数据换图后不再吐上一张的旧字节。"""
+        from unittest import mock
+        from django.core.cache import cache
+        def _img(content):
+            m = mock.Mock()
+            m.content = content
+            m.status_code = 200
+            m.headers = {}
+            m.raise_for_status = mock.Mock()
+            return m
+        cache.set('nav_bing_bg_v1', {'status': 'ok', 'url': 'https://cn.bing.com/th?id=ONE',
+                                     'copyright': ''}, 3600)
+        with mock.patch('nav.views.requests.get', return_value=_img(b'first-bytes')):
+            r1 = self.client.get(reverse('api_nav_bing_bg_raw'))
+        self.assertEqual(b'first-bytes', r1.content)
+        cache.set('nav_bing_bg_v1', {'status': 'ok', 'url': 'https://cn.bing.com/th?id=TWO',
+                                     'copyright': ''}, 3600)
+        with mock.patch('nav.views.requests.get', return_value=_img(b'second-bytes')) as get2:
+            r2 = self.client.get(reverse('api_nav_bing_bg_raw'))
+        self.assertEqual(b'second-bytes', r2.content)
+        self.assertEqual('https://cn.bing.com/th?id=TWO', get2.call_args[0][0])
+        # 同一张图再请求走缓存,不重复回源
+        with mock.patch('nav.views.requests.get', side_effect=AssertionError('should not refetch')):
+            r3 = self.client.get(reverse('api_nav_bing_bg_raw'))
+        self.assertEqual(b'second-bytes', r3.content)
 
 
 class NavIconCustomTests(TestCase):

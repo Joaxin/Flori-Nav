@@ -1,17 +1,6 @@
-/* card-menu.js — 卡片右键 / 长按菜单(2026-11-12,2026-11-13 收口)
- *
- * 为什么取代拖拽:3000 站点时"拖动 → 整页 DOM 重排 → 逐条 UPDATE"是 O(n) 写库;
- * 菜单里的置顶/上移是稀疏 order,只写 1-2 行。触屏上 HTML5 拖放本来就不可用,
- * 长按菜单也是移动端唯一的排序入口。
- *
- * 2026-11-13 收口(都是"隐形"的那类问题):
- *   1. 全站只留这一套卡片菜单。nav-sites.js 里旧的 .nav-ctx 同样绑了 contextmenu,
- *      右键会同时弹出两层菜单(z-index 1080 / 1085 叠在同一位置),看着像"菜单打架"。旧的那套已删除。
- *   2. 补回「打开链接」入口(旧菜单有,新菜单漏了)。
- *   3. 长按弹菜单后,手指抬起浏览器还会补发一次 click,原来会顺手把站点打开;现在吃掉这一下。
- *   4. 菜单比视口高时改成内部滚动,不再顶出屏幕;靠近右/下边缘时整块翻到另一侧。
- *   5. 打开时接管焦点,↑↓ 切换、Esc 关闭并把焦点还回卡片;内层滚动容器滚动也会收起。
- */
+/* card-menu.js — 卡片右键 / 长按菜单（唯一一套卡片菜单）。
+   菜单置顶/上移用稀疏 order，只写 1~2 行；触屏长按是移动端唯一排序入口。
+   支持打开链接、视口边缘翻转/内部滚动、↑↓ 焦点切换、Esc 关闭归还焦点。 */
 (function () {
     'use strict';
 
@@ -55,7 +44,19 @@
     }
 
     function toast(msg) {
-        if (window.showToast) window.showToast(msg);
+        if (window.navToast) window.navToast(msg);
+        else if (window.showToast) window.showToast(msg);
+    }
+
+    function toastAction(msg, action) {
+        if (window.navToast) window.navToast(msg, action);
+        else if (window.showToast) window.showToast(msg, action);
+        else toast(msg);
+    }
+
+    function langEn() {
+        try { return !!(window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en'); }
+        catch (e) { return false; }
     }
 
     function hide(returnFocus) {
@@ -74,23 +75,79 @@
             (cls ? ' class="' + cls + '"' : '') + '><i class="fas ' + icon + '"></i>' + label + '</button>';
     }
 
-    function actionItems() {
+    // 极简注册口:懒加载模块给卡片菜单加一项,不改这里的内置 action 分支。
+    // 只收 {id, icon, label, run, when};动作以 data-act="ext:<id>" 走,不占用内置动作名。
+    var BUILTIN_ACTS = {
+        open: 1, edit: 1, star: 1, copy: 1, move: 1, hide: 1,
+        'pin-top': 1, 'pin-bottom': 1, up: 1, down: 1, del: 1,
+        back: 1, cat: 1, restore: 1
+    };
+    var registeredActions = [];
+
+    function cleanActionIcon(raw) {
+        var s = String(raw || 'fa-gear').trim().replace(/^fa-/, '');
+        return /^[a-z0-9-]+$/.test(s) ? s : 'gear';
+    }
+
+    function registerAction(action) {
+        if (!action || typeof action !== 'object' || typeof action.run !== 'function') return false;
+        var id = String(action.id || '').trim();
+        if (!id || id.indexOf(':') >= 0 || BUILTIN_ACTS[id]) return false;
+        if (action.label == null || String(action.label).trim() === '') return false;
+        var entry = {
+            id: id,
+            icon: cleanActionIcon(action.icon),
+            label: String(action.label),
+            run: action.run,
+            when: typeof action.when === 'function' ? action.when : null
+        };
+        for (var i = 0; i < registeredActions.length; i++) {
+            if (registeredActions[i].id === id) { registeredActions[i] = entry; return true; }
+        }
+        registeredActions.push(entry);
+        return true;
+    }
+
+    function unregisterAction(id) {
+        id = String(id || '').trim();
+        for (var i = 0; i < registeredActions.length; i++) {
+            if (registeredActions[i].id === id) { registeredActions.splice(i, 1); return true; }
+        }
+        return false;
+    }
+
+    function actionCtx(col) {
+        return {card: col || current, guest: GUEST, close: hide, toast: toast};
+    }
+
+    function actionItems(col) {
+        var ctx = actionCtx(col);
         var out = [
             item('open', 'fa-up-right-from-square', T('打开链接')),
             item('edit', 'fa-pen', T('编辑')),
             item('star', 'fa-star', T('星标')),
             item('copy', 'fa-link', T('复制链接')),
             item('move', 'fa-folder-open', T('移动到分类')),
+            item('hide', 'fa-eye-slash', T('隐藏该站')),
             '<hr>'
         ];
         out.push(
             item('pin-top', 'fa-arrow-up-long', T('置顶')),
             item('pin-bottom', 'fa-arrow-down-long', T('置底')),
             item('up', 'fa-chevron-up', T('上移')),
-            item('down', 'fa-chevron-down', T('下移')),
-            '<hr>',
-            item('del', 'fa-trash', T('删除'), 'text-danger')
+            item('down', 'fa-chevron-down', T('下移'))
         );
+        for (var i = 0; i < registeredActions.length; i++) {
+            var a = registeredActions[i];
+            if (a.when) {
+                try { if (!a.when(ctx)) continue; } catch (e) { continue; }
+            }
+            var label = typeof a.label === 'function' ? a.label(ctx) : a.label;
+            if (label == null || label === '') continue;
+            out.push(item('ext:' + a.id, 'fa-' + a.icon, esc(T(String(label)))));
+        }
+        out.push('<hr>');
+        out.push(item('del', 'fa-trash', T('删除'), 'text-danger'));
         return out.join('');
     }
 
@@ -117,7 +174,7 @@
                 '<hr>' +
                 item('del', 'fa-trash', T('彻底删除'), 'text-danger');
         }
-        return actionItems();
+        return actionItems(col);
     }
 
     function renderActions(col) {
@@ -199,6 +256,74 @@
         }).catch(function () { /* 网络失败就保持原样,不做假动画 */ });
     }
 
+    /* 主人隐藏单张卡片:复用休眠状态(archived_at 一个真相来源),只切展示不改数据;
+       卡片原地摘除,撤销就地放回,不整页刷新。恢复入口仍是 保养 → 休眠中。 */
+    function syncArchiveList(mode, info) {
+        if (typeof window.navArchiveUiSync === 'function') {
+            try { window.navArchiveUiSync(mode, info); return; } catch (e) { /* 走队列兜底 */ }
+        }
+        window.navArchiveUiQueue = window.navArchiveUiQueue || [];
+        window.navArchiveUiQueue.push([mode, info]);
+    }
+
+    function bumpOwnerCatCount(cat, delta) {
+        if (typeof window.navBumpCatCount === 'function') {
+            try { window.navBumpCatCount(cat, delta); } catch (e) {}
+        }
+    }
+
+    function ownerHide(col) {
+        if (!col) return;
+        var id = Number(col.getAttribute('data-id'));
+        if (!id) { toast(T('这个站点没有可隐藏的 id')); return; }
+        var name = String(col.getAttribute('data-name') || '');
+        var url = String(col.getAttribute('data-url') || cardUrl(col) || '');
+        var cat = String(col.getAttribute('data-cat') || '');
+        var clicks = Number(col.getAttribute('data-clicks') || 0) || 0;
+        api('/api/nav/archive/', { id: id, on: true }).then(function (res) {
+            if (!res || res.status !== 'ok') {
+                toast((res && res.message) || T('隐藏失败'));
+                return;
+            }
+            bumpOwnerCatCount(cat, -1);
+            var rec = null;
+            if (typeof window.navCardTake === 'function') {
+                rec = window.navCardTake(col);
+            } else {
+                rec = { el: col, parent: col.parentNode, next: col.nextSibling };
+                if (col.parentNode) col.parentNode.removeChild(col);
+            }
+            try { window.navApplyFilter && window.navApplyFilter(); } catch (e) {}
+            syncArchiveList('add', { id: id, name: name, url: url, cat: cat, clicks: clicks });
+            var hiddenMsg = langEn()
+                ? ('Hidden “' + name + '” (restore: Health basket → Maintenance → Dormant)')
+                : ('已隐藏「' + name + '」（体检篮 → 保养 → 休眠中 找回）');
+            var restoredMsg = langEn() ? ('Restored “' + name + '”') : ('已恢复「' + name + '」');
+            toastAction(hiddenMsg, {
+                label: T('撤销'), ms: 8000, fn: function () {
+                    api('/api/nav/archive/', { id: id, on: false }).then(function (r2) {
+                        if (!r2 || r2.status !== 'ok') {
+                            toast((r2 && r2.message) || T('恢复失败'));
+                            return;
+                        }
+                        var ok = false;
+                        if (rec && typeof window.navCardPutBack === 'function') {
+                            ok = window.navCardPutBack(rec, id);
+                        } else if (rec && rec.parent && rec.el) {
+                            rec.parent.insertBefore(rec.el, (rec.next && rec.next.parentNode === rec.parent) ? rec.next : null);
+                            ok = !!rec.el.parentNode;
+                        }
+                        if (!ok) { location.reload(); return; }
+                        bumpOwnerCatCount(cat, 1);
+                        syncArchiveList('remove', { id: id });
+                        try { window.navApplyFilter && window.navApplyFilter(); } catch (e) {}
+                        toast(restoredMsg);
+                    }).catch(function () { toast(T('恢复失败')); });
+                }
+            });
+        }).catch(function () { toast(T('隐藏失败')); });
+    }
+
     /* 访客态动作:全部只碰本机;快照覆盖表写 IDB/localStorage,星标写 localStorage。
        不调用 /api/nav/ 任何写接口,也不碰主人库。 */
     function guestAct(act, col) {
@@ -245,6 +370,18 @@
             }
             return;
         }
+        if (act === 'hide') {
+            if (isLocalCard(col)) {
+                if (window.navGuestLocalCard && typeof window.navGuestLocalCard.hide === 'function') {
+                    window.navGuestLocalCard.hide(url);
+                }
+                return;
+            }
+            if (window.navGuestSnapshot && typeof window.navGuestSnapshot.hideSite === 'function') {
+                window.navGuestSnapshot.hideSite(col);
+            }
+            return;
+        }
         if (act === 'del') {
             if (isLocalCard(col)) {
                 var ldBtn = col.querySelector('.ng-del');
@@ -282,6 +419,20 @@
             moveToCategory(col, cat);
             return;
         }
+        if (act.indexOf('ext:') === 0) {
+            var extId = act.slice(4);
+            var ext = null;
+            for (var i = 0; i < registeredActions.length; i++) {
+                if (registeredActions[i].id === extId) { ext = registeredActions[i]; break; }
+            }
+            hide();
+            if (ext && typeof ext.run === 'function') {
+                try { ext.run(col, actionCtx(col)); } catch (err) {
+                    if (window.console) console.warn('[nav] card action failed:', extId, err);
+                }
+            }
+            return;
+        }
         hide();
         if (GUEST) { guestAct(act, col); return; }
         if (act === 'open') {
@@ -293,6 +444,7 @@
         if (act === 'del') { var d = col.querySelector('.site-del'); if (d) d.click(); return; }
         if (act === 'star') { toggleStar(col); return; }
         if (act === 'copy') { copyText(cardUrl(col)); return; }
+        if (act === 'hide') { ownerHide(col); return; }
         reorder(act, col);
     }
 
@@ -533,4 +685,9 @@
     }, { passive: true, capture: true });
 
     window.addEventListener('resize', function () { hide(); });
+
+    window.navCardMenu = {
+        registerAction: registerAction,
+        unregisterAction: unregisterAction
+    };
 })();

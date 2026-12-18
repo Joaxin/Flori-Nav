@@ -1,9 +1,5 @@
-/* 导航站点页脚本(2026-11-07 从 nav_sites.html 的内联 <script> 抽出,逻辑原样)。
- *
- * 唯一改动:9 处 {% url %} 改为从 #navSiteUrls 配置块读取(与页内 navCatUrls /
- * navThemeUrls 等同一套写法)。**不包 IIFE**:原脚本的函数是全局的,页内多处
- * onclick="..." 直接按名字调用,包起来会静默失效。
- */
+/* 导航站点页主脚本（自 nav_sites.html 抽出；URL 改从 #navSiteUrls 等配置块读取）。
+   ⚠️ 不包 IIFE：页内多处 onclick 等直接按全局函数名调用。 */
 const NAV_SITE_URLS = JSON.parse(document.getElementById('navSiteUrls').textContent);
 // 整页空态时,服务端把「有站点但被隐藏的分类」名单放在这里;其它情况是空数组。
 const NAV_HIDDEN_CATS = (() => {
@@ -33,13 +29,8 @@ $(function() {
     }
     window.navToast = showToast;
 
-    // 页内确认层:替代浏览器原生弹窗(2026-10-30 全站下线)。原生框锁整页、长文案没人读、
-    // 按钮还是英文 OK/Cancel,中文站看着不像一个产品。
-    // 只在"删了不能恢复"的地方问一次;能撤销的动作一律直接执行 + 带撤销按钮的 toast。
-    // 用法 navConfirm({title, body, confirmLabel, cancelLabel, danger, onOk}) → Promise<boolean>。
-    // 规矩:纯原生 DOM + textContent(标题里带的是用户自己起的站点名/工具名,绝不能拼 innerHTML);
-    // 默认焦点落在「取消」——回车不许顺手确认破坏性动作;Esc 与点遮罩都算取消;关闭后焦点还给触发它的元素。
-    // 自己做 fixed 遮罩 + 卡片,不借 Bootstrap Modal(本模块的垫片只发它自己实现的那几个事件)。
+    // 页内确认层：替代浏览器原生弹窗，仅用于不可恢复操作；navConfirm({title, body, confirmLabel, cancelLabel, danger, onOk}) → Promise<boolean>。
+    // 纯原生 DOM + textContent；默认焦点在「取消」，Esc/点遮罩取消，关闭后焦点归还触发元素。
     function navConfirm(opts) {
         opts = opts || {};
         return new Promise(function (resolve) {
@@ -104,9 +95,7 @@ $(function() {
     }
     window.navConfirm = navConfirm;   // 拆分模块(batch.js / health.js 等)一律经 window 取用
 
-    // 页内输入层:替代 window.prompt(nav 前端禁用原生弹窗),同一套遮罩 + 卡片,
-    // 文案与初值一律走 textContent / .value,不拼 innerHTML。
-    // 用法 navPrompt({title, value, placeholder, confirmLabel}) → Promise<string|null>
+    // 页内输入层：替代 window.prompt，同一套遮罩 + 卡片，文案/初值走 textContent/.value；navPrompt(opts) → Promise<string|null>。
     function navPrompt(opts) {
         opts = opts || {};
         return new Promise(function (resolve) {
@@ -176,10 +165,8 @@ $(function() {
     }
     window.navPrompt = navPrompt;
 
-    // 界面模式:把"只管露不露"的开关收成一次选择。模式只是这几个本机键的预设组合,
-    // 逐项微调全部保留(展开后手动改过任一项就显示"自定义");两个入口共用 navPrefSet,不会漂。
-    // 2026-11-19:原「编辑」档撤销——卡片编辑/删除不再是一种全局模式,默认悬停即出;
-    // 只有「常显卡片操作按钮」一个偏好(navShowActions),给需要按钮常驻的人。
+    // 界面模式：浏览/专注只是本机键的预设组合，逐项微调保留并显示「自定义」；两入口共用 navPrefSet。
+    // 已撤销「编辑」模式，只有「常显卡片操作按钮」偏好 navShowActions。
     const NAV_UI_MODES = {
         browse: {clock: 1, toc: 1, search: 1, recent: 1, tools: 1, url: 0, cardactions: 1, actions: 0},
         zen:    {clock: 0, toc: 0, search: 0, recent: 0, tools: 0, url: 0, cardactions: 1, actions: 0},
@@ -352,13 +339,39 @@ $(function() {
         $(this).find('> i').removeClass('fa-chevron-right fa-chevron-down')
                .addClass(hidden ? 'fa-chevron-right' : 'fa-chevron-down');
     });
+    // 外观 Tab「动效与桌宠 → 宠物设置…」:关闭抽屉并打开宠物设置;pet.js 未加载时按需加载后再开
+    $('#navOpenPetSettings').on('click', function() {
+        const off = document.getElementById('navSettingsMenu');
+        if (off && window.bootstrap && bootstrap.Offcanvas) bootstrap.Offcanvas.getOrCreateInstance(off).hide();
+        const open = function() {
+            if (typeof window.petOpenSettings === 'function') { window.petOpenSettings(); return true; }
+            return false;
+        };
+        if (open()) return;
+        if (window.navLoadPet) window.navLoadPet();
+        let tries = 0;
+        const timer = setInterval(function() {
+            if (open() || ++tries > 80) clearInterval(timer);
+        }, 60);
+    });
+    // 维护 Tab「顺序整理」:分类顺序 / 站点顺序 分段切换(保留两侧原有 id 与逻辑)
+    $('#navOrderTabGroup').on('click', '[data-order-pane]', function() {
+        const key = String($(this).data('order-pane')) === 'site' ? 'site' : 'cat';
+        $('#navOrderTabGroup [data-order-pane]').each(function() {
+            const on = String($(this).data('order-pane')) === key;
+            $(this).toggleClass('active btn-secondary', on).toggleClass('btn-outline-secondary', !on)
+                   .attr('aria-pressed', on ? 'true' : 'false');
+        });
+        $('#navOrderCatPane').toggleClass('d-none', key !== 'cat');
+        $('#navOrderSitePane').toggleClass('d-none', key !== 'site');
+    });
     navPaintUiMode();
     navSyncFocusClass();
 
     // 设置面板 tab(默认"显示",记住上次所在)。
     // 访客态「维护」页签被 CSS 隐藏;若记住的正是它,回落到「外观」,避免所有 pane 全空。
     const setTabKey = 'navSetTab';
-    const SET_TABS = ['view', 'content', 'sort'];
+    const SET_TABS = ['view', 'content', 'keys', 'sort'];
     let lastTab = localStorage.getItem(setTabKey);
     let lastBtn = lastTab && document.getElementById('tabBtn-' + lastTab);
     if (!SET_TABS.includes(lastTab) || !lastBtn || getComputedStyle(lastBtn).display === 'none') {
@@ -419,10 +432,7 @@ $(function() {
              .attr('title', !drawer ? '把目录收成抽屉' : (open ? '收起目录抽屉' : '展开目录抽屉'))
              .find('i').attr('class', 'fas ' + icon);
     }
-    // 抽屉要从吸顶栏下沿开始:否则目录头和顶栏重叠,图钉/齿轮点不到(实测 elementFromPoint 命中的是 header)
-    // ⚠️ 顶栏高度晚一步才定型(字体/按钮换行),初始化时量到 46px、真实是 90px,
-    //    抽屉顶部 44px 就被顶栏压住,「目录」标题和图钉整个看不见(2026-11-10 实测)。
-    //    所以除了 resize,还要盯顶栏自身的尺寸变化(ResizeObserver)+ load 后再量一次。
+    // 抽屉从吸顶栏下沿开始（--nav-toc-top）：顶栏高度会因字体/按钮换行变化，初始化、resize、ResizeObserver 与 load 后都要重量。
     function tocSyncTop() {
         const bar = document.querySelector('.nav-topbar');
         const hub = document.querySelector('.nav-hub');
@@ -430,16 +440,12 @@ $(function() {
         const bottom = bar ? Math.max(0, Math.round(bar.getBoundingClientRect().bottom)) : 0;
         hub.style.setProperty('--nav-toc-top', bottom + 'px');
     }
-    // 推开量:抽屉真实宽度 + 间距 16,减去主区原本的左边距(随容器内边距变,不能写死)。
-    // 2026-11-19:宽度必须量 getBoundingClientRect —— 页面宽度档位(铺满/宽档)会给 .nav-toc
-    // 挂 zoom,写死 280 时抽屉实际 330px,推开的 296px 不够,卡片会被压住一截。
+    // 推开量 = 抽屉实际宽度 + 16 - 主区原始左边距；宽度用 getBoundingClientRect 量（页面宽度档会 zoom 目录，不能写死 280）。
     function tocSyncPush() {
         const hub = document.querySelector('.nav-hub');
         const main = document.querySelector('.nav-main');
         if (!hub || !main) return;
-        // 量"没被推开时"的左边界:临时清零 margin 再量,不能用「当前 left - 当前 margin」推算 ——
-        // 常驻→抽屉时目录从文档流里抽走,旧 margins 会把 base 算大,推开量只剩几十像素,
-        // 抽屉就直接盖在卡片上(2026-11-12 反馈"抽屉遮挡")。
+        // 量「没被推开时」的左边界：临时清零 margin 再量，不能用当前 left - margin 推算（常驻→抽屉后旧 margin 会算大）。
         const cur = parseFloat(getComputedStyle(main).marginLeft) || 0;
         let base;
         if (cur) {
@@ -458,6 +464,23 @@ $(function() {
     }
     tocSyncTop();
     tocSyncPush();
+    // 顶栏首屏透明、滚过一点后再切到毛玻璃底栏(2026-12-18)
+    (function navTopbarStuckWatch() {
+        const bar = document.querySelector('.nav-topbar');
+        if (!bar) return;
+        let ticking = false;
+        function sync() {
+            ticking = false;
+            const y = window.pageYOffset || document.documentElement.scrollTop || 0;
+            bar.classList.toggle('is-stuck', y > 12);
+        }
+        window.addEventListener('scroll', function() {
+            if (ticking) return;
+            ticking = true;
+            (window.requestAnimationFrame || function(fn) { setTimeout(fn, 16); })(sync);
+        }, { passive: true });
+        sync();
+    })();
     (function() {
         const bar = document.querySelector('.nav-topbar');
         if (bar && window.ResizeObserver) {
@@ -508,10 +531,7 @@ $(function() {
     $(document).on('keydown', function(e) {
         if (e.key === 'Escape' && $('.nav-hub').hasClass('toc-open')) tocCloseDrawer();
     });
-    // 抽屉里点分类后是否收起(2026-11-14 按用户反馈调整):
-    //   小屏是覆盖层 —— 收起才看得到内容;
-    //   桌面是"推开式"(main 会让出 --toc-push),收起没有任何遮挡收益,
-    //   点了就缩反而打断连续浏览。所以只在窄屏自动收。
+    // 抽屉里点分类后仅窄屏自动收起；桌面是推开式，收起会打断连续浏览。
     $('#navToc').on('click', '.toc-scroll a', function() {
         if (!$('.nav-hub').hasClass('toc-open')) return;
         if (window.innerWidth >= 992) return;
@@ -601,11 +621,8 @@ $(function() {
         localStorage.setItem('navTocStyle', v);
         applyTocStyle(v);
     });
-    // ===== R-14 目录宽度档(auto|narrow):档位类挂 #navToc,与六档 tocStyle 叠加并存 =====
-    // 存储键 navTocWidth,默认 auto;applyTocStyle 只摘/挂 toc-style-* 类,不碰宽度类,互不覆盖。
-    // 白卡(2026-12-13)不再是宽度档,已并入 #tocStyleGroup 的 data-toc-style="card"。
-    // 窄栏档(2026-11-23 返工):每个目录链接的首字写进 data-ini,CSS 用它渲染字块;
-    // 整名写进 title,悬停仍可读全称。中英切换后由 MutationObserver 重算。
+    // ===== R-14 目录宽度档(auto|narrow)：类挂 #navToc（存储键 navTocWidth），与 tocStyle 叠加；白卡已并入列表样式。
+    // 窄栏把首字写入 data-ini 渲染字块，整名放 title，中英切换后由 MutationObserver 重算。
     function tocPaintIni() {
         const toc = document.getElementById('navToc');
         if (!toc) return;
@@ -684,10 +701,7 @@ $(function() {
         offcanvas.show();
     });
 
-    // D5:展开/折叠状态读写 API。主页面将来挂展开/折叠控件时,经这里读/写现有本机键,
-    // 不新增 localStorage key:页面大类折叠键 navCollapsed(stars-filter.js 维护),
-    // 目录二级折叠键 navTocCollapsed(本文件维护)。expandAll/collapseAll 直接触发
-    // 现有按钮处理器,保证 DOM 类名与存储只走一份真相。
+    // D5 展开/折叠读写：沿用现有键 navCollapsed / navTocCollapsed，不新增存储；expandAll/collapseAll 触发现有按钮处理器。
     window.navCollapse = {
         page: {
             collapsed: function () {
@@ -808,9 +822,7 @@ $(function() {
         navSyncBuiltinTip();
     });
     navSyncBuiltinTip();
-    // 卡片操作按钮总开关(2026-11-19 用户要求「常驻的这两个按钮支持关闭」):
-    // 原来的开关只管"悬停出还是常显",关掉仍会悬停冒出 ✎ / ×;这一项关掉后彻底不出,
-    // 编辑/删除改走卡片右键菜单(card-menu.js),功能不丢。
+    // 卡片操作按钮总开关：关掉后悬停/常显/触屏都不出 ✎/×，编辑/删除仍可走卡片右键菜单。
     bindShowSwitch('#setCardActions', 'hide-actions', 'navShowCardActions');
     function navSyncCardActionsRow() {
         const on = localStorage.getItem('navShowCardActions') !== '0';
@@ -849,6 +861,7 @@ $(function() {
             });
         }
         paint(localStorage.getItem(key) || '');
+        window.__navPaintFontScale = paint;
         $('#navFontScaleGroup').on('click', '.btn', function() {
             const v = String($(this).data('nav-fs'));
             localStorage.setItem(key, v);
@@ -873,6 +886,7 @@ $(function() {
             });
         }
         paint(localStorage.getItem(key) || 'comfortable');
+        window.__navPaintDensity = paint;
         $('#navDensityGroup').on('click', '.btn', function() {
             const v = String($(this).data('density'));
             localStorage.setItem(key, v);
@@ -880,9 +894,7 @@ $(function() {
         });
     })();
 
-    // ===== R-10 简介行数档(1|2|3):写 --nav-desc-lines,与设置组双向同步 =====
-    // 存储键 navCardDescLines,默认 2;非法值回落 2。卡片简介截断由 CSS 消费该变量,
-    // 本函数只负责落键 / 刷变量 / 回显按钮选中态;list / icon 档既有隐藏规则优先于行数档。
+    // ===== R-10 简介行数档(1|2|3)：存储键 navCardDescLines（默认 2，非法回落 2），写 --nav-desc-lines 并同步按钮态 =====
     function paintNavDescLines(v) {
         v = ['1', '2', '3'].indexOf(String(v)) >= 0 ? String(v) : '2';
         document.documentElement.style.setProperty('--nav-desc-lines', v);
@@ -935,8 +947,6 @@ $(function() {
         const layout = v || localStorage.getItem(navLayoutKey) || 'card';
         $('#setIconBlock').toggleClass('d-none', layout !== 'icon');
         $('#setColsBlock').toggleClass('d-none', layout !== 'cols');
-        // 2026-11-24:快捷下拉里也放一份分栏细节,选「分栏」就地可调,不用再去完整设置里翻
-        $('#navQuickColsBlock').toggleClass('d-none', layout !== 'cols');
         $('#setShowUrl').closest('.form-check').toggleClass('d-none', layout === 'min');
     }
     navSyncLayoutDeps();
@@ -984,14 +994,11 @@ $(function() {
         localStorage.setItem(navLayoutKey, v);
         applyNavLayout(v);
     });
-    // ===== R-02 / R-03:布局预设(preset)选择器接线 =====
-    // 边界:preset 包内键由 nav-presets.js 的 NavPresets.apply 写入本机;本段只把已落盘的
-    // 既有键重新刷到界面控件上,不写 localStorage、不发任何网络请求。既有三档 data-layout
-    // 按钮语义不变:preset 是组合包,选中后用户仍可单独改卡型(覆盖包内 navLayout)。
+    // ===== R-02 / R-03 布局预设接线：只把 NavPresets.apply 写入的既有键刷回控件，不写存储、不发请求；用户仍可单独改卡型 =====
     function syncPresetButtons(id) {
-        // 两组按钮(抽屉 #navPresetGroup / 快捷下拉 #navPresetQuickGroup)选中态由本函数
+        // 抽屉预设按钮选中态由本函数
         // 唯一写入;禁止在别处另写一套 active / aria-pressed。
-        $('#navPresetGroup .btn, #navPresetQuickGroup .btn').each(function() {
+        $('#navPresetGroup .btn').each(function() {
             const on = String($(this).data('preset')) === id;
             $(this).toggleClass('active', on)
                    .attr('aria-pressed', on ? 'true' : 'false');
@@ -1023,17 +1030,13 @@ $(function() {
         // 4b. R-17:gallery / portal 预设 hub 标记类(纯类名、无新节点);其余档摘类。只加这一步,不重排原有顺序。
         $('.nav-hub').toggleClass('nav-preset-gallery', id === 'gallery');
         $('.nav-hub').toggleClass('nav-preset-portal', id === 'portal');
-        // 5. 密度:复用既有密度分组自身的点击处理器,重刷 dens-* 类与按钮选中态
+        // 5. 密度:直接调用 paint 刷新（之前 .trigger('click') 的合成点击冒泡到 document，
+        //    会被下拉垫片当成「点菜单外」把快捷设置收起；这里只刷界面，不伪造用户点击）。
         const dens = localStorage.getItem('navDensity') || 'comfortable';
-        $('#navDensityGroup .btn[data-density="' + dens + '"]').trigger('click');
-        // 6. 字号:复用既有字号分组处理器;空值(默认标准)清属性并复位按钮态
+        if (window.__navPaintDensity) window.__navPaintDensity(dens);
+        // 6. 字号:同上直接 paint；空值也走 paint，让「自动」按钮保持正确高亮。
         const fs = localStorage.getItem('navFontScale') || '';
-        if (fs) {
-            $('#navFontScaleGroup .btn[data-nav-fs="' + fs + '"]').trigger('click');
-        } else {
-            document.documentElement.removeAttribute('data-nav-fs');
-            $('#navFontScaleGroup .btn').removeClass('btn-secondary').addClass('btn-outline-secondary');
-        }
+        if (window.__navPaintFontScale) window.__navPaintFontScale(fs);
         // 7. 页面宽度:既有 applier
         navApplyPageWidth();
         navPaintUiMode();
@@ -1071,12 +1074,10 @@ $(function() {
     // 分栏细节:齐列 / 流入(默认)。只在分栏布局下露出,值存本机
     function navColsEvenChanged(on) {
         localStorage.setItem(navColsEvenKey, on ? '1' : '0');
-        $('#setColsEven, #qcColsEven').prop('checked', on);
+        $('#setColsEven').prop('checked', on);
         $('.nav-hub').toggleClass('cols-even', on);
     }
     $('#setColsEven').prop('checked', localStorage.getItem(navColsEvenKey) === '1')
-        .on('change', function() { navColsEvenChanged(this.checked); });
-    $('#qcColsEven').prop('checked', localStorage.getItem(navColsEvenKey) === '1')
         .on('change', function() { navColsEvenChanged(this.checked); });
     // 分栏列数:设置里选 2/3/4,这里按窗口宽度封顶后写 --cols-count
     // (≥1200 用所选值;992–1199 最多 2;992 以下 1)。流入与齐列共用这一个数。
@@ -1106,12 +1107,10 @@ $(function() {
     });
     function navColsCountChanged(v) {
         localStorage.setItem(navColsCountKey, String(v));
-        $('#setColsCount, #qcColsCount').val(String(v));
+        $('#setColsCount').val(String(v));
         navApplyColsCount();
     }
     $('#setColsCount').val(localStorage.getItem(navColsCountKey) || '3')
-        .on('change', function() { navColsCountChanged(this.value); });
-    $('#qcColsCount').val(localStorage.getItem(navColsCountKey) || '3')
         .on('change', function() { navColsCountChanged(this.value); });
     // 每栏条目:分栏布局下每个分类内部一行放 1 条还是 2 条(0 = 交给容器宽度自适应)
     const navCardsColsKey = 'navCardsCols';
@@ -1133,25 +1132,56 @@ $(function() {
     navApplyCardsCols();
     // 主题色:预设均为明暗双档(data-accent / data-accent-dark),自定义色在暗色下自动提亮
     function navIsDark() {
-        const t = document.documentElement.getAttribute('data-bs-theme') ||
-                  (document.body && document.body.getAttribute('data-bs-theme')) || '';
-        if (t) return t === 'dark';
+        // html 上的 data-bs-theme 恒有值(light/dark),不能再用 || 短路 —— 否则
+        // 极光皮挂在 body 上的 data-bs-theme=dark 永远读不到(2026-12-16)
+        const html = document.documentElement.getAttribute('data-bs-theme');
+        const body = document.body && document.body.getAttribute('data-bs-theme');
+        if (html === 'dark' || body === 'dark') return true;
+        if (html === 'light' || body === 'light') return false;
         return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    }
+    function navHexToRgb(v) {
+        const m = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(String(v || ''));
+        if (!m) return null;
+        let h = m[1];
+        if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+        const n = parseInt(h, 16);
+        return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+    }
+    function navRgbLum(rgb) {
+        const f = function(c) { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+        return 0.2126 * f(rgb[0]) + 0.7152 * f(rgb[1]) + 0.0722 * f(rgb[2]);
+    }
+    // 暗色下自定义色自动提亮：按亮度补白到预设亮度水平（~0.28，封顶 62%），避免中灰被冲成近白导致白字不可读。
+    function navLiftForDark(hex) {
+        const base = navHexToRgb(hex);
+        if (!base) return 'color-mix(in srgb, ' + hex + ' 78%, white)';
+        let rgb = base, lum = navRgbLum(rgb), mix = 0;
+        if (lum >= 0.24) return hex;   // 本身就够亮,别再往白里推
+        while (mix < 0.62 && lum < 0.28) {
+            mix += 0.06;
+            rgb = base.map(function(c) { return Math.round(c + (255 - c) * mix); });
+            lum = navRgbLum(rgb);
+        }
+        return '#' + rgb.map(function(x) { return ('0' + x.toString(16)).slice(-2); }).join('');
     }
     function resolveAccent(v) {
         if (!v) return '';
         if (navIsDark()) {
             const hex = /^#[0-9a-fA-F]{3,8}$/.test(v) ? v : '';
             const paired = hex ? $('#navAccentRow .nav-swatch[data-accent="' + hex + '"]').attr('data-accent-dark') : '';
-            return paired || 'color-mix(in srgb, ' + v + ' 78%, white)';
+            return paired || navLiftForDark(v);
         }
         return v;
     }
     function applyNavAccent(v) {
-        const root = document.documentElement;
         const rv = resolveAccent(v);
-        if (rv) root.style.setProperty('--nav-accent', rv);
-        else root.style.removeProperty('--nav-accent');
+        // :root 与 body 同时写：皮肤把 --nav-accent 声明在 body[data-nav-theme] 上，只写 :root 会被覆盖；清空时一起移除。
+        [document.documentElement, document.body].forEach(function(el) {
+            if (!el) return;
+            if (rv) el.style.setProperty('--nav-accent', rv);
+            else el.style.removeProperty('--nav-accent');
+        });
         $('#navAccentRow .nav-swatch').each(function() {
             $(this).toggleClass('active', String($(this).data('accent') || '') === String(v || ''));
         });
@@ -1319,9 +1349,7 @@ $(function() {
         if (cur && navVisibleEngItems().some(function (el) { return el.dataset.url === cur; })) navEngineSelect(cur);
         else navEngineEnsureSelection();
     }
-    // 引擎徽章(2026-11-27):每个引擎一颗首字母色块,内置四家用品牌色,
-    // 自定义引擎用域名首字母 + 中性灰。比给非 Google 的引擎硬套放大镜更好认,
-    // 也不依赖外网 favicon 服务(离线/被墙时不会变成破图)。
+    // 引擎徽章：每引擎一颗首字母色块，内置四家用品牌色，自定义用域名首字母 + 中性灰；不依赖外网 favicon。
     const NAV_ENG_BADGE = {
         google: { t: 'G', bg: '#4285f4' },
         bing: { t: 'B', bg: '#0c59a4' },
@@ -1512,9 +1540,7 @@ $(function() {
         applyEngineVisibility();
         navEngineEnsureSelection();
     });
-    // ===== 搜索前缀 Bang(2026-11-10) =====
-    // `/g 关键词`、`!bd 关键词` 直接按对应引擎搜,不用先点下拉。别名解析成"引擎名/URL 片段",
-    // 不另存一份配置 —— 用户自定义的引擎名本身就能当别名用,再补几个英文缩写。
+    // ===== 搜索前缀 Bang：如 /g、!bd 直接按对应引擎搜索；别名取引擎名/URL 片段，不另存配置 =====
     const NAV_BANG_ALIAS = { g: 'google', bd: 'baidu', b: 'bing', ddg: 'duckduckgo',
                              ppl: 'perplexity', sg: '搜狗', 360: '360 搜索', qk: '夸克',
                              yd: 'yandex',
@@ -1536,9 +1562,11 @@ $(function() {
         const hit = navBangResolve(m[1]);
         return hit ? { url: hit.url, q: m[2].trim() } : null;   // 未知别名 → null,按普通关键词搜
     }
-    // `/` 聚焦搜索框、Esc 清空并失焦(焦点已在输入框里时不劫持)
+    // `/` 聚焦搜索框、Esc 清空并失焦(焦点已在输入框里时不劫持)。
+    // 2026-12-16:按键改由 window.navHotkeys 决定(默认 /,可在 设置 → 快捷键 改键/关闭)。
     $(document).on('keydown', function(e) {
-        if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
+        if (window.navHotkeys) { if (!window.navHotkeys.match('focusSearch', e)) return; }
+        else if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey) return;
         const t = e.target;
         if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
         if (!$('#navWebSearch').is(':visible')) return;
@@ -1562,10 +1590,10 @@ $(function() {
         if (window.navPetState) { navPetState('work'); navPetSay('我帮你搜「' + (q.length > 18 ? q.slice(0, 18) + '…' : q) + '」!', 2200); }   // 任务联动
         window.open(tpl.replace('{query}', encodeURIComponent(q)), '_blank', 'noopener');
     });
-    // 一键三开(2026-10-26 点单 6):Shift+回车 = 前三个引擎各开一页横向比。
-    // ⚠️ 必须拦 keydown:隐式提交发出的 submit 事件上没有 shiftKey,在 submit 里永远拿不到
+    // Shift+回车一键三开前三个可见引擎；必须拦 keydown（submit 事件没有 shiftKey）；开关走 window.navHotkeys。
     $('#navEngineQ').on('keydown', function(e) {
-        if (e.key !== 'Enter' || !e.shiftKey) return;
+        if (window.navHotkeys) { if (!window.navHotkeys.match('searchTriple', e)) return; }
+        else if (e.key !== 'Enter' || !e.shiftKey) return;
         e.preventDefault();
         const q = $(this).val().trim();
         if (!q) return;
@@ -1583,6 +1611,18 @@ $(function() {
         $('#navWebSearch').toggle(this.checked);
         localStorage.setItem('navShowSearch', this.checked ? '1' : '0');
     });
+    // 设置:搜索框右侧天气胶囊显隐(2026-12-18 P21,默认开,仅当 navShowWeather 存了 '0' 才关)
+    // 全部设置与快捷设置两个开关同键同步;body 级 class 立刻生效,pet.js 懒加载时按同一键初始化。
+    const showWeatherOn = localStorage.getItem('navShowWeather') !== '0';
+    $('#setShowWeather, #navQuickShowWeather').prop('checked', showWeatherOn);
+    document.body.classList.toggle('nav-hide-wxchip', !showWeatherOn);
+    $('#setShowWeather, #navQuickShowWeather').on('change', function() {
+        const on = !!this.checked;
+        $('#setShowWeather, #navQuickShowWeather').prop('checked', on);
+        document.body.classList.toggle('nav-hide-wxchip', !on);
+        localStorage.setItem('navShowWeather', on ? '1' : '0');
+        window.navWxChipApply && window.navWxChipApply();
+    });
     // 设置:页面宽度(蒸馏 Pinsflora --wrap-w)——写到 <html> 的 --nav-wrap-w(base 壳 main 的 max-width),
     // 同时落 data-nav-wrap 档位,CSS 按档位对目录做 zoom(宽度+字号一起缩放)
     function navApplyPageWidth() {
@@ -1598,9 +1638,7 @@ $(function() {
     });
     navApplyPageWidth();
 
-    // ===== 通知(可选开关,distilled from dsh-pet notify + voice-notify):三通道 =====
-    // 桌面通知(需授权一次) + 语音朗读(受 navPetSpeak 控制) + 宠物气泡(按「工作」档,不会被碎碎念顶掉)。
-    // 任一通道不可用都不影响其余通道;返回实际状态,便于菜单给提示。
+    // ===== 通知三通道：桌面通知 + 语音朗读（受 navPetSpeak 控制）+ 宠物气泡（工作档不被碎碎念顶掉）；任一不可用不影响其余 =====
     function petNotify(title, body, opts) {
         const o = opts || {};
         const head = String(title || '');
@@ -1621,9 +1659,7 @@ $(function() {
     }
     window.petNotify = petNotify;
 
-    // ===== 设置面板问号图标:统一走 nav-tip.js 的气泡(点击固定,再点/点空白/Esc 收起) =====
-    // 2026-11-14:原来还有一套独立的问号气泡(help-bubble),是第三套 tooltip(另两套是 data-tip 与 title),
-    // 且不跟滚动/缩放重定位。问号上的 data-help 已全部改成 data-tip,这里只负责"点击固定"。
+    // ===== 设置面板问号统一走 nav-tip.js 气泡（data-tip），点击固定/收起；旧 help-bubble 已移除 =====
     document.addEventListener('click', function(e) {
         const icon = e.target.closest('.nav-help');
         if (!icon) return;
@@ -1631,10 +1667,7 @@ $(function() {
         if (window.navTipToggle) window.navTipToggle(icon);
     });
 
-    // ===== 内联 onclick 的替代方案(2026-11-14)=====
-    // 模板里原来有 12 个 onclick="fn()"(AI 弹窗、批量分类),现在改成 data-on-click:
-    // 逻辑收在一处、模板不再内嵌 JS,CSP 哪天禁掉 inline handler 也不会整片失效。
-    // 语义保持一致:不额外 preventDefault(那些按钮本来该提交表单的仍然提交)。
+    // ===== 内联 onclick 改用 data-on-click 委托，集中逻辑且兼容严格 CSP；不额外 preventDefault =====
     document.addEventListener('click', function(e) {
         const el = e.target.closest('[data-on-click]');
         if (!el) return;
@@ -1711,7 +1744,8 @@ $(function() {
         + '<div class="row g-2">'
         + '<div class="col-12"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>'
         + '<div class="input-group input-group-sm"><input class="form-control form-control-sm f-url" maxlength="300" placeholder="dhl.com(自动加 https://)">'
-        + '<button type="button" class="btn btn-outline-secondary f-meta" title="抓取对方首页的标题、图标和简介"><i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div></div>'
+        + '<button type="button" class="btn btn-outline-secondary f-meta" title="抓取对方首页的标题、图标和简介"><i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div>'
+        + '<div class="f-dup small mt-1"></div></div>'
         + '<div class="col-7"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>'
         + '<div class="d-flex align-items-center gap-2">'
         + '<button type="button" class="sf-icon-preview f-icon" title="点击更换图标"><img class="site-fav f-fav d-none" alt=""><span class="site-fav fav-letter f-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>'
@@ -1719,8 +1753,9 @@ $(function() {
         + '<div class="col-5"><label class="form-label small mb-1">简介 <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>'
         + '<input class="form-control form-control-sm f-desc" maxlength="200" placeholder="一句话说明用途"></div>'
         + '</div>'
-        + '<div class="d-flex align-items-center gap-2 my-2 flex-wrap">'
+        + '<div class="d-flex align-items-center gap-2 my-2 flex-wrap sf-ai-row">'
         + '<button type="button" class="btn btn-sm btn-outline-primary f-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从库里现有清单里挑，实在不合适才建议新建"><i class="fas fa-robot me-1"></i>AI 推荐</button>'
+        + '<label class="form-check form-check-inline small text-muted mb-0" title="勾上才让 AI 一起给子网页、备用网址和官方国内版/国外版入口；它只给确定存在的地址，不确定就留空"><input class="form-check-input f-ai-links" type="checkbox"><span class="ms-1">顺带生成子页/备用/国内外入口</span></label>'
         + '<span class="small text-muted f-status"></span></div>'
         + '<div class="f-moved small mb-2"></div>'
         + '<div class="row g-2 mb-2">'
@@ -1738,11 +1773,10 @@ $(function() {
            降低「打开弹窗就被一堆字段吓退」的摩擦;编辑已有子页/备用时自动展开 */
         + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>'
         + '<div class="collapse f-adv mb-1">'
-        + '<label class="form-check form-check-inline small text-muted mb-2" title="勾上才让 AI 一起给子网页与备用网址；它只给确定存在的地址，不确定就留空"><input class="form-check-input f-ai-links" type="checkbox"><span class="ms-1">AI 顺带生成子页/备用</span></label>'
-        + '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择)</span></label>'
+        + '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择；每行可填标签，同标签自动分 Tab)</span></label>'
         + '<div class="f-subrows"></div>'
         + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addsub"><i class="fas fa-plus me-1"></i>添加子页</button>'
-        + '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点资源站/备份/新域名等,点胶囊选择)</span></label>'
+        + '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点的资源站/备份/新域名/国内版/国外版等,点胶囊选择；同标签自动分 Tab)</span></label>'
         + '<div class="f-altrows"></div>'
         + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addalt"><i class="fas fa-plus me-1"></i>添加备用网址</button>'
         + '</div>'
@@ -1824,6 +1858,8 @@ $(function() {
         const $btn = sfTabButton(id, sfI18n('站点') + ' ' + sfSeq);
         $('#siteFormTabs').append($btn);
         const $pane = $('<div class="tab-pane fade" id="' + id + '" role="tabpanel">').append(SF_TPL);
+        // 未配置 AI 时单站「AI 推荐」静默隐藏(2026-12-18):不把增强触点变成报错打扰
+        if (!NAV_SITE_URLS.aiConfigured) $pane.find('.sf-ai-row').addClass('d-none');
         $('#siteFormPanes').append($pane);
         const $form = $pane.find('.sf-form');
         $form.find('.f-ai-links').prop('checked', aiLinksPref());
@@ -1853,8 +1889,8 @@ $(function() {
                     .text(prefill.iconText)
                     .css({ background: prefill.iconColor || '#5850ec', '--fav-fs': '10px' });
             }
-            (prefill.children || []).forEach(function(c) { sfAddSubRow($form.find('.f-subrows'), c.name, c.url); });
-            (prefill.alternates || []).forEach(function(a) { sfAddSubRow($form.find('.f-altrows'), a.name, a.url); });
+            (prefill.children || []).forEach(function(c) { sfAddSubRow($form.find('.f-subrows'), c.name, c.url, c.tag); });
+            (prefill.alternates || []).forEach(function(a) { sfAddSubRow($form.find('.f-altrows'), a.name, a.url, a.tag); });
             // 编辑时已有子页/备用:高级区自动展开(2026-11-18 折叠配套)
             if ((prefill.children || []).length || (prefill.alternates || []).length) {
                 $form.find('.f-adv').addClass('show');
@@ -1889,15 +1925,17 @@ $(function() {
     });
 
     // 子网页行(按表单作用域)
-    function sfAddSubRow($rows, name, url) {
+    function sfAddSubRow($rows, name, url, tag) {
         if ($rows.children().length >= 30) { showToast('子网页最多 30 条'); return; }
         $('<div class="sub-row input-group input-group-sm mb-1">'
         + '<input class="form-control sub-name" maxlength="100" placeholder="名称,如 联系页">'
         + '<input class="form-control sub-url" maxlength="300" placeholder="https://example.com/contact">'
+        + '<input class="form-control sub-row-tag" maxlength="20" placeholder="标签(可选)" title="自定义标签: 相同标签会在子页弹窗里分到同一个 Tab">'
         + '<button class="btn btn-outline-secondary sub-del-row" type="button" title="移除"><i class="fas fa-times"></i></button>'
         + '</div>').appendTo($rows)
           .find('.sub-name').val(name || '').end()
-          .find('.sub-url').val(url || '');
+          .find('.sub-url').val(url || '').end()
+          .find('.sub-row-tag').val(tag || '');
     }
     $('#siteFormPanes').on('click', '.f-addsub', function() {
         sfAddSubRow($(this).closest('.sf-form').find('.f-subrows'), '', '');
@@ -1971,17 +2009,25 @@ $(function() {
             }
             if (sug.subs && sug.subs.length) {
                 $form.find('.f-subrows').empty();
-                sug.subs.forEach(function(x) { sfAddSubRow($form.find('.f-subrows'), x.name, x.url); });
+                sug.subs.forEach(function(x) { sfAddSubRow($form.find('.f-subrows'), x.name, x.url, x.tag); });
                 $form.find('.f-adv').addClass('show');
                 $form.find('.f-adv-toggle').attr('aria-expanded', true)
                     .find('i').removeClass('fa-chevron-down').addClass('fa-chevron-up');
                 notes.push('子网页 ' + sug.subs.length);
             }
             if (sug.alts && sug.alts.length) {
-                $form.find('.f-altrows').empty();
-                sug.alts.forEach(function(x) { sfAddSubRow($form.find('.f-altrows'), x.name, x.url); });
-                $form.find('.f-adv').addClass('show');
-                notes.push('备用 ' + sug.alts.length);
+                var addedAlts = 0;
+                sug.alts.forEach(function(x) {
+                    if (!x || !x.url || sfAltHas($form, x.url)) return;
+                    sfAddSubRow($form.find('.f-altrows'), x.name, x.url, x.tag);
+                    addedAlts++;
+                });
+                if (addedAlts) {
+                    $form.find('.f-adv').addClass('show');
+                    $form.find('.f-adv-toggle').attr('aria-expanded', true)
+                        .find('i').removeClass('fa-chevron-down').addClass('fa-chevron-up');
+                    notes.push('入口/备用 ' + addedAlts);
+                }
             }
             var extra = sug.new_category ? '（AI 建议新建大类：' + sug.category + '）' : '';
             $form.find('.f-status').text('AI 已填：' + (notes.join(' / ') || '无') + extra);
@@ -2040,8 +2086,9 @@ $(function() {
                         .text(moved.length > 1 ? `页面内容指向 ${moved.length} 个可能的新地址,请逐个确认:` : '页面可能已迁移,新地址:'));
                     moved.forEach(function(c) {
                         const $line = $('<div class="d-flex align-items-center gap-2 flex-wrap">');
+                        const reasonLabel = (typeof LT_REASON_LABELS !== 'undefined' && LT_REASON_LABELS[c.reason]) || c.reason || '';
                         $('<a target="_blank" rel="noopener noreferrer">').attr('href', c.url)
-                            .text(c.url + '(' + (LT_REASON_LABELS[c.reason] || c.reason || '') + ')').appendTo($line);
+                            .text(c.url + '(' + reasonLabel + ')').appendTo($line);
                         $('<button class="btn btn-sm btn-outline-primary py-0 px-1" type="button">').text('加入备用')
                             .on('click', function() {
                                 if (sfAltHas($form, c.url)) { showToast('该网址已在备用/主站中'); return; }
@@ -2060,7 +2107,41 @@ $(function() {
             }
         });
     }
-    $('#siteFormPanes').on('blur', '.f-url', function() { fetchMetaFor($(this).closest('.sf-form'), false); });
+    // 粘贴网址即判重(2026-12-18):与保存接口同口径,命中就在输入框下方直接指出库里那条;
+    // 编辑时 exclude 自己;输入后防抖 350ms,失焦立即查。保存端仍会再次拦截,这里只提前提示。
+    function checkDuplicate($form) {
+        if (!NAV_SITE_URLS.checkUrl) return;
+        const url = ($form.find('.f-url').val() || '').trim();
+        const $out = $form.find('.f-dup');
+        const seq = ($form.data('dupSeq') || 0) + 1;
+        $form.data('dupSeq', seq);
+        if (!url) { $out.removeClass('text-danger').text(''); return; }
+        $.ajax({
+            url: NAV_SITE_URLS.checkUrl, type: 'GET', dataType: 'json',
+            data: {url: url, exclude: editingId || ''}
+        }).done(function(res) {
+            if ($form.data('dupSeq') !== seq) return;
+            if (res && res.exists) {
+                const path = (res.category || '') + (res.subcat ? ' / ' + res.subcat : '');
+                $out.addClass('text-danger').text(
+                    '已在导航「' + (path || '未分类') + '」：' + (res.name || '')
+                    + (res.archived ? '（休眠中）' : ''));
+            } else {
+                $out.removeClass('text-danger').text('');
+            }
+        });
+    }
+    $('#siteFormPanes').on('input', '.f-url', function() {
+        const $form = $(this).closest('.sf-form');
+        clearTimeout($form.data('dupTimer'));
+        $form.data('dupTimer', setTimeout(function() { checkDuplicate($form); }, 350));
+    });
+    $('#siteFormPanes').on('blur', '.f-url', function() {
+        const $form = $(this).closest('.sf-form');
+        clearTimeout($form.data('dupTimer'));
+        checkDuplicate($form);
+        fetchMetaFor($form, false);
+    });
     $('#siteFormPanes').on('click', '.f-meta', function() { fetchMetaFor($(this).closest('.sf-form'), true); });
 
     // ===== 选择图标(纯色文字/在线获取/本地上传):抓不到图标或想自定义时用 =====
@@ -2206,10 +2287,8 @@ $(function() {
         sfRefreshSubcats($(this).closest('.sf-form'));
     });
 
-    // 打开弹窗:非编辑入口一律重置为"添加模式 + 单个空表单"
-    // ===== 一键收藏(2026-12-05):书签栏小工具带 URL/标题/简介回来,直接开「添加站点」 =====
-    // 只认 http(s),`?add=1` 读完就 history.replaceState 抹掉,刷新不会再弹一次。
-    // 目标地址按当前部署取(location.origin + /nav/),不写死域名。
+    // 打开弹窗：非编辑入口重置为添加模式 + 单个空表单。
+    // ===== 一键收藏：书签栏小工具带 URL/标题/简介回来直接开「添加站点」；只认 http(s)，读完 ?add=1 即抹掉 =====
     var navPrefill = (function () {
         var q;
         try { q = new URLSearchParams(location.search); } catch (e) { return null; }
@@ -2286,9 +2365,7 @@ $(function() {
         }
     });
 
-    // ===== 分类就地操作(分栏布局的「···」菜单)=====
-    // 排序/显隐直接复用「全部设置 → 分类排序」那份 DOM 当整表快照(接口本就是整表替换),
-    // 这样页面上改一次和设置面板里改一次走的是同一条保存路径,不会出现两套顺序。
+    // ===== 分类就地操作：排序/显隐复用设置面板「分类排序」的整表提交路径 =====
     function navCfgUrls() {
         try { return JSON.parse(document.getElementById('navStarsUrls').textContent) || {}; } catch (e) { return {}; }
     }
@@ -2353,10 +2430,7 @@ $(function() {
         });
     }
 
-    // ===== D5 维护 Tab:分类排序拖拽(HTML5 draggable) =====
-    // 箭头按钮在模板移除前保留为兜底;排序动作以拖拽为准。松手只改 #catOrderList 的
-    // DOM 顺序并点亮「保存排序」;落库复用现有保存接口(主人 = categoryOrder 整表提交,
-    // 访客 = 本机 groupOrder 存储),不新增存储键。
+    // ===== D5 维护 Tab 分类排序拖拽：松手改 DOM 顺序并点亮保存；主人提交 categoryOrder 整表，访客存本机 groupOrder =====
     (function initCatOrderDrag() {
         const $list = $('#catOrderList');
         if (!$list.length) return;
@@ -2375,9 +2449,7 @@ $(function() {
             e.originalEvent.effectAllowed = 'move';
             try { e.originalEvent.dataTransfer.setData('text/plain', String($(this).data('cat') || '')); } catch (err) {}
         });
-        // ⚠️ 落点判定不能用 offsetY:委托到 li 时事件 target 常是行内的 span,
-        //    offsetY 相对 span 计算,换算成 li 的中点判断会整体错位(表现为「拖到文字上拖不动」)。
-        //    这里改成 list 层监听 + clientY 对宿主 li 的 getBoundingClientRect 取中点,与 target 无关。
+        // ⚠️ 落点判定不能用 offsetY（target 常是行内 span 会错位）：list 层监听 clientY，对宿主 li 的 rect 取中点。
         $list.on('dragover', function (e) {
             if (!dragSrc) return;
             const li = $(e.target).closest('li[data-cat]')[0];
@@ -2417,10 +2489,7 @@ $(function() {
         };
     })();
 
-    // ===== 维护 Tab: 集中三级级联站点排序（阶段三） =====
-    // 主人数据来自 owner-only /api/nav/site-tree/，不扫描主页面 DOM，因此隐藏分类、
-    // 懒加载分类和当前页面没渲染的站点也能整理；访客数据来自当前本机快照页面 DOM，
-    // 只在这台浏览器生效。保存都只提交当前显示分组，主人走组作用域 API，访客走本机快照。
+    // ===== 维护 Tab 三级级联排序：主人读 owner-only /api/nav/site-tree/（含隐藏/懒加载站），访客读本机快照 DOM；只提交当前显示分组 =====
     (function initSiteOrderTree() {
         const IS_GUEST = !!window.NAV_GUEST_MODE;
         const $catSel = $('#siteOrderCatSelect');
@@ -3130,10 +3199,7 @@ $(function() {
         });
     })();
 
-    // ===== 卡片右键菜单已统一到 static/js/card-menu.js(2026-11-13) =====
-    // 这里原来还有一套 .nav-ctx 右键菜单,和 card-menu.js 同时监听 contextmenu:
-    // 右键会在同一位置弹出两层菜单(1080 / 1085),看起来就是"菜单打架"。
-    // 现在只保留功能更全的那一套(打开/编辑/星标/复制/排序/删除 + 触屏长按)。
+    // ===== 卡片右键菜单统一在 static/js/card-menu.js：旧的 .nav-ctx 菜单已移除，避免右键叠出两层 =====
 
 
     // 卡片 ✎ 编辑:单表单预填(含小分类与子网页)
@@ -3143,11 +3209,13 @@ $(function() {
         const d = $(this).data();
         const subs = [];
         $(this).closest('[data-site-item]').find('.site-sub').each(function() {
-            subs.push({name: String($(this).data('name') || ''), url: $(this).attr('href')});
+            subs.push({name: String($(this).data('name') || ''), url: $(this).attr('href'),
+                       tag: String($(this).attr('data-tag') || '')});
         });
         const alts = [];
         $(this).closest('[data-site-item]').find('.site-alt').each(function() {
-            alts.push({name: String($(this).data('name') || ''), url: $(this).attr('href')});
+            alts.push({name: String($(this).data('name') || ''), url: $(this).attr('href'),
+                       tag: String($(this).attr('data-tag') || '')});
         });
         sfReset();
         editLock = true;
@@ -3159,6 +3227,7 @@ $(function() {
                    tags: String(d.tags || '').split(',').map(s=>s.trim()).filter(Boolean),
                    favicon: String(d.favicon || ''), children: subs, alternates: alts,
                    iconText: String(d.iconText || ''), iconColor: String(d.iconColor || ''), iconSize: d.iconSize || 0});
+        checkDuplicate($('#siteFormPanes .sf-form').last());
         $('#addSiteModalTitle').text('编辑站点');
         $('#addSiteSubmit').text('保存修改');
         bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).show();
@@ -3186,13 +3255,15 @@ $(function() {
             $form.find('.f-subrows .sub-row').each(function() {
                 const sn = $(this).find('.sub-name').val().trim();
                 const su = $(this).find('.sub-url').val().trim();
-                if (sn || su) children.push({name: sn, url: su});
+                const st = $(this).find('.sub-row-tag').val().trim();
+                if (sn || su) children.push({name: sn, url: su, tag: st});
             });
             const alternates = [];
             $form.find('.f-altrows .sub-row').each(function() {
                 const an = $(this).find('.sub-name').val().trim();
                 const au = $(this).find('.sub-url').val().trim();
-                if (an || au) alternates.push({name: an, url: au});
+                const at = $(this).find('.sub-row-tag').val().trim();
+                if (an || au) alternates.push({name: an, url: au, tag: at});
             });
             const meta = $form.data('meta') || {};
             const pick = $form.data('iconPick') || {};
@@ -3278,15 +3349,8 @@ $(function() {
         })(0);
     });
 
-    // 删除站点:不问,直接删。原生 confirm 已全站下线(2026-10-30),而站点删除本来就能恢复
-    // ——nav_delete 返回整行、nav_restore 原样建回,下面成功分支那条带「撤销」的 8 秒 toast
-    // 就是这道确认的替代品:少一次点击,反悔的机会放在做完之后。
-    // 2026-12-13:撤销不再 location.reload()。以前恢复完就整页重排,用户滚到的位置、
-    // 展开的折叠、正在用的弹窗全丢,为一个站点付一次白屏。现在删除前先把卡片、它所在的
-    // 分类块和两者的原位置记下来,删除用 detach(节点连同子页/备用结构留在内存里),
-    // 撤销时按记录原地插回、把 data-id 换成恢复后的新 id 即可,页面不动。
-    // 这套"原地摘除/放回"也供批量删除复用(见 window.navCardTake / navCardPutBack)。
-    // 删除/撤销的提示里带站点名，词条表对不上整句，这里直接给中英两版（2026-12-13）
+    // 删除站点直接删，成功 toast 带撤销（替代全站下线的原生 confirm）。
+    // 撤销不再刷新页面：删除前记下卡片/分类块/位置，detach 节点，撤销时原地插回并换恢复后的新 id（批量删除复用 navCardTake/navCardPutBack）。
     function delT(zh, en) {
         try {
             if (window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en') return en;
@@ -3368,10 +3432,7 @@ $(function() {
     window.navCardTake = navCardTake;
     window.navCardPutBack = navCardPutBack;
 
-    // ===== 保存站点后原地重绘卡(2026-12-13) =====
-    // 编辑/换分类/新增成功后不再 location.reload()。服务端用首屏同一份
-    // `_nav_site_card.html` 渲染新卡片(/api/nav/site-card/),这里直接换节点:
-    // 视觉与 SSR 同源,滚动位置、折叠状态、打开着的弹窗都不动。
+    // ===== 保存站点后原地重绘卡：编辑/换分类/新增成功后用 /api/nav/site-card/ 的 SSR 卡片替换节点，不刷新页面 =====
     function navNormSub(txt) {
         return String(txt || '').replace(/\s*[\/>]\s*/g, '/').trim();
     }
@@ -3426,6 +3487,24 @@ $(function() {
         const $num = $(catEl).children('.nav-cat-title').find('span.text-muted').first();
         if ($num.length) $num.text(String(count));
     }
+    // 隐藏/恢复单张卡时只改显示计数,不重新请求整组:分类标题与左侧目录同步增减
+    function navBumpCatCount(catName, delta) {
+        const want = String(catName || '');
+        if (!want || !delta) return;
+        const bump = function ($el) {
+            if (!$el.length) return;
+            const cur = parseInt($el.text(), 10);
+            $el.text(String(Math.max(0, (isNaN(cur) ? 0 : cur) + delta)));
+        };
+        const catEl = navCatByName(want);
+        if (catEl) bump($(catEl).children('.nav-cat-title').find('span.text-muted').first());
+        $('.toc-item').each(function () {
+            const $it = $(this);
+            if (String($it.attr('data-toc-cat') || '') !== want) return;
+            bump($it.find('> .toc-row > a > .toc-num').first());
+        });
+    }
+    window.navBumpCatCount = navBumpCatCount;
     function navRefreshCard(id, opts) {
         const o = opts || {};
         if (!NAV_SITE_URLS.card) return null;
@@ -3473,9 +3552,7 @@ $(function() {
     }
     window.navRefreshCard = navRefreshCard;   // card-menu.js 的单卡换分类也复用它
 
-    // ===== 分类改名:原地改标识,不整页刷新(2026-12-13) =====
-    // 分类只是一串字符串(category 字段)+ 排序表里的同名行,改名后页面结构不变,
-    // 只要把带这个名字的标识、标题、目录项、设置列表一起换掉就够了。
+    // ===== 分类改名：原地替换标识/标题/目录项/设置列表，不整页刷新 =====
     function navTocRelabel() {
         // 目录项正文按指向的块标题回填:改名后二级/三级目录不用逐处拼字符串
         $('#navToc a.toc-sub, #navToc a.toc-sub3').each(function () {
@@ -3793,9 +3870,7 @@ $(function() {
         });
     });
 
-    // 链接测活数据(2026-12-11):不再内联进首页,打开测活弹窗时才拉 /api/nav/link-index/。
-    // 先挂空对象并保持引用稳定:linktest.js 里 const siteMap = window.siteMap 拿的是同一个对象,
-    // 拉回后原地填充,引用不会失效。
+    // 链接测活数据(2026-12-11):懒拉 /api/nav/link-index/；先挂空对象保持 window.siteMap 引用稳定，拉回后原地填充。
     const catUrls = window.catUrls = window.catUrls || {};
     const catChildUrls = window.catChildUrls = window.catChildUrls || {};
     const siteMap = window.siteMap = window.siteMap || {};
@@ -3823,9 +3898,7 @@ $(function() {
         return navLinkIndexPromise;
     };
 
-    // 齿轮快捷下拉:明暗只留一档「跟随系统」(2026-11-24 用户点名:三档和皮肤重叠)。
-    // manual = 不跟随、固定浅色;想要深色去选「水墨」「书房」皮肤。
-    // 老值 light/dark 的迁移写在 base.html 的早期脚本里(必须早于首帧 apply),这里只兜底。
+    // 齿轮快捷下拉明暗只留「跟随系统」：manual 固定浅色，深色去选对应皮肤；旧值 light/dark 迁移在 base.html 首帧前脚本。
     const NAV_CM_KEY = 'navColorMode';
     function navCmGet() {
         return localStorage.getItem(NAV_CM_KEY) === 'manual' ? 'manual' : 'auto';
@@ -3842,9 +3915,7 @@ $(function() {
     });
     navPaintColorMode();
 
-    // 全部设置面板形态:抽屉(默认)/ 居中弹窗,选择存本机(2026-11-12)。
-    // 两种形态共用同一个 offcanvas 实例,只切 #navSettingsMenu 上的 nav-set-center;
-    // 打开/关闭、遮罩、Esc、焦点都还是 Bootstrap 那套,不用再造一个 modal。
+    // 全部设置面板形态：抽屉(默认)/居中弹窗，存本机，共用同一 offcanvas 实例，只切 #navSettingsMenu 的 nav-set-center。
     (function initSetForm() {
         const key = 'navSetForm';
         function paint(v) {
@@ -3870,14 +3941,12 @@ $(function() {
         bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('navSettingsMenu')).show();
     });
 
-    // ===== 快捷设置:分段折叠 + 低频段默认收起(2026-11-24) =====
-    // 现状是三段全展开近 700px,顶到屏幕底;这里把「外观/排列/显隐」改成可点标题,
-    // 并把外观里的「背景」拆成子段(背景特效 + 壁纸提示 + 背景皮肤),默认收起。
+    // ===== 快捷设置:三段可点折叠(2026-12-18 瘦身:移出背景特效/分栏细节/布局预设) =====
     function navQuickSecCollapseInit() {
         const MENU = document.getElementById('navQuickSettingsMenu');
         if (!MENU) return;
         const KEY = 'navQuickSecCollapsed';
-        const DEFAULT_COLLAPSED = ['bg', 'preset'];
+        const DEFAULT_COLLAPSED = [];
         const T = function (zh) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(zh) : zh; };
         function readSet() {
             try {
@@ -3907,7 +3976,7 @@ $(function() {
             if (collapsed.has(key)) host.classList.add('is-collapsed');
         }
         const secs = Array.prototype.slice.call(MENU.querySelectorAll('.nav-quick-sec'));
-        const SEC_KEYS = ['look', 'layout', 'preset', 'showhide'];
+        const SEC_KEYS = ['look', 'layout', 'showhide'];
         secs.forEach(function (sec, i) {
             if (sec.dataset.quickFold === '1') return;
             const h = sec.querySelector('.form-text.small.mb-1');
@@ -3922,31 +3991,10 @@ $(function() {
             sec.dataset.quickFold = '1';
             bindFold(sec, head, key);
         });
-        // 外观里的「背景」子段:背景特效 + 壁纸提示 + 背景皮肤(nav-skins 动态挂的那块)
         const look = secs[0];
-        if (!look) return;
-        let sub = look.querySelector('.nav-quick-sub[data-quick-sub="bg"]');
-        let sb = sub && sub.querySelector('.nav-quick-sub-body');
-        if (!sub) {
-            const fx = look.querySelector('#navFxToggle');
-            if (!fx) return;
-            sub = document.createElement('div');
-            sub.className = 'nav-quick-sub';
-            sub.setAttribute('data-quick-sub', 'bg');
-            const sh = makeHead('背景', 'nav-quick-sub-h');
-            sb = document.createElement('div');
-            sb.className = 'nav-quick-sub-body';
-            sub.appendChild(sh);
-            sub.appendChild(sb);
-            fx.parentNode.insertBefore(sub, fx);
-            sb.appendChild(fx);
-            bindFold(sub, sh, 'bg');
-        }
-        // nav-skins 的控件可能晚一拍挂载:每轮把它收进子段(已在内则不动)
-        const hint = look.querySelector('#navWallLockHintQuick');
-        if (hint && hint.parentNode !== sb) sb.appendChild(hint);
-        const skin = look.querySelector('.nav-skin-box');
-        if (skin && skin.parentNode !== sb) sb.appendChild(skin);
+        const skin = look && look.querySelector('.nav-skin-box');
+        const skinBody = look && look.querySelector('.nav-quick-sec-body');
+        if (skin && skinBody && skin.parentNode !== skinBody) skinBody.appendChild(skin);
     }
     navQuickSecCollapseInit();
     [0, 600, 1500].forEach(function (t) { setTimeout(navQuickSecCollapseInit, t); });
@@ -3958,10 +4006,7 @@ $(function() {
         wrap.classList.remove('nav-settings-dock', 'nav-settings-dock--bl', 'nav-settings-dock--br');
     })();
 
-    // ===== P1 · R-12 / R-13 / R-16 / R-09 新增导航链路 =====
-    // 边界:只消费模板已渲染的 DOM 与既有上下文;零网络请求;不另建第二套滚动监听 / 存储层。
-    // 滚动高亮唯一真相是既有 navTocSpy(stars-filter.js)与 nav-ux.js 写入 #navToc 链接的
-    // .active 类;下方经 MutationObserver 观察该类变化派生 Tabs / 胶囊 / 面包屑,不自己算滚动位置。
+    // ===== P1 导航链路：只消费已渲染 DOM，零网络；滚动高亮唯一真相是 navTocSpy/nav-ux 写的 .active，这里观察派生 Tabs/胶囊/面包屑 =====
     const navSpyDependentSync = [];
     // #navGroups 子树重渲染(筛选/搜索/切分类替换卡片)后的派生重跑钩子;
     // 复用 R-16 同一个 MutationObserver,不另起第二套观察器。
@@ -4154,10 +4199,7 @@ $(function() {
             const titleEl = bl.querySelector('.nav-sub-title, .nav-sub2-title');
             return titleText(titleEl || bl);
         }
-        // 按「 / 」或「 > 」拆层级;胶囊只显示最后一段,父级已经由上方面包屑承担。
-        // 2026-12-13 复核:分隔符必须两侧带空格,和后端 NAV_SUBCAT_SEPS(' / '、' > ')同一口径。
-        // 之前放开成裸「/」会把「TCP/IP」「CI/CD」这类单个分类名拆成两级,胶囊只剩「IP」,
-        // 而库里/三级树里它本来就是一个整体 —— 两端对同一个名字给出两种解释。
+        // 按「 / 」或「 > 」（两侧带空格，与后端 NAV_SUBCAT_SEPS 同口径）拆层级；胶囊只显示最后一段，父级由面包屑承担。
         function splitDepth(txt) {
             const s = (txt || '').trim();
             if (!s) return [];
@@ -4471,12 +4513,7 @@ $(function() {
         if (window.navSyncBuiltinTip) window.navSyncBuiltinTip();
     };
 
-    // ===== D7 多选模式:计数 / 禁用态 / 全选范围 / 二次确认 行为层 =====
-    // 主操作条 DOM 由 batch.js 渲染(选中集合在它闭包内),这里只经 DOM 状态做外层收口:
-    // 计数按 .ms-sel 卡片实时统计;0 项时变更类批量按钮禁用并同步 aria-disabled;全选按钮
-    // 文案标明作用范围(当前可见 = 经过搜索/标签/分类筛选后的结果);一次全选 >10 项时经
-    // window.navConfirm 二次确认,不引入原生 confirm。访客内联工具条经 window.navBulk
-    // 的同名 helper 收口(模板迁移见报告 Markup 需求)。
+    // ===== D7 多选模式行为层：按 .ms-sel 实时计数；0 项禁用操作并同步 aria-disabled；全选标范围，>10 项经 navConfirm 二次确认 =====
     (function initBulkBehavior() {
         const ACTION_BTNS = ['#navMsGoOpen', '#navMsGoStar', '#navMsGoDel', '#navMsGoCopy',
             '#navMsGoCat', '#navMsGoTags', '#navMsGoArch'];
@@ -4596,9 +4633,7 @@ $(function() {
 });
 
 
-    /* ===== 顶栏下拉:点完条目就收起(2026-11-13 精修) ==========================
-       Bootstrap 垫片只在「点菜单外」时才关菜单:点「上传工具」会弹出弹窗,但下拉
-       还浮在上面;点主题/数据条目也一样留着。顶栏这几个菜单全是一次性动作,点完即收。 */
+    /* 顶栏下拉点完条目即收：垫片只在点菜单外才关，一次性动作后还浮着会挡操作。 */
     document.addEventListener('click', function (e) {
         const item = e.target.closest('.nav-bar .dropdown-menu .dropdown-item');
         if (!item) return;

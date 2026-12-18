@@ -1,18 +1,6 @@
-/* nav-site-sort.js — 分类就地组内排序（2026-12-04）
- * 2026-12-13「整理模式」：从一次只点亮一个分类，扩成主区视图条「整理」按钮一次点亮
- * 当前页面所有可见分类——任意分组都能就地拖。分类标题「···」里的
- * 「排序本分类站点」仍只点亮那一个分类，两个入口共用同一套拖拽/保存逻辑。
- *
- * 三条边界：
- *   1. 只在点亮的分组里生效，退出后立即恢复原样；
- *   2. 组内换位只在“一个显示分组”内（大类直属 / 二级 / 三级各自一行）；
- *      跨分组换分类走「把卡片拖到左侧目录条目」——2026-12-13 接上 nav_move，
- *      目录条目 = 目标分类/子分类，松手后卡片进目标行末尾并重排两边；
- *   3. 松手自动保存，提交 {category, subcat, order}；后端按同一组校验，
- *      500 条上限沿用 NAV_SITE_ORDER_MAX，超限分组直接拒绝进入。
- *
- * 懒加载分类会先走 window.navLazy.loadCategory 把整组卡片拉下来，再切排序态。
- */
+/* nav-site-sort.js — 分类就地组内排序 + 「整理模式」（一次点亮当前页所有可见分类）。
+   边界：仅点亮分组生效；组内换位限于单个显示分组，跨分类走拖动卡片到目录条目；松手自动保存 {category, subcat, order}（上限 NAV_SITE_ORDER_MAX）。
+   懒加载分类先经 window.navLazy.loadCategory 拉全组再排序。 */
 (function () {
     'use strict';
 
@@ -44,8 +32,10 @@
             loadToken: 0,
             keyHandler: null,
             toggleBtn: document.getElementById('navSortToggle'),
-            tocHit: null
+            tocHit: null,
+            single: false
         };
+        var pointerDrag = null;   // 触屏/触控笔拖拽的 activity 状态(见 startPointerDrag)
 
         function toast(msg) {
             if (typeof window.navToast === 'function') window.navToast(msg);
@@ -77,6 +67,13 @@
             if (cs.display === 'none' || cs.visibility === 'hidden') return false;
             if (hub.classList.contains('toc-drawer') && !hub.classList.contains('toc-open')) return false;
             return tocEl.getBoundingClientRect().right > 4;
+        }
+
+        /* 整理模式前清空搜索词/标签过滤:被 display:none 隐藏的卡片仍留在行容器里,
+           会让拖拽落点的插入位置不可见。清空后「所见即所排」;返回是否清过,给 toast 提示。 */
+        function clearViewFilters() {
+            if (typeof window.navClearFilters !== 'function') return false;
+            try { return !!window.navClearFilters(); } catch (e) { return false; }
         }
 
         function allCatEls() {
@@ -246,6 +243,10 @@
 
         /* 整理条提示语：目录在不在，说法必须跟着变，否则用户按提示拖过去没有落点 */
         function hintText(groupCount) {
+            if (state.single) {
+                return T('只整理当前分类，其他区域已锁定；拖拽卡片换位，松手自动保存（' + groupCount + ' 个分组）',
+                    'Only this category is unlocked; drag to reorder, drop to save (' + groupCount + ' groups)');
+            }
             return tocUsable()
                 ? T('拖拽卡片换位，松手自动保存；拖到左侧目录条目可直接换分类（共 ' + groupCount + ' 个分组）',
                     'Drag to reorder, drop to save; drop on a sidebar entry to move category (' + groupCount + ' groups)')
@@ -277,7 +278,7 @@
             var hint = state.bar.querySelector('.nav-site-sortbar-hint');
             if (hint) hint.textContent = hintText(groupCountOf());
             var btn = state.bar.querySelector('.nav-site-sort-open-toc');
-            if (btn) btn.hidden = tocUsable();   // 目录已经露出来了就不必再给这个出口
+            if (btn) btn.hidden = state.single || tocUsable();   // 单分类聚焦时目录被锁定,不需要出口
         }
 
         /* 目录收起时给一个真的能点的出口：别只留一句"请展开左侧目录"。
@@ -334,7 +335,7 @@
             tocBtn.className = 'btn btn-sm btn-outline-secondary nav-site-sort-open-toc';
             tocBtn.textContent = T('展开目录', 'Show sidebar');
             tocBtn.addEventListener('click', openToc);
-            tocBtn.hidden = tocUsable();
+            tocBtn.hidden = state.single || tocUsable();
             bar.appendChild(tocBtn);
 
             var status = document.createElement('span');
@@ -361,9 +362,11 @@
             e.stopPropagation();
         }
 
-        function enter(entries) {
+        function enter(entries, filtersCleared) {
             if (state.entries.length) exit(true);
             state.entries = entries;
+            // 单分类聚焦模式:只解锁这一个分类,区域外全部遮罩禁用(性能也只需装饰这一组的卡片)
+            state.single = entries.length === 1;
 
             entries.forEach(function (entry) {
                 entry.el.classList.add('site-sort-on');
@@ -372,7 +375,10 @@
                 });
             });
             $(hub).addClass('site-sort-active');
-            document.body.classList.add('site-sort-crosscat');
+            hub.classList.toggle('site-sort-focus', state.single);
+            document.body.classList.toggle('site-sort-focus', state.single);
+            if (state.single) document.body.classList.remove('site-sort-crosscat');
+            else document.body.classList.add('site-sort-crosscat');
 
             // 排序条只留一条，贴在最上面一个被点亮的分类之前；纵向滚动时吸顶。
             var firstEl = entries[0].el;
@@ -398,21 +404,21 @@
             if (done) {
                 try { done.focus({ preventScroll: true }); } catch (e) { /* 焦点只是锦上添花 */ }
             }
-            toast(entries.length === 1
-                ? (tocUsable()
-                    ? T('已进入排序：拖拽卡片换位，拖到目录可换分类',
-                        'Tidy on: drag to reorder, drop on the sidebar to move category')
-                    : T('已进入排序：拖拽卡片换位，右键卡片可换分类',
-                        'Tidy on: drag to reorder; right-click a card to move category'))
+            var enterMsg = state.single
+                ? T('已进入「' + entries[0].name + '」排序：只解锁当前分类，其他区域已锁定',
+                    'Tidy on for “' + entries[0].name + '”: only this category is unlocked')
                 : (tocUsable()
                     ? T('整理模式：所有分类都能拖，也能拖到左侧目录换分类',
                         'Tidy mode: every category is draggable, or drop on the sidebar')
                     : T('整理模式：所有分类都能拖；目录已收起，可用卡片右键菜单换分类',
-                        'Tidy mode: every category is draggable; sidebar hidden — use the card menu to move category')));
+                        'Tidy mode: every category is draggable; sidebar hidden — use the card menu to move category'));
+            if (filtersCleared) enterMsg += T('；已清空当前搜索/标签筛选', '; search/tag filters cleared');
+            toast(enterMsg);
         }
 
         function exit(flush) {
             if (!state.entries.length) return;
+            abortPointerDrag();
             clearTimeout(state.timer);
             state.timer = 0;
             var pending = state.pending;
@@ -433,8 +439,9 @@
                     group.cards.forEach(undecorateCard);
                 });
             });
-            $(hub).removeClass('site-sort-active');
-            document.body.classList.remove('site-sort-crosscat');
+            $(hub).removeClass('site-sort-active site-sort-focus');
+            document.body.classList.remove('site-sort-crosscat site-sort-focus');
+            state.single = false;
             clearTocHit();
             hub.removeEventListener('click', clickHandler, true);
             if (state.keyHandler) document.removeEventListener('keydown', state.keyHandler, true);
@@ -573,10 +580,8 @@
             e.preventDefault();
         }
 
-        /* ===== 拖到左侧目录换分类（2026-12-13） =====
-           目录条目本身就是落点：一级条目 = 分类直属行，二级/三级 = 对应子分组。
-           步骤：nav_move 改归属 → 卡片塞进目标行末尾 → 源分组、目标分组各存一次 order。
-           目标分类若还在懒加载，先把整组拉下来再放。 */
+        /* ===== 拖到左侧目录换分类：nav_move 改归属 → 卡片塞进目标行末尾 → 源/目标分组各存 order；
+           懒加载分类先拉整组再放 ===== */
         var MOVE_URL = '/api/nav/move/';
 
         function tocText(a) {
@@ -741,7 +746,7 @@
         }
 
         function onTocDragOver(e) {
-            if (!state.dragged) return;
+            if (!state.dragged || state.single) return;
             var link = tocLinkOf(e.target);
             if (!link) return;
             e.preventDefault();
@@ -760,7 +765,7 @@
         }
 
         function onTocDrop(e) {
-            if (!state.dragged) return;
+            if (!state.dragged || state.single) return;
             var link = tocLinkOf(e.target);
             if (!link) return;
             e.preventDefault();
@@ -859,7 +864,7 @@
                             ' sites — drag sorting is off; use the card menu instead'));
                     return;
                 }
-                enter([entry]);
+                enter([entry], clearViewFilters());
             });
         }
 
@@ -872,6 +877,7 @@
             if (state.loading) return;   // 上一轮还在展开懒加载分类，别叠第二轮请求
             state.loadToken += 1;
             var token = state.loadToken;
+            var filtersCleared = clearViewFilters();
             var els = allCatEls().filter(function (el) {
                 return el.style.display !== 'none' && getComputedStyle(el).display !== 'none';
             });
@@ -881,9 +887,7 @@
             }
             state.loading = true;
             setToggleBusy(true, 0, els.length);
-            /* 懒加载分类的展开（2026-12-13）：原来是串成一条 Promise 链，一个大库点
-               「整理」要排队跑几十个 category-body 请求，按钮看着像卡死。改成 4 路并发
-               ——浏览器同域本来也只开 6 条连接，再高只会互相排队。按钮上顺带报进度。 */
+            /* 懒加载分类展开：4 路并发拉 category-body（同域连接有限），按钮上顺带报进度 */
             var queue = els.slice();
             var LANES = 4;
             var loadedCount = 0;
@@ -924,10 +928,125 @@
                     toast(T('「' + oversized + '」分组超过 ' + ORDER_MAX + ' 个站点，已跳过',
                             '“' + oversized + '” has over ' + ORDER_MAX + ' sites — skipped'));
                 }
-                enter(entries);
+                enter(entries, filtersCleared);
             });
         }
 
+        /* ===== 触屏拖拽：Pointer Events + elementFromPoint，按住 .site-sort-grip 组内换位，
+           松手复用 onDragEnd 保存；桌面仍走 HTML5 拖拽 ===== */
+        function startPointerDrag(e) {
+            if (!state.entries.length) return;
+            if (e.pointerType === 'mouse' || e.button > 0) return;
+            var grip = e.target && e.target.closest ? e.target.closest('.site-sort-grip') : null;
+            if (!grip) return;
+            var card = cardFrom(grip);
+            if (!card) return;
+            var entry = entryOfNode(card);
+            if (!entry) return;
+            var group = groupRow(card);
+            if (!group || !entry.el.contains(group)) return;
+            e.preventDefault();
+            e.stopPropagation();
+            clearDropHints();
+            state.dragged = card;
+            state.dragCat = entry.name;
+            state.dragGroup = group;
+            state.dragSnapshot = idsOfRow(group);
+            state.dragSubcat = subcatOf(card);
+            card.classList.add('site-sort-dragging');
+            var box = card.querySelector('.site-card-box');
+            if (box) box.classList.add('site-sort-dragging');
+            var prevPE = card.style.pointerEvents;
+            card.style.pointerEvents = 'none';   // 让 elementFromPoint 命中下方的卡片
+            pointerDrag = { id: e.pointerId, card: card, prevPE: prevPE };
+            document.addEventListener('pointermove', onPointerMove, { capture: true, passive: false });
+            document.addEventListener('pointerup', onPointerUp, true);
+            document.addEventListener('pointercancel', onPointerCancel, true);
+        }
+
+        function onPointerMove(e) {
+            if (!pointerDrag || e.pointerId !== pointerDrag.id || !state.dragged) return;
+            e.preventDefault();
+            // 靠近视口上下边缘时自动滚动,长分类也能一路拖到底
+            var vh = window.innerHeight || document.documentElement.clientHeight;
+            if (e.clientY < 72) window.scrollBy(0, -12);
+            else if (e.clientY > vh - 72) window.scrollBy(0, 12);
+            var under = document.elementFromPoint(e.clientX, e.clientY);
+            var card = under && under.closest ? under.closest('[data-site-item][data-id]') : null;
+            if (!card || card === state.dragged) return;
+            var entry = entryOfNode(card);
+            if (!entry || entry.name !== state.dragCat) return;
+            var group = groupRow(card);
+            if (!group || group !== state.dragGroup) return;
+            var rect = card.getBoundingClientRect();
+            var after = (e.clientX - rect.left) > rect.width / 2;
+            clearDropHints();
+            card.classList.add(after ? 'site-sort-drop-after' : 'site-sort-drop-before');
+            if (after) {
+                if (card.nextElementSibling !== state.dragged) {
+                    card.parentNode.insertBefore(state.dragged, card.nextSibling);
+                }
+            } else if (state.dragged.nextElementSibling !== card) {
+                card.parentNode.insertBefore(state.dragged, card);
+            }
+        }
+
+        function finishPointerDrag(cancelled) {
+            var pd = pointerDrag;
+            if (!pd) return;
+            pointerDrag = null;
+            document.removeEventListener('pointermove', onPointerMove, true);
+            document.removeEventListener('pointerup', onPointerUp, true);
+            document.removeEventListener('pointercancel', onPointerCancel, true);
+            if (pd.card) {
+                if (pd.prevPE) pd.card.style.pointerEvents = pd.prevPE;
+                else pd.card.style.removeProperty('pointer-events');
+            }
+            if (cancelled) {
+                var card = state.dragged;
+                var group = state.dragGroup;
+                var snapshot = state.dragSnapshot;
+                clearDropHints();
+                if (card) {
+                    card.classList.remove('site-sort-dragging');
+                    var box = card.querySelector('.site-card-box');
+                    if (box) box.classList.remove('site-sort-dragging');
+                }
+                if (group && snapshot) restoreRow(group, snapshot);
+                state.dragged = null;
+                state.dragCat = '';
+                state.dragGroup = null;
+                state.dragSnapshot = [];
+                state.dragSubcat = '';
+                return;
+            }
+            onDragEnd();
+        }
+
+        function onPointerUp(e) {
+            if (!pointerDrag || e.pointerId !== pointerDrag.id) return;
+            finishPointerDrag(false);
+        }
+
+        function onPointerCancel(e) {
+            if (!pointerDrag || e.pointerId !== pointerDrag.id) return;
+            finishPointerDrag(true);
+        }
+
+        function abortPointerDrag() {
+            var pd = pointerDrag;
+            if (!pd) return;
+            pointerDrag = null;
+            document.removeEventListener('pointermove', onPointerMove, true);
+            document.removeEventListener('pointerup', onPointerUp, true);
+            document.removeEventListener('pointercancel', onPointerCancel, true);
+            if (pd.card) {
+                if (pd.prevPE) pd.card.style.pointerEvents = pd.prevPE;
+                else pd.card.style.removeProperty('pointer-events');
+            }
+        }
+
+        hub.addEventListener('pointerdown', startPointerDrag, true);
         hub.addEventListener('dragstart', onDragStart, true);
         hub.addEventListener('dragover', onDragOver, true);
         hub.addEventListener('drop', onDrop, true);

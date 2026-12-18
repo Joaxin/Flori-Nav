@@ -29,10 +29,12 @@ load_env_file(_ENV_FILE, os.environ)
 # 「主人页有 X」这类用例一次假失败 300+ 条，而且和提交内容无关，别人复现不了。
 # 测试走内存 SQLite、不碰线上数据，这类环境开关也应回到"未配置"的默认态：
 #   - NAV_WRITE_TOKEN：要令牌的用例自己 patch 环境变量
-#     （见 tests_nav_identity / tests_nav_link_fix / tests_nav_quiz）；
+#     （见 tests_nav_guest / tests_nav_sites）；
 #   - NAV_MINIFIED_JS：构建期产物开关，本机跑过一次 build 之后会一直生效，
 #     让「测试默认用可读源码」的断言失效（tests_nav_markup）。
 _TEST_RUN = ('test' in sys.argv) or any('pytest' in str(a) for a in sys.argv[:2])
+# 测试运行器:仅 nav 域测试时跳过重复系统检查,多核默认 2 worker(见文件说明)。
+TEST_RUNNER = 'config.test_runner.FastTestRunner'
 if _TEST_RUN:
     for _env_key in ('NAV_WRITE_TOKEN', 'NAV_MINIFIED_JS'):
         os.environ.pop(_env_key, None)

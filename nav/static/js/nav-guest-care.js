@@ -1,9 +1,5 @@
-/* 访客本机保养维护(线 C,2026-11-20):
-   保养分组视图(失败 / 未测 / 从未点击 / 久未访问 / 归档)、体检记录回写、
-   URL 卫生扫描(先预览后批量应用)。
-   只读写这台浏览器的本机书签(window.navGuestLocal 冻结 API),不调任何服务端接口;
-   探测复用 navGuestAi.probe(no-cors,拿不到可靠状态码就不伪造 code)。
-   对外:window.navGuestCare.open。 */
+/* 访客本机保养维护：分组视图、体检记录回写、URL 卫生扫描。只读写本机书签（navGuestLocal），不调服务端接口。
+   探测复用 navGuestAi.probe；对外：window.navGuestCare.open。 */
 (function () {
     'use strict';
     if (!window.NAV_GUEST_MODE) return;
@@ -75,12 +71,17 @@
     }
 
     // ---------- 保养分组 ----------
+    function isEn() {
+        try { return !!(window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en'); }
+        catch (e) { return false; }
+    }
+    function t(zh, en) { return isEn() ? en : zh; }
     var GROUP_META = [
-        { key: 'dead', title: '体检失败', hint: '最近一次本机探测打不开' },
-        { key: 'untested', title: '尚未体检', hint: '还没有本机体检记录' },
-        { key: 'never', title: '从未点击', hint: '导入后一次都没打开过' },
-        { key: 'stale', title: '久未访问', hint: '按本机时间戳估算,超过 ' + STALE_DAYS + ' 天未更新' },
-        { key: 'archived', title: '归档 / 休眠', hint: '已归档,可在下方搜索并逐条唤醒' }
+        { key: 'dead', title: '体检失败', titleEn: 'Check failed', hint: '最近一次本机探测打不开', hintEn: 'Could not be opened in the latest local check' },
+        { key: 'untested', title: '尚未体检', titleEn: 'Not checked yet', hint: '还没有本机体检记录', hintEn: 'No local check record yet' },
+        { key: 'never', title: '从未点击', titleEn: 'Never clicked', hint: '导入后一次都没打开过', hintEn: 'Never opened since import' },
+        { key: 'stale', title: '久未访问', titleEn: 'Not visited recently', hint: '按本机时间戳估算,超过 ' + STALE_DAYS + ' 天未更新', hintEn: 'Estimated from local timestamps; not updated for over ' + STALE_DAYS + ' days' },
+        { key: 'archived', title: '归档 / 休眠', titleEn: 'Archived / dormant', hint: '已归档,可在下方搜索并逐条唤醒', hintEn: 'Archived; search below and restore one by one' }
     ];
 
     function groupsOf(s) {
@@ -145,6 +146,16 @@
         renderGroups();
     }
 
+    var CARE_FOLD_KEY = 'navGuestCareCollapsed';
+    function careFoldRead() {
+        try {
+            var o = JSON.parse(localStorage.getItem(CARE_FOLD_KEY) || '{}');
+            return (o && typeof o === 'object') ? o : {};
+        } catch (e) { return {}; }
+    }
+    function careFoldWrite(st) {
+        try { localStorage.setItem(CARE_FOLD_KEY, JSON.stringify(st)); } catch (e) {}
+    }
     function renderGroups() {
         var box = document.getElementById('ngcGroups');
         if (!box) return;
@@ -155,21 +166,26 @@
             groupsOf(s).forEach(function (k) { groups[k].push(s); });
         });
         var kw = archiveFilter.trim().toLowerCase();
+        var fold = careFoldRead();
         var html = '';
         GROUP_META.forEach(function (meta) {
             var list = groups[meta.key];
             if (meta.key === 'archived') list = list.filter(function (s) { return matchesFilter(s, kw); });
             if (!list.length && meta.key !== 'archived') return;
-            html += '<div class="ngc-group">'
-                + '<div class="ngc-group-title"><span>' + esc(meta.title) + '</span>'
-                + '<span class="ngc-group-count">' + list.length + '</span></div>'
-                + '<div class="ngc-group-hint">' + esc(meta.hint) + '</div>';
+            var explicit = Object.prototype.hasOwnProperty.call(fold, meta.key);
+            var closed = explicit ? !!fold[meta.key] : (meta.key === 'archived' && !list.length);
+            html += '<div class="ngc-group' + (closed ? ' is-collapsed' : '') + '" data-ngc-group="' + meta.key + '">'
+                + '<button type="button" class="ngc-group-title" data-ngc-fold="' + meta.key + '" aria-expanded="' + (closed ? 'false' : 'true') + '">'
+                + '<i class="fas fa-chevron-down ngc-fold-chev"></i><span>' + esc(t(meta.title, meta.titleEn)) + '</span>'
+                + '<span class="ngc-group-count">' + list.length + '</span></button>'
+                + '<div class="ngc-group-body">'
+                + '<div class="ngc-group-hint">' + esc(t(meta.hint, meta.hintEn)) + '</div>';
             if (!list.length) {
-                html += '<div class="ngc-empty small text-muted">没有匹配的书签。</div>';
+                html += '<div class="ngc-empty small text-muted">' + esc(t('没有匹配的书签。', 'No matching bookmarks.')) + '</div>';
             } else {
                 list.forEach(function (s) { html += rowHtml(s); });
             }
-            html += '</div>';
+            html += '</div></div>';
         });
         box.innerHTML = html;
     }
@@ -373,10 +389,7 @@
     }
 
     // ---------- 视图容器(2026-11-27 对齐主人「体检篮」三页签) ----------
-    /* 主人把「保养 / URL 卫生」放在体检篮抽屉的第 2、3 个页签里,访客原来自己开了一个
-       「本机保养维护」抽屉(三颗散按钮),同一功能两个窗口、页签样式也不一样。
-       现在这里只出内容,壳子交给体检篮:mount(host, 'care'|'url') 挂进对应页签,
-       「链接检测 / AI 提示词」按主人做法单独一个 modal(菜单入口同名)。 */
+    /* 只出内容，壳子交给体检篮：mount(host, 'care'|'url') 挂进对应页签；链接检测 / AI 提示词单独 modal。 */
     function ensureViews() {
         if (viewsWrap) return viewsWrap;
         viewsWrap = document.createElement('div');
@@ -399,7 +412,6 @@
             linkModal.className = 'modal fade';
             linkModal.id = 'navGuestLinkModal';
             linkModal.tabIndex = -1;
-            linkModal.setAttribute('data-no-resize', '1');
             linkModal.innerHTML =
                 '<div class="modal-dialog modal-lg modal-dialog-centered">' +
                 '<div class="modal-content">' +
@@ -438,6 +450,19 @@
     }
 
     function onCareClick(ev) {
+        var fold = ev.target.closest('[data-ngc-fold]');
+        if (fold) {
+            var key = fold.getAttribute('data-ngc-fold');
+            var grp = fold.closest('.ngc-group');
+            if (!grp || !key) return;
+            var on = !grp.classList.contains('is-collapsed');
+            grp.classList.toggle('is-collapsed', on);
+            fold.setAttribute('aria-expanded', on ? 'false' : 'true');
+            var st = careFoldRead();
+            st[key] = on ? 1 : 0;
+            careFoldWrite(st);
+            return;
+        }
         var btn = ev.target.closest('[data-ngc-act]');
         if (!btn) return;
         var row = btn.closest('[data-url]');

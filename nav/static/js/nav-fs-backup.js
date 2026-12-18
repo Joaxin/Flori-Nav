@@ -1,16 +1,6 @@
-/* 访客「文件夹备份」(2026-11-21):
-   用浏览器自带的 File System Access API(window.showDirectoryPicker)指定一个本地文件夹,
-   把整包备份直接写进去;也能列出文件夹里的备份读回来恢复。
-   —— 不是 WebDAV,不经过任何服务器:文件落在用户自己选的目录里。
-
-   与 nav-backup.js 的分工:
-   - 备份内容仍由 navBackup.collect() 生成,格式与「整包备份」完全一致;
-   - 这里只管「写进文件夹 / 从文件夹读出」;
-   - 目录句柄存在独立的 IndexedDB(pinsflora-nav-fs),不放进 navStore,
-     否则整包备份会把一个不可 JSON 序列化的 DirectoryHandle 也收进去。
-
-   对外:window.navFsBackup = {supported, save, open, choose, refresh, forget, folderName}
-*/
+/* 访客「文件夹备份」：用 showDirectoryPicker 把 navBackup.collect() 的整包写入本地文件夹或从中恢复，不经服务器。
+   目录句柄单独存 IndexedDB(pinsflora-nav-fs)，不放进 navStore，避免整包备份收集不可序列化句柄。
+   对外：window.navFsBackup = {supported, save, open, choose, refresh, forget, folderName}。 */
 (function () {
     'use strict';
     if (!window.NAV_GUEST_MODE) return;
@@ -364,7 +354,6 @@
         modal.className = 'modal fade';
         modal.id = 'navFsBackupModal';
         modal.tabIndex = -1;
-        modal.setAttribute('data-no-resize', '1');
         modal.innerHTML =
             '<div class="modal-dialog modal-lg modal-dialog-scrollable">' +
             '<div class="modal-content">' +

@@ -1,5 +1,4 @@
-/* 农历换算库(公历↔农历,覆盖 1900-2100),搬自本机 luna_blog web-tools/life-tools/js-calendar-converter.js
-   (经典 calendar.js,作者 jjonline,MIT;pet.js 用它实时计算农历节日,不再按年硬编码)。*/
+/* 农历换算库（公历↔农历，1900-2100；calendar.js / jjonline，MIT），供 pet.js 实时计算农历节日 */
 var calendar = (function () {
   'use strict';
 
@@ -33,7 +32,7 @@ var calendar = (function () {
   //2030-2039
   0x0b5a0, 0x056d0, 0x055b2, 0x049b0, 0x0a577, 0x0a4b0, 0x0aa50, 0x1b255, 0x06d20, 0x0ada0,
   //2040-2049
-  /**Add By JJonline@JJonline.Cn**/
+  /** Add By JJonline@JJonline.Cn* */
   0x14b63, 0x09370, 0x049f8, 0x04970, 0x064b0, 0x168a6, 0x0ea50, 0x06aa0, 0x1a6c4, 0x0aae0,
   //2050-2059
   0x092e0, 0x0d2e3, 0x0c960, 0x0d557, 0x0d4a0, 0x0da50, 0x05d55, 0x056a0, 0x0a6d0, 0x055d4,
@@ -44,7 +43,7 @@ var calendar = (function () {
   //2080-2089
   0x0e968, 0x0d520, 0x0daa0, 0x16aa6, 0x056d0, 0x04ae0, 0x0a9d4, 0x0a2d0, 0x0d150, 0x0f252,
   //2090-2099
-  /**Add By Lofanmi**/
+  /** Add By Lofanmi* */
   0x0d520, 0x0db27, 0x0b5a0, 0x055d0, 0x04db5, 0x049b0, 0x0a4b0, 0x0d4b4, 0x0aa50, 0x0b559,
   //2100-2109
   0x06d20, 0x0ad60, 0x05766, 0x09370, 0x04970, 0x06974, 0x054b0, 0x06a50, 0x07a53, 0x06aa0,
@@ -228,12 +227,7 @@ var calendar = (function () {
   0x150d6 // 3000
   ];
 
-  // 注意: 2057年
-  // 错误: 0x06b20,2057-09-28（八月三十）2057-10-27（九月廿九）
-  // 正确: 0x06aa0,2057-09-28（九月初一）2057-10-27（九月三十）
-  //
-  // https://www.hko.gov.hk/tc/gts/time/conversion1_text.htm
-  // https://www.hko.gov.hk/tc/gts/time/calendar/text/files/T2057c.txt
+  // 2057 年修正为 0x06aa0（九月初一→九月三十），见香港天文台历表 T2057c.txt
 
   var solarMonth = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -341,128 +335,52 @@ var calendar = (function () {
   var nStr2 = ["\u521D", "\u5341", "\u5EFF", "\u5345"];
   var nStr3 = ["\u6B63", "\u4E8C", "\u4E09", "\u56DB", "\u4E94", "\u516D", "\u4E03", "\u516B", "\u4E5D", "\u5341", "\u51AC", "\u814A"];
 
-  /**
-   * @1900-3000区间内的公历、农历互转
-   * @charset UTF-8
-   * @Author  Jea杨(JJonline@JJonline.Cn)
-   * @Time    2014-7-21
-   * @Time    2016-8-13 Fixed 2033hex、Attribution Annals
-   * @Time    2016-9-25 Fixed lunar LeapMonth Param Bug
-   * @Time    2017-7-24 Fixed use getTerm Func Param Error.use solar year,NOT lunar year
-   * @Version 1.0.3
-   * @公历转农历：calendar.solar2lunar(1987,11,01); //[you can ignore params of prefix 0]
-   * @农历转公历：calendar.lunar2solar(1987,09,10); //[you can ignore params of prefix 0]
-   */
+  /** 说明 */
 
   var calendar = {
-    /**
-     * 农历1900-3000的闰大小信息表
-     * @Array Of Property
-     * @return Hex
-     */
+    /** 农历1900-3000的闰大小信息表 */
     lunarInfo: lunarInfo,
-    /**
-     * 公历每个月份的天数普通表
-     * @Array Of Property
-     * @return Number
-     */
+    /** 公历每个月份的天数普通表 */
     solarMonth: solarMonth,
-    /**
-     * 天干地支之天干速查表
-     * @Array Of Property trans["甲","乙","丙","丁","戊","己","庚","辛","壬","癸"]
-     * @return Cn string
-     */
+    /** 天干地支之天干速查表 */
     Gan: Gan,
-    /**
-     * 天干地支之地支速查表
-     * @Array Of Property
-     * @trans["子","丑","寅","卯","辰","巳","午","未","申","酉","戌","亥"]
-     * @return Cn string
-     */
+    /** 天干地支之地支速查表 */
     Zhi: Zhi,
-    /**
-     * 天干地支之地支速查表<=>生肖
-     * @Array Of Property
-     * @trans["鼠","牛","虎","兔","龙","蛇","马","羊","猴","鸡","狗","猪"]
-     * @return Cn string
-     */
+    /** 天干地支之地支速查表<=>生肖 */
     Animals: ChineseZodiac,
-    /**
-     * 阳历节日
-     */
+    /** 阳历节日 / */
     festival: festival,
-    /**
-     * 农历节日
-     */
+    /** 农历节日 / */
     lFestival: lFestival,
-    /**
-     * 24节气速查表
-     * @Array Of Property
-     * @trans["小寒","大寒","立春","雨水","惊蛰","春分","清明","谷雨","立夏","小满","芒种","夏至","小暑","大暑","立秋","处暑","白露","秋分","寒露","霜降","立冬","小雪","大雪","冬至"]
-     * @return Cn string
-     */
+    /** 24节气速查表 */
     solarTerm: solarTerm,
-    /**
-     * 1900-3000各年的24节气日期速查表
-     * @Array Of Property
-     * @return 0x string For splice
-     */
+    /** 1900-3000各年的24节气日期速查表 */
     sTermInfo: sTermInfo,
-    /**
-     * 数字转中文速查表
-     * @Array Of Property
-     * @trans ['日','一','二','三','四','五','六','七','八','九','十']
-     * @return Cn string
-     */
+    /** 数字转中文速查表 */
     nStr1: nStr1,
-    /**
-     * 日期转农历称呼速查表
-     * @Array Of Property
-     * @trans ['初','十','廿','卅']
-     * @return Cn string
-     */
+    /** 日期转农历称呼速查表 */
     nStr2: nStr2,
-    /**
-     * 月份转农历称呼速查表
-     * @Array Of Property
-     * @trans ['正','一','二','三','四','五','六','七','八','九','十','冬','腊']
-     * @return Cn string
-     */
+    /** 月份转农历称呼速查表 */
     nStr3: nStr3,
-    /**
-     * 返回默认定义的阳历节日
-     */
+    /** 返回默认定义的阳历节日 / */
     getFestival: function getFestival() {
       return this.festival;
     },
-    /**
-     * 返回默认定义的内容里节日
-     */
+    /** 返回默认定义的内容里节日 / */
     getLunarFestival: function getLunarFestival() {
       return this.lFestival;
     },
-    /**
-     *
-     * @param param {Object} 按照festival的格式输入数据，设置阳历节日
-     */
+    /** setFestival */
     setFestival: function setFestival() {
       var param = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : {};
       this.festival = param;
     },
-    /**
-     *
-     * @param param {Object} 按照lFestival的格式输入数据，设置农历节日
-     */
+    /** setLunarFestival */
     setLunarFestival: function setLunarFestival() {
       var param = arguments.length > 0 && arguments[0] !== undefined ? arguments[0] : {};
       this.lFestival = param;
     },
-    /**
-     * 返回农历y年一整年的总天数
-     * @param y lunar Year
-     * @return Number
-     * @eg:var count = calendar.lYearDays(1987) ;//count=387
-     */
+    /** 返回农历y年一整年的总天数 */
     lYearDays: function lYearDays(y) {
       var i,
         sum = 348;
@@ -471,48 +389,26 @@ var calendar = (function () {
       }
       return sum + this.leapDays(y);
     },
-    /**
-     * 返回农历y年闰月是哪个月；若y年没有闰月 则返回0
-     * @param y lunar Year
-     * @return Number (0-12)
-     * @eg:var leapMonth = calendar.leapMonth(1987) ;//leapMonth=6
-     */
+    /** 返回农历y年闰月是哪个月；若y年没有闰月 则返回0 */
     leapMonth: function leapMonth(y) {
       //闰字编码 \u95f0
       return this.lunarInfo[y - 1900] & 0xf;
     },
-    /**
-     * 返回农历y年闰月的天数 若该年没有闰月则返回0
-     * @param y lunar Year
-     * @return Number (0、29、30)
-     * @eg:var leapMonthDay = calendar.leapDays(1987) ;//leapMonthDay=29
-     */
+    /** 返回农历y年闰月的天数 若该年没有闰月则返回0 */
     leapDays: function leapDays(y) {
       if (this.leapMonth(y)) {
         return this.lunarInfo[y - 1900] & 0x10000 ? 30 : 29;
       }
       return 0;
     },
-    /**
-     * 返回农历y年m月（非闰月）的总天数，计算m为闰月时的天数请使用leapDays方法
-     * @param y lunar Year
-     * @param m lunar Month
-     * @return Number (-1、29、30)
-     * @eg:var MonthDay = calendar.monthDays(1987,9) ;//MonthDay=29
-     */
+    /** 返回农历y年m月（非闰月）的总天数，计算m为闰月时的天数请使用leapDays方法 */
     monthDays: function monthDays(y, m) {
       if (m > 12 || m < 1) {
         return -1;
       } //月份参数从1至12，参数错误返回-1
       return this.lunarInfo[y - 1900] & 0x10000 >> m ? 30 : 29;
     },
-    /**
-     * 返回公历(!)y年m月的天数
-     * @param y solar Year
-     * @param m solar Month
-     * @return Number (-1、28、29、30、31)
-     * @eg:var solarMonthDay = calendar.leapDays(1987) ;//solarMonthDay=30
-     */
+    /** 返回公历(!)y年m月的天数 */
     solarDays: function solarDays(y, m) {
       if (m > 12 || m < 1) {
         return -1;
@@ -525,11 +421,7 @@ var calendar = (function () {
         return this.solarMonth[ms];
       }
     },
-    /**
-     * 农历年份转换为干支纪年
-     * @param  lYear 农历年的年份数
-     * @return Cn string
-     */
+    /** 农历年份转换为干支纪年 */
     toGanZhiYear: function toGanZhiYear(lYear) {
       var ganKey = (lYear - 3) % 10;
       var zhiKey = (lYear - 3) % 12;
@@ -537,33 +429,18 @@ var calendar = (function () {
       if (zhiKey === 0) zhiKey = 12; //如果余数为0则为最后一个地支
       return this.Gan[ganKey - 1] + this.Zhi[zhiKey - 1];
     },
-    /**
-     * 公历月、日判断所属星座
-     * @return Cn string
-     * @param cMonth
-     * @param cDay
-     */
+    /** 公历月、日判断所属星座 */
     toAstro: function toAstro(cMonth, cDay) {
       var s = "\u6469\u7FAF\u6C34\u74F6\u53CC\u9C7C\u767D\u7F8A\u91D1\u725B\u53CC\u5B50\u5DE8\u87F9\u72EE\u5B50\u5904\u5973\u5929\u79E4\u5929\u874E\u5C04\u624B\u6469\u7FAF";
       var arr = [20, 19, 21, 21, 21, 22, 23, 23, 23, 23, 22, 22];
       var start = cMonth * 2 - (cDay < arr[cMonth - 1] ? 2 : 0);
       return s.slice(start, start + 2) + "\u5EA7"; //座
     },
-    /**
-     * 传入offset偏移量返回干支
-     * @param offset 相对甲子的偏移量
-     * @return Cn string
-     */
+    /** 传入offset偏移量返回干支 */
     toGanZhi: function toGanZhi(offset) {
       return this.Gan[offset % 10] + this.Zhi[offset % 12];
     },
-    /**
-     * 传入公历(!)y年获得该年第n个节气的公历日期
-     * @param y y公历年(1900-3000)
-     * @param n n二十四节气中的第几个节气(1~24)；从n=1(小寒)算起
-     * @return day Number
-     * @eg:var _24 = calendar.getTerm(1987,3) ;//_24=4;意即1987年2月4日立春
-     */
+    /** 传入公历(!)y年获得该年第n个节气的公历日期 */
     getTerm: function getTerm(y, n) {
       if (y < 1900 || y > 3000 || n < 1 || n > 24) {
         return -1;
@@ -576,12 +453,7 @@ var calendar = (function () {
       }
       return parseInt(_calcDay[n - 1]);
     },
-    /**
-     * 传入农历数字月份返回汉语通俗表示法
-     * @param m lunar month
-     * @return Cn string
-     * @eg:var cnMonth = calendar.toChinaMonth(12) ;//cnMonth='腊月'
-     */
+    /** 传入农历数字月份返回汉语通俗表示法 */
     toChinaMonth: function toChinaMonth(m) {
       // 月 => \u6708
       if (m > 12 || m < 1) {
@@ -591,12 +463,7 @@ var calendar = (function () {
       s += "\u6708"; //加上月字
       return s;
     },
-    /**
-     * 传入农历日期数字返回汉字表示法
-     * @param d lunar day
-     * @return Cn string
-     * @eg:var cnDay = calendar.toChinaDay(21) ;//cnMonth='廿一'
-     */
+    /** 传入农历日期数字返回汉字表示法 */
     toChinaDay: function toChinaDay(d) {
       //日 => \u65e5
       var s;
@@ -616,24 +483,11 @@ var calendar = (function () {
       }
       return s;
     },
-    /**
-     * 年份转生肖[!仅能大致转换] => 精确划分生肖分界线是“立春”
-     * @param y year
-     * @return Cn string
-     * @eg:var animal = calendar.getAnimal(1987) ;//animal='兔'
-     */
+    /** 年份转生肖[!仅能大致转换] => 精确划分生肖分界线是“立春” */
     getAnimal: function getAnimal(y) {
       return this.Animals[(y - 4) % 12];
     },
-    /**
-     * 传入阳历年月日获得详细的公历、农历object信息 <=>JSON
-     * !important! 公历参数区间1900.1.31~3000.12.31
-     * @param yPara  solar year
-     * @param mPara  solar month
-     * @param dPara  solar day
-     * @return JSON object
-     * @eg:console.log(calendar.solar2lunar(1987,11,01));
-     */
+    /** 传入阳历年月日获得详细的公历、农历object信息 <=>JSON !important! 公历参数区间1900.1.31~3000.12.31 */
     solar2lunar: function solar2lunar(yPara, mPara, dPara) {
       var y = parseInt(yPara);
       var m = parseInt(mPara);
@@ -726,8 +580,7 @@ var calendar = (function () {
       var sm = m - 1;
       var gzY = this.toGanZhiYear(year);
 
-      // 当月的两个节气
-      // bugfix-2017-7-24 11:03:38 use lunar Year Param `y` Not `year`
+      // 当月两个节气（用农历年 y，不用公历年）
       var firstNode = this.getTerm(y, m * 2 - 1); //返回当月「节」为几日开始
       var secondNode = this.getTerm(y, m * 2); //返回当月「节」为几日开始
 
@@ -760,11 +613,7 @@ var calendar = (function () {
       var festivalDate = m + '-' + d;
       var lunarFestivalDate = month + '-' + day;
 
-      // bugfix https://github.com/jjonline/calendar.js/issues/29
-      // 农历节日修正：农历12月小月则29号除夕，大月则30号除夕
-      // 此处取巧修正：当前为农历12月29号时增加一次判断并且把lunarFestivalDate设置为12-30以正确取得除夕
-      // 天朝农历节日遇闰月过前不过后的原则，此处取农历12月天数不考虑闰月
-      // 农历闰12月在本工具支持的200年区间内仅1574年出现
+      // 除夕修正（issue #29）：12 月小月 29 号即除夕；闰月过节过前不过后，闰十二月可忽略
       if (month === 12 && day === 29 && this.monthDays(year, month) === 29) {
         lunarFestivalDate = '12-30';
       }
@@ -794,16 +643,7 @@ var calendar = (function () {
         'astro': astro
       };
     },
-    /**
-     * 传入农历年月日以及传入的月份是否闰月获得详细的公历、农历object信息 <=>JSON
-     * !important! 参数区间1900.1.31~3000.12.1
-     * @param y  lunar year
-     * @param m  lunar month
-     * @param d  lunar day
-     * @param isLeapMonth  lunar month is leap or not.[如果是农历闰月第四个参数赋值true即可]
-     * @return JSON object
-     * @eg:console.log(calendar.lunar2solar(1987,9,10));
-     */
+    /** 传入农历年月日以及传入的月份是否闰月获得详细的公历、农历object信息 <=>JSON !important! 参数区间1900.1.31~3000.12.1 */
     lunar2solar: function lunar2solar(y, m, d, isLeapMonth) {
       y = parseInt(y);
       m = parseInt(m);
@@ -819,8 +659,7 @@ var calendar = (function () {
       } //超出了最大极限值
       var day = this.monthDays(y, m);
       var _day = day;
-      //bugFix 2016-9-25
-      //if month is leap, _day use leapDays method
+      // 闰月用 leapDays() 取天数
       if (isLeapMonth) {
         _day = this.leapDays(y, m);
       }

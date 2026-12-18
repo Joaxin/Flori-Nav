@@ -193,7 +193,7 @@ class NavWriteTokenTests(TestCase):
     def test_get_never_restricted(self):
         """GET 不会 403:没带令牌只是**降级成访客只读页**,不是拒绝访问。
 
-        2026-11-21 单入口后,`/nav/` 的 GET 本身按角色分流(见 tests_nav_identity);
+        2026-11-21 单入口后,`/nav/` 的 GET 本身按角色分流(见 tests_nav_guest);
         这里守的是"读请求永不 403"这条底线,不再断言它一定是主人页。
         """
         resp = self.client.get(reverse('nav_sites'))

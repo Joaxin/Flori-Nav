@@ -1,17 +1,5 @@
-/* 超级搜索框(2026-11-13)
-   ----------------------------------------------------------------------------
-   背景:页面里原本两个搜索入口 —— 顶栏一个「过滤名称 / 域名 / 简介」、中间一个
-   「Enter 全网搜索」,占位符长到被截断,还得在提示语里教用户站内过滤该用哪个框。
-   现在只剩中间这一个:打字即筛站内卡片(沿用 stars-filter.js 已有的索引管道,
-   不重写一套匹配逻辑),同时就地弹出匹配面板;不选结果直接 Enter 才走全网搜索。
-
-   分工:
-     · 站内过滤的真身仍是 stars-filter.js 的 #navSearch 管道 —— 这里只把输入值镜像进去,
-       所以「多词 AND、标签组合、空分类隐藏、无结果提示」全都原样复用。
-     · 面板只是同一个匹配结果的可视化:第一行永远是「用 X 搜索」,下面最多 6 个站内命中。
-     · 打开站点走真实卡片 click(点击埋点、最近使用跟着生效；子页从卡片胶囊打开),
-       不是另开一个 window.open —— 否则右键菜单里那套行为会对不上。
-*/
+/* 超级搜索框：输入镜像进 stars-filter.js 的 #navSearch 管道（复用多词 AND / 标签 / 空分类隐藏），并弹出匹配面板。
+   首行「用 X 搜索」，最多 6 个站内命中；打开站点走真实卡片 click（埋点/最近使用/子页一致），不另开 window.open。 */
 (function () {
     'use strict';
 
@@ -22,6 +10,19 @@
     var pendingValue = null;
 
     var $q = null, $form = null, $panel = null, $mirror = null;
+
+    function T(zh, en) {
+        try {
+            if (window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return en;
+        } catch (e) { /* 取不到语言就中文 */ }
+        return zh;
+    }
+    function aiFindAvailable() {
+        if (window.NAV_GUEST_MODE || !document.getElementById('navAiModal')) return false;
+        // 未配置 AI 时「增强型 AI 找站」静默隐藏;独立入口仍在 AI 菜单里(带未配置徽章)
+        try { return !!(typeof NAV_SITE_URLS !== 'undefined' && NAV_SITE_URLS.aiConfigured); }
+        catch (e) { return false; }
+    }
 
     function hostOf(url) {
         try { return String(url || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/^www\./i, ''); }
@@ -43,10 +44,7 @@
         return true;
     }
 
-    /* 卡片 → {el, hay} 的清单:优先借用 stars-filter.js 已经建好的内存索引
-       (2026-11-14)。原来这里每次按键都 $('.nav-hub [data-site-item]').each + getAttribute
-       全量扫一遍 DOM,3000 站时单次按键就是几千次属性读取;而索引里的 hay 就是同一份
-       data-search,直接拿来做纯字符串匹配即可。索引缺失时退回 DOM 扫描(永不为空)。 */
+    /* 卡片清单：优先用 stars-filter.js 的内存索引（hay 即 data-search），缺失时退回 DOM 扫描 */
     function cardPool() {
         var idx = window.navFilterIndex && window.navFilterIndex();
         if (idx && idx.items && idx.items.length) return idx.items;
@@ -110,6 +108,15 @@
         list.forEach(function (it, i) {
             rowEl('fas fa-globe', it.name, hostOf(it.url), i).appendTo($frag);
         });
+        // 站内 0 命中 → 直接把关键词带进 AI 找站(2026-12-18):打通「找不到 → 发现并收录」
+        if (!list.length && aiFindAvailable()) {
+            $('<div class="nav-suggest__sep">').appendTo($frag);
+            $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-find="1">')
+                .append($('<i>').addClass('fas fa-wand-magic-sparkles'))
+                .append($('<span class="nav-suggest__t">').text(T('让 AI 帮我找「' + q + '」', 'Ask AI to find “' + q + '”')))
+                .append($('<span class="nav-suggest__u">').text(T('生成候选并测活', 'Generate & verify')))
+                .appendTo($frag);
+        }
         $('<div class="nav-suggest__hint">')
             .text(list.length ? '↑↓ 选择 · Enter 打开 · Esc 关闭' : '站内没有匹配,Enter 直接全网搜索')
             .appendTo($frag);
@@ -148,10 +155,7 @@
         $mirror = $('#navSearch');
         if (!$q.length || !$panel.length) return;
 
-        /* 打字 → 镜像进站内过滤管道 + 弹面板。
-           ⚠️ 输入法(拼音等)在组合期间也会不断触发 input:此时的值是拼音字母,
-           既不该过滤站内卡片、也不该弹"没有匹配"。所以组合期间整个跳过,
-           等 compositionend 再同步一次(2026-11-14 修)。 */
+        /* 打字 → 镜像进站内过滤 + 弹面板；⚠️ IME 组合期间（拼音）跳过，compositionend 后再同步 */
         var composing = false;
 
         function sync(v) {
@@ -196,6 +200,29 @@
 
         // 按下行时不能先失焦,否则 blur → hide 抢在 click 前面
         $panel.on('mousedown', function (e) { e.preventDefault(); });
+
+        function openAiFinder(q) {
+            var run = function () {
+                if (typeof window.navAiOpen !== 'function') return false;
+                var scene = document.getElementById('navAiScene');
+                if (scene) scene.value = q;
+                window.navAiOpen();
+                return true;
+            };
+            if (run()) return;
+            if (window.navLoadDeferred) window.navLoadDeferred();
+            var tries = 0;
+            var timer = setInterval(function () {
+                if (run() || ++tries > 60) clearInterval(timer);
+            }, 60);
+        }
+        $panel.on('click', '[data-ai-find]', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var q = String($q.val() || '').trim();
+            hide();
+            if (q) openAiFinder(q);
+        });
 
         $panel.on('click', '[data-row]', function () {
             var idx = parseInt(this.getAttribute('data-row'), 10);

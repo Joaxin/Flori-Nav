@@ -1,11 +1,46 @@
-# nav/tests_nav_sites.py
-"""站点增删改 / 层级 / 排序 / 归档恢复 / 标签与筛选(2026-11-07 从 nav/tests.py 按域拆出)。
+"""站点域测试(合并自原 tests_nav_sites / order / subcat3 / duplicates / seed_guard / site_index / link_fix / textfmt)。
 
-只跑本域:`python manage.py test nav.tests_nav_sites`;公共底座见 `tests_nav_common.py`。
+覆盖:站点增删改、层级与三级分类、排序、归档恢复、标签与筛选、重复扫描、
+内置种子保护、分类索引/三级树纯逻辑、链接修复端点、简介文本清洗。
 """
+
+import pathlib
+import json
+import os
+
 from django.test import override_settings
 from django.utils import timezone
+from django.conf import settings
+from django.test import TestCase
+from django.urls import reverse
+from .models import NavSite
+from .views_nav_base import _compose_nav_subcat
+from .views_nav_sites import _nav_dup_key
+from django.test import TestCase, override_settings
+from django.apps import apps
+from importlib import import_module
+from .nav_data import DEFAULT_SITES
+from .views_nav_base import _repair_split_builtins, _seed_nav_sites
+from types import SimpleNamespace
+from django.test import SimpleTestCase
+from .views_nav_sites import _build_subcat_tree, _collect_site_index
+from pathlib import Path
+from unittest import mock
+from .textfmt import tidy_description
+
 from .tests_nav_common import (
+    NAV_DIR,
+    nav_text,
+    read_text,
+    static_text,
+    strip_js_comments,
+    strip_css_comments,
+    strip_html_comments,
+    strip_django_comments,
+    strip_comments,
+    function_body,
+    slice_between,
+    css_rules,
     NavCategory,
     NavSite,
     SimpleUploadedFile,
@@ -19,7 +54,6 @@ from .tests_nav_common import (
     os,
     re,
     reverse,
-    static_text,
 )
 
 
@@ -30,9 +64,6 @@ class NavSiteTests(TestCase):
         from .views import _seed_nav_sites
         _seed_nav_sites()
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def test_site_card_endpoint_returns_single_card_html(self):
         """保存后原地重绘用的单卡接口(2026-12-13)。
@@ -93,15 +124,32 @@ class NavSiteTests(TestCase):
         self.assertIn('NAV_LAYOUT_SURVIVORS', js)
 
     def test_settings_view_tab_is_grouped(self):
-        """全部设置按 3 个 tab 分段:
-        外观=语言/配色/主题皮肤/壁纸/页面效果/桌宠,布局=卡片布局/卡片密度/卡片排序/显示内容/首页模块/目录与页面/交互,
-        维护=服务端数据/本机数据/游客页内容/访客准入/图标资产/内置站点 —— 共 18 段。"""
+        """全部设置按 4 个 tab 分段(2026-12-16 增「快捷键」,卡片标题用 nav-set-card-h 不占 nav-set-h 计数):
+        外观=语言/配色/主题皮肤/壁纸/动效与桌宠,布局=卡片布局/卡片密度/卡片排序/元素显隐/目录与页面,
+        快捷键=可配置列表/固定按键,维护=服务端数据/本机数据/游客页内容/访客准入/图标资产/内置站点 —— 共 16 段。"""
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        for label in ('语言', '配色', '主题皮肤', '壁纸', '卡片布局', '卡片密度', '卡片排序', '显示内容', '目录与页面',
-                      '交互', '页面效果', '首页模块',
+        for label in ('语言', '配色', '主题皮肤', '壁纸', '动效与桌宠', '卡片布局', '卡片密度', '卡片排序',
+                      '元素显隐', '目录与页面',
                       '服务端数据', '本机数据', '游客页内容', '访客准入', '图标资产', '内置站点'):
             self.assertIn('class="nav-set-h">' + label, html)
-        self.assertEqual(18, html.count('class="nav-set-h"'))
+        self.assertEqual(16, html.count('class="nav-set-h"'))
+        # 2026-12-18 精简:空「交互」卡删除;页面效果+桌宠合并;显示内容+首页模块合并
+        self.assertNotIn('class="nav-set-h">交互', html)
+        self.assertNotIn('class="nav-set-h">页面效果', html)
+        self.assertNotIn('class="nav-set-h">显示内容', html)
+        self.assertNotIn('class="nav-set-h">首页模块', html)
+        # 维护 Tab:分类顺序/站点顺序合并为「顺序整理」分段切换,原有控件 id 全部保留
+        sort_seg = html.split('id="setTabSort"', 1)[1].split('id="navBasketDrawer"', 1)[0]
+        self.assertIn('id="navOrderTabGroup"', sort_seg)
+        self.assertIn('id="navOrderCatPane"', sort_seg)
+        self.assertIn('id="navOrderSitePane"', sort_seg)
+        for cid in ('catOrderList', 'catOrderSave', 'catOrderReset',
+                    'siteOrderCatSelect', 'siteOrderGroupSelect', 'siteOrderLeafSelect',
+                    'siteOrderList', 'siteOrderSave', 'siteOrderReset'):
+            self.assertIn('id="%s"' % cid, sort_seg)
+        # 外观 Tab:合并后的「动效与桌宠」带宠物设置快捷入口
+        self.assertIn('id="navOpenPetSettings"', html)
+        self.assertIn('宠物设置…', html)
 
     def test_theme_and_layout_presets_have_wireframe_thumbnails(self):
         """2026-12-12:皮肤 / 布局预设不再只有文字,每个按钮都有 CSS 线框缩略图。"""
@@ -122,7 +170,7 @@ class NavSiteTests(TestCase):
         """设置收为 3 个页签后,每个页签仍走卡片网格;居中双栏,抽屉单列。"""
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         boundaries = [('setTabView', 'setTabContent'),
-                      ('setTabContent', 'setTabSort'), ('setTabSort', None)]
+                      ('setTabContent', 'setTabKeys'), ('setTabKeys', 'setTabSort'), ('setTabSort', None)]
         for start, end in boundaries:
             segment = html.split('id="%s"' % start, 1)[1]
             if end:
@@ -176,6 +224,9 @@ class NavSiteTests(TestCase):
         self.assertIn('js/nav-ux.js', html)
         self.assertIn('updateSpy', ux)
         self.assertIn('site-new-dot', ux)
+        self.assertIn('font-size: .6rem', css)
+        self.assertIn("dot.textContent = 'NEW'", ux)
+        self.assertIn('margin-left: 5px', css)
         self.assertIn('#navBackTop.show', css)
         self.assertIn('.nav-toc .toc-scroll a.active', css)
 
@@ -228,16 +279,34 @@ class NavSiteTests(TestCase):
         self.assertIn("tocEl.getBoundingClientRect().width", js)
         self.assertIn("setProperty('--toc-w'", js)
     def test_view_and_identity_moved_to_main_toolbar(self):
-        """2026-12-12:标签/多选/身份从「···」上移到主区视图条,菜单只留低频动作。"""
+        """2026-12-18:标签/多选留在主区视图条;身份徽章移回顶栏统计旁,视图条只留卡片动作。"""
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('id="navViewBar"', html)
-        for bid in ('navTagFilterBtn', 'navBulkToggle', 'navIdentityBtn'):
+        for bid in ('navTagFilterBtn', 'navBulkToggle'):
             self.assertIn('id="%s"' % bid, html)
         self.assertNotIn('id="navBulkToggle" class="nav-chip nav-chip--icon"', html)
         menu = html.split('nav-more-menu', 1)[1].split('</ul>', 1)[0]
         for bid in ('navTagFilterBtn', 'navBulkToggle', 'navIdentityBtn'):
             self.assertNotIn(bid, menu)
         self.assertIn('游客页(只读)', html)
+        view_bar = html.split('id="navViewBar"', 1)[1].split('</div>', 1)[0]
+        self.assertNotIn('navIdentityBtn', view_bar)
+        self.assertNotIn('nav-view-identity', view_bar)
+        topbar = html.split('<div class="nav-bar">', 1)[1].split('id="navViewBar"', 1)[0]
+        self.assertIn('navIdentityBtn', topbar)
+        self.assertIn('nav-identity-chip', topbar)
+        self.assertIn('fa-toolbox', topbar)
+        self.assertNotIn('fa-ellipsis', topbar)
+        # 顶栏可见统计精简,细节收进 data-tip
+        stat = topbar.split('<span class="nav-bar-stat"', 1)[1].split('</span>', 1)[0]
+        self.assertEqual(stat.rsplit('>', 1)[1], '共 10 个站点')
+        self.assertIn('data-tip="共 10 个站点', stat)
+        self.assertIn('休眠的站仍在库里', stat)
+        css = static_text('css/nav-sites.css')
+        self.assertIn('.nav-bar .nav-identity-chip > span', css)
+        self.assertIn('width: 34px; height: 34px;', css)
+        self.assertNotIn('minmax(400px, 1fr)', css)
+        self.assertNotIn('minmax(320px, 1fr)', css)
 
     def test_tools_section_has_visibility_toggle(self):
         """设置里能关掉「我的 HTML 工具」:开关 + 首选项键 + 隐藏规则三件套都要在。"""
@@ -392,6 +461,28 @@ class NavSiteTests(TestCase):
         response = self._post_json('nav_add', {'name': '', 'url': 'x.com'})
         self.assertEqual(400, response.status_code)
 
+    def test_check_url_realtime_duplicate_lookup(self):
+        from django.utils import timezone
+        site = NavSite.objects.create(name='已有站', url='https://dup.example', category='工具',
+                                      subcat='小类', archived_at=timezone.now())
+        data = self.client.get(reverse('api_nav_check_url'), {'url': 'dup.example'}).json()
+        self.assertTrue(data['exists'])
+        self.assertEqual('已有站', data['name'])
+        self.assertEqual(('工具', '小类'), (data['category'], data['subcat']))
+        self.assertTrue(data['archived'])
+        data = self.client.get(reverse('api_nav_check_url'),
+                               {'url': 'dup.example', 'exclude': site.id}).json()
+        self.assertFalse(data['exists'])
+        self.assertFalse(self.client.get(reverse('api_nav_check_url'),
+                                         {'url': 'fresh.example'}).json()['exists'])
+
+    def test_add_form_has_realtime_duplicate_check(self):
+        js = static_text('js/nav-sites.js')
+        for frag in ('checkDuplicate($form)', 'NAV_SITE_URLS.checkUrl', 'f-dup'):
+            self.assertIn(frag, js, frag)
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('api/nav/check-url/', html)
+
     def test_delete(self):
         site = NavSite.objects.create(name='Tmp', url='https://tmp.example', category='自定义')
         response = self._post_json('nav_delete', {'id': site.id})
@@ -480,9 +571,6 @@ class NavCategoryOrderTests(TestCase):
         # 内置现在只占一个分类;排序/隐藏测试再需要一个"自己的"分类才有得挪
         NavSite.objects.create(name='我的收藏', url='https://mine.example', category='我的收藏')
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def _categories(self):
         page = self.client.get(reverse('nav_sites'))
@@ -570,9 +658,6 @@ class NavSiteOrderTests(TestCase):
         self.sites = [NavSite.objects.create(name=f'S{i}', url=f'https://s{i}.example', category='自定义')
                       for i in range(1, 4)]
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def _page_order(self):
         page = self.client.get(reverse('nav_sites'))
@@ -841,9 +926,6 @@ class NavChildrenTests(TestCase):
         from .views import _seed_nav_sites
         _seed_nav_sites()
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def test_nav_add_cleans_children(self):
         response = self._post_json('nav_add', {
@@ -909,9 +991,6 @@ class NavSubcategoryTests(TestCase):
         from .views import _seed_nav_sites
         _seed_nav_sites()
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def test_nav_add_stores_subcat(self):
         response = self._post_json('nav_add', {'name': 'Sub', 'url': 'sub.example',
@@ -1093,9 +1172,6 @@ class NavThreeLevelGroupTests(TestCase):
 class NavEditTests(TestCase):
     """编辑站点:可改名称/网址/大类/小分类/简介/子网页。"""
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def test_edit_updates_all_fields(self):
         site = NavSite.objects.create(name='Old', url='https://old.example', category='A')
@@ -1127,9 +1203,6 @@ class NavEditTests(TestCase):
 class NavNoteTests(TestCase):
     """备注(2026-12-04):主人私用、单行清洗、随导出走、不进游客快照。"""
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=_json.dumps(payload),
-                                content_type='application/json')
 
     def test_edit_and_create_keep_note(self):
         site = NavSite.objects.create(name='AI', url='https://ai.example', category='AI')
@@ -1172,9 +1245,6 @@ class NavNoteTests(TestCase):
 class NavMoveTests(TestCase):
     """拖拽卡片到目录换分类:独立接口只改大类/小分类,其余字段不动。"""
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name),
-                                data=_json.dumps(payload), content_type='application/json')
 
     def setUp(self):
         NavSite.objects.create(name='站点A', url='https://a.example',
@@ -1281,9 +1351,6 @@ class NavTagsTests(TestCase):
         from .views import _seed_nav_sites
         _seed_nav_sites()
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def test_add_accepts_and_cleans_tags(self):
         resp = self._post_json('nav_add', {'name': 'T', 'url': 'https://t.example',
@@ -1376,13 +1443,11 @@ class NavTagCloudTests(TestCase):
         """含空格标签必须原样保住(旧空格分隔会把它拆成两个标签)。"""
         NavSite.objects.create(name='C', url='https://c.example', category='自定义',
                                tags=['设计 素材', '免费'])
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn("""data-tags='["设计 素材","免费"]'""", html)
 
     def test_page_renders_tag_cloud_panel(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         for frag in ('id="navTagCloudList"', 'id="navTagSelCount"', 'id="navTagClearBtn"',
                      'id="navTagFilterMenu"', 'id="navTagFilterBtn"',
                      'data-bs-auto-close="outside"'):
@@ -1390,8 +1455,7 @@ class NavTagCloudTests(TestCase):
         self.assertIn('多选 = 同时满足', html)
 
     def test_cloud_functions_and_state_exist(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         for frag in ('const navSelectedTags = new Set();', 'function navTagToggle(t)',
                      'function navTagClear()', 'function navTagCloudData()',
                      'function navTagCloudRender()', 'function navTagCloudSync()'):
@@ -1399,8 +1463,7 @@ class NavTagCloudTests(TestCase):
 
     def test_filter_combines_search_words_and_selected_tags(self):
         """组合过滤核心:搜索词 AND 已选标签,任一非空即进入过滤态。"""
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn('const filtering = words.length > 0 || sel.length > 0;', html)
         self.assertIn("$('.nav-hub').toggleClass('searching', filtering);", html)
         self.assertIn('navFilterHits(idx.items, words[w]', html)
@@ -1410,31 +1473,26 @@ class NavTagCloudTests(TestCase):
         self.assertIn("$('#navNoResult').toggleClass('d-none', !noHit);", html)
 
     def test_search_words_are_split_with_and(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn('const words = q ? q.split(/\\s+/).filter(Boolean) : [];', html)
 
     def test_index_parses_tags_json(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn("tags = JSON.parse(this.getAttribute('data-tags') || '[]');", html)
 
     def test_legacy_fill_channel_removed(self):
         """旧通道(navTagFill 填搜索框 / navRenderTagMenu 下拉)必须彻底移除,别留两套。"""
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertNotIn('navTagFill', html)
         self.assertNotIn('navRenderTagMenu', html)
 
     def test_tag_cloud_self_cleans_stale_selection(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn('navSelectedTags.forEach(function(t) { if (!alive.has(t)) { navSelectedTags.delete(t); pruned = true; } });', html)
         self.assertIn('if (pruned) navApplyFilter();', html)
 
     def test_tag_cloud_css_and_toggle_binding(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn('.tagcloud-item.on { background: var(--nav-accent, #5850ec);', html)
         self.assertIn("$('#navTagFilterMenu').on('show.bs.dropdown', navTagCloudRender);", html)
         self.assertIn("$('#navTagClearBtn').on('click', function(e) { e.stopPropagation(); navTagClear(); });", html)
@@ -1475,8 +1533,7 @@ class NavFilterIndexTests(TestCase):
                 + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
 
     def test_index_functions_exist(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         for frag in ('function navFilterQuery()', 'function navFilterHits(items, q, opts)',
                      'function navBuildIndex()', 'function navFilterIndex()',
                      'function navApplyFilter()', 'let navIdx = null;'):
@@ -1484,8 +1541,7 @@ class NavFilterIndexTests(TestCase):
 
     def test_search_filter_is_frame_coalesced(self):
         """连续按键按帧合并过滤;正则只编译一次;单卡高亮重置不再扫全页。"""
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         for frag in ('function navScheduleFilter()', 'function navFlushFilter()',
                      'navFilterRaf', 'requestAnimationFrame',
                      'const pinyinOn = navPinyinEnabled();', 'const wordsRe =',
@@ -1511,8 +1567,7 @@ class NavFilterIndexTests(TestCase):
 
     def test_snapshot_restore_contract(self):
         """快照还原契约:Map 按元素记录、清空 forEach 还原后释放,不许改回 :visible 判断。"""
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn('navApplyFilter.snap = new Map();', html)
         self.assertIn('navApplyFilter.snap.set(this, this.style.display', html)
         self.assertIn('navApplyFilter.snap.forEach(function(val, el) { el.style.display = val; });', html)
@@ -1528,8 +1583,7 @@ class NavFilterIndexTests(TestCase):
         同量同节点只是行内先后变了(排序),不能算失效,否则 originalIndex 会按新顺序重算,
         「恢复默认顺序」就失效了;节点被换掉则 Map 查不到,照样重建。
         """
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn('const cur = document.querySelectorAll', html)
         self.assertIn('const it = navIdx.elItem.get(cur[i]);', html)
         self.assertIn('if (!it || it.parent !== cur[i].parentElement) same = false;', html)
@@ -1552,16 +1606,14 @@ class NavFilterIndexTests(TestCase):
         self.assertNotIn('navFilterIndex()', seg)   # 比较器里不许再碰索引
 
     def test_diff_write_and_group_visibility(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         self.assertIn('if (it.el.style.display !== want) it.el.style.display = want;', html)
         self.assertIn('function applyGroup(list)', html)
         self.assertIn('applyGroup(idx.subs);', html)
         self.assertIn('applyGroup(idx.cats);', html)
 
     def test_searching_flag_and_no_result(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         # 2026-10-16 标签云升级后:过滤态 = 有搜索词 或 有已选标签,不再是 !!q
         self.assertIn("$('.nav-hub').toggleClass('searching', filtering)", html)
         self.assertIn("const noHit = filtering && visible === 0;", html)
@@ -1569,8 +1621,7 @@ class NavFilterIndexTests(TestCase):
 
     def test_hits_is_pure_function(self):
         """navFilterHits 函数体不许碰 DOM(document/$ 只允许出现在它之外的函数里)。"""
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self._page()
         seg = html[html.index('function navFilterHits(items, q, opts)'):]
         seg = seg[:seg.index('function navBuildIndex()')]
         body = seg[seg.index('{'):]
@@ -1713,10 +1764,20 @@ class NavArchiveTests(TestCase):
             self.assertIn(frag, html, frag)
         js = _health_js()
         for frag in ('HEALTH_URLS.archive', 'function mpArchive', 'function archiveReq',
-                     'function archiveAddRow', 'function archiveCountPaint',
-                     'function archiveFilterApply', 'data: JSON.stringify({id: id, on: on})',
+                     'function archiveAddRow', 'function archiveRemoveRow',
+                     'function archiveCountPaint', 'function archiveFilterApply',
+                     'function archiveUiSync', 'window.navArchiveUiSync',
+                     'window.navArchiveUiQueue', 'window.navRefreshCard',
+                     'data: JSON.stringify({id: id, on: on})',
                      "mp-arch", "label: '撤销'", "#navArchiveWrap", '已休眠', '不是删除'):
             self.assertIn(frag, js, frag)
+        cb = static_text('js/card-menu.js')
+        for frag in ("item('hide'", 'fa-eye-slash', 'function ownerHide',
+                     '/api/nav/archive/', 'on: true', 'on: false',
+                     'window.navCardTake', 'window.navCardPutBack',
+                     'window.navArchiveUiSync', 'window.navBumpCatCount'):
+            self.assertIn(frag, cb, frag)
+        self.assertIn('window.navBumpCatCount = navBumpCatCount', static_text('js/nav-sites.js'))
         bjs = _batch_js()
         for frag in ("action: 'archive'", 'navMsGoArch', '已休眠 '):
             self.assertIn(frag, bjs, frag)
@@ -1735,9 +1796,6 @@ class NavCategoryRenameTests(TestCase):
         # 改名/重名判定需要两个分类:内置 + 用户自建
         NavSite.objects.create(name='我的收藏', url='https://mine.example', category='我的收藏')
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
 
     def _categories(self):
         page = self.client.get(reverse('nav_sites'))
@@ -1965,14 +2023,26 @@ class NavInlineSiteSortContractTests(TestCase):
         self.assertIn('data-cat-act="sort"', html)
         self.assertIn('排序本分类站点', html)
         self.assertIn('js/nav-site-sort.js', html)
+        # 分类标题旁直接露拖拽按钮(访客态不渲染)
+        self.assertIn('nav-cat-sort', html)
+        self.assertIn('排序这个分类', html)
+        guest = self.client.get('/nav/guest/').content.decode('utf-8')
+        self.assertNotIn('nav-cat-sort', guest)
 
     def test_js_contract_is_group_scoped_and_lazy_aware(self):
         js = static_text('js/nav-site-sort.js')
         for frag in ('site-sort-on', 'function groupsIn',
                      'function subcatOf', 'window.navLazy.loadCategory',
                      'data: JSON.stringify({ category: cat, subcat: subcat, order: ids })',
-                     'ORDER_MAX = 500', 'site-sort-drop-before'):
+                     'ORDER_MAX = 500', 'site-sort-drop-before',
+                     'site-sort-focus', 'state.single = entries.length === 1;',
+                     'if (!state.dragged || state.single) return;',
+                     '只整理当前分类，其他区域已锁定',
+                     'function startPointerDrag', "e.pointerType === 'mouse'",
+                     'elementFromPoint', 'onPointerCancel', 'clearViewFilters',
+                     'window.navClearFilters'):
             self.assertIn(frag, js, frag)
+        self.assertIn('window.navClearFilters = navClearFilters;', static_text('js/stars-filter.js'))
 
     def test_js_is_wired_from_category_menu(self):
         js = static_text('js/nav-sites.js')
@@ -1982,7 +2052,9 @@ class NavInlineSiteSortContractTests(TestCase):
     def test_css_has_sortbar_and_drag_affordance(self):
         css = static_text('css/nav-sites.css')
         for frag in ('.nav-site-sortbar', '.nav-cat.site-sort-on',
-                     '.site-sort-grip', 'site-sort-drop-before'):
+                     '.site-sort-grip', 'site-sort-drop-before',
+                     'body.site-sort-focus .nav-hub #navGroups > .nav-cat:not(.site-sort-on)',
+                     'touch-action: none', '(pointer: coarse)'):
             self.assertIn(frag, css, frag)
 
 
@@ -2039,11 +2111,6 @@ class NavDragAutoSaveContractTests(TestCase):
         self.assertIn("data: JSON.stringify({ category: cat.name, subcat: group.subcat, order: ids })", js)
         self.assertIn('initSiteOrderTree', js)
         self.assertNotIn('data: JSON.stringify({ order: allIds })', js)
-
-
-
-import pathlib
-from django.conf import settings
 
 
 def _css(rel):
@@ -2205,3 +2272,784 @@ class NavLinkIndexApiTests(TestCase):
         with mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': 'secret'}, clear=False):
             resp = self.client.get(reverse('api_nav_link_index'))
         self.assertEqual(403, resp.status_code)
+
+
+class SparseOrderTests(TestCase):
+    def setUp(self):
+        self.cat = '排序测试'
+        self.sites = []
+        for i in range(4):
+            self.sites.append(NavSite.objects.create(
+                name='S%d' % i, url='https://s%d.example' % i,
+                category=self.cat, subcat='', order=(i + 1) * 1000))
+
+    def _post(self, name, payload):
+        return self.client.post(reverse(name), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def _orders(self):
+        return list(NavSite.objects.filter(category=self.cat)
+                    .order_by('order').values_list('name', 'order'))
+
+    def test_pin_top_writes_one_row(self):
+        before = dict(NavSite.objects.values_list('name', 'order'))
+        resp = self._post('nav_site_pin', {'id': self.sites[-1].pk, 'where': 'top'})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('S3', self._orders()[0][0])
+        changed = [n for n, o in NavSite.objects.values_list('name', 'order') if before[n] != o]
+        self.assertEqual(['S3'], changed)
+
+    def test_pin_bottom_writes_one_row(self):
+        self._post('nav_site_pin', {'id': self.sites[0].pk, 'where': 'bottom'})
+        self.assertEqual('S0', self._orders()[-1][0])
+
+    def test_swap_up_swaps_two_rows(self):
+        before = dict(NavSite.objects.values_list('name', 'order'))
+        resp = self._post('nav_site_swap', {'id': self.sites[2].pk, 'dir': 'up'})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual(['S0', 'S2', 'S1', 'S3'], [n for n, _ in self._orders()])
+        changed = sorted(n for n, o in NavSite.objects.values_list('name', 'order') if before[n] != o)
+        self.assertEqual(['S1', 'S2'], changed)
+
+    def test_swap_at_boundary_is_noop(self):
+        resp = self._post('nav_site_swap', {'id': self.sites[0].pk, 'dir': 'up'})
+        self.assertEqual(200, resp.status_code)
+        self.assertFalse(resp.json()['moved'])
+        self.assertEqual(['S0', 'S1', 'S2', 'S3'], [n for n, _ in self._orders()])
+
+    def test_swap_renumbers_when_orders_missing(self):
+        NavSite.objects.filter(category=self.cat).update(order=None)
+        resp = self._post('nav_site_swap', {'id': self.sites[0].pk, 'dir': 'down'})
+        self.assertEqual(200, resp.status_code)
+        orders = [o for _, o in self._orders()]
+        self.assertEqual(orders, sorted(orders))
+        self.assertEqual(4, len(set(orders)))
+        self.assertEqual('S1', self._orders()[0][0])
+
+    def test_pin_rejects_unknown_site(self):
+        resp = self._post('nav_site_pin', {'id': 999999, 'where': 'top'})
+        self.assertEqual(404, resp.status_code)
+
+    def test_pin_renumber_does_not_duplicate_self(self):
+        """阈值归一化时，seq 里不能再放一次当前站点，否则「置顶」会落到第二位。"""
+        NavSite.objects.filter(category=self.cat).exclude(pk=self.sites[-1].pk).update(
+            order=-1_000_000)
+        resp = self._post('nav_site_pin', {'id': self.sites[-1].pk, 'where': 'top'})
+        self.assertEqual(200, resp.status_code)
+        self.assertTrue(resp.json()['renumbered'])
+        self.assertEqual(['S3', 'S0', 'S1', 'S2'], [n for n, _ in self._orders()])
+        self.assertEqual(4, len(set(o for _, o in self._orders())))
+
+    def test_full_reorder_is_capped(self):
+        """整表重排接口只服务小库;超过 500 条必须拒绝,逼前端走菜单。"""
+        from .views_nav_base import NAV_SITE_ORDER_MAX
+        self.assertLessEqual(NAV_SITE_ORDER_MAX, 500)
+
+
+class ComposeSubcatTests(TestCase):
+    """二级/三级 → 存储串。"""
+
+    def test_parent_and_leaf_joined(self):
+        self.assertEqual('视频 / 图生视频', _compose_nav_subcat('视频', '图生视频'))
+
+    def test_leaf_only_falls_back_to_second_level(self):
+        self.assertEqual('图生视频', _compose_nav_subcat('', '图生视频'))
+
+    def test_parent_only_unchanged(self):
+        self.assertEqual('视频', _compose_nav_subcat('视频', ''))
+
+    def test_blank_both(self):
+        self.assertEqual('', _compose_nav_subcat('   ', '  '))
+
+    def test_composite_fits_field_limit(self):
+        out = _compose_nav_subcat('二' * 40, '三' * 40)
+        self.assertLessEqual(len(out), 50)
+        self.assertIn(' / ', out)
+        self.assertTrue(out.endswith('三'))     # 截断不能把三级整个吃掉
+
+
+class Subcat3ApiTests(TestCase):
+    """新增/编辑接口接受 subcat2。"""
+
+    def _post(self, name, payload):
+        return self.client.post(reverse(name), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def test_add_with_third_level(self):
+        resp = self._post('nav_add', {'name': '可灵', 'url': 'https://kling.example',
+                                      'category': '多模态生成',
+                                      'subcat': '视频', 'subcat2': '图生视频'})
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('视频 / 图生视频', NavSite.objects.get().subcat)
+
+    def test_edit_with_third_level(self):
+        site = NavSite.objects.create(name='S', url='https://s.example',
+                                      category='多模态生成', subcat='视频')
+        resp = self._post('nav_edit', {'id': site.id, 'name': 'S', 'url': 'https://s.example',
+                                       'category': '多模态生成',
+                                       'subcat': '视频', 'subcat2': '文生视频'})
+        self.assertEqual(200, resp.status_code)
+        site.refresh_from_db()
+        self.assertEqual('视频 / 文生视频', site.subcat)
+
+    def test_edit_back_to_two_levels_clears_third(self):
+        site = NavSite.objects.create(name='S', url='https://s2.example',
+                                      category='多模态生成', subcat='视频 / 图生视频')
+        self._post('nav_edit', {'id': site.id, 'name': 'S', 'url': 'https://s2.example',
+                                'category': '多模态生成', 'subcat': '视频', 'subcat2': ''})
+        site.refresh_from_db()
+        self.assertEqual('视频', site.subcat)
+
+
+class Subcat3RenderTests(TestCase):
+    """页面按 大类 → 二级 → 三级 渲染,且两级数据仍走老分支。"""
+
+    def setUp(self):
+        NavSite.objects.create(name='可灵', url='https://kling.example',
+                               category='多模态生成', subcat='视频 / 图生视频')
+        NavSite.objects.create(name='即梦', url='https://jimeng.example',
+                               category='多模态生成', subcat='视频 / 文生视频')
+        NavSite.objects.create(name='Midjourney', url='https://mj.example',
+                               category='多模态生成', subcat='图像')
+
+    def test_group_builds_parent_leaf_tree(self):
+        page = self.client.get(reverse('nav_sites'))
+        self.assertEqual(200, page.status_code)
+        group = next(g for g in page.context['groups'] if g['category'] == '多模态生成')
+        self.assertIsNotNone(group['tree'])
+        parents = {node['parent']: node for node in group['tree']}
+        self.assertEqual({'图像', '视频'}, set(parents))
+        video = parents['视频']
+        self.assertEqual(2, video['count'])
+        self.assertEqual(['图生视频', '文生视频'], [lv['leaf'] for lv in video['leaves']])
+        self.assertEqual('视频 / 图生视频', video['leaves'][0]['full'])
+
+    def test_html_has_three_level_anchors(self):
+        html = self.client.get(reverse('nav_sites')).content.decode()
+        self.assertIn('data-collapse-id="多模态生成/视频"', html)
+        self.assertIn('data-collapse-id="多模态生成/视频 / 图生视频"', html)
+        self.assertIn('navSub2', html)          # 三级锚点前缀
+        self.assertIn('图生视频', html)
+        self.assertIn('文生视频', html)
+
+    def test_two_level_category_keeps_flat_branch(self):
+        NavSite.objects.all().delete()
+        NavSite.objects.create(name='X', url='https://x.example',
+                               category='工具', subcat='搜索')
+        page = self.client.get(reverse('nav_sites'))
+        group = next(g for g in page.context['groups'] if g['category'] == '工具')
+        self.assertIsNone(group['tree'])
+        self.assertEqual('搜索', group['items'][1][0])
+
+    def test_toc_lists_third_level(self):
+        """目录里三级分类要有入口,并且能关掉。"""
+        html = self.client.get(reverse('nav_sites')).content.decode()
+        self.assertIn('toc-sub3', html)
+        self.assertIn('图生视频', html)
+        self.assertIn('id="tocShowSub3"', html)
+        self.assertIn('hide-sub3', static_text('js/nav-sites.js'))
+
+    def test_subcat_datalist_carries_composite(self):
+        html = self.client.get(reverse('nav_sites')).content.decode()
+        self.assertIn('视频 / 图生视频', html)      # navCatSubs JSON 里带完整串,前端再拆两级
+
+
+class NavDupKeyTests(TestCase):
+    def test_same_page_different_spelling(self):
+        a = _nav_dup_key('https://example.com/a')
+        for variant in ('http://example.com/a/', 'https://www.example.com/a/',
+                        'https://EXAMPLE.com/a#top', 'https://example.com/a?utm_source=x'):
+            self.assertEqual(a, _nav_dup_key(variant), variant)
+
+    def test_query_string_kept(self):
+        self.assertNotEqual(_nav_dup_key('https://example.com/p?id=1'),
+                            _nav_dup_key('https://example.com/p?id=2'))
+        # 但排序不同只是同一条
+        self.assertEqual(_nav_dup_key('https://example.com/p?a=1&b=2'),
+                         _nav_dup_key('https://example.com/p?b=2&a=1'))
+
+    def test_non_http_ignored(self):
+        self.assertEqual('', _nav_dup_key('javascript:alert(1)'))
+        self.assertEqual('', _nav_dup_key(''))
+        self.assertEqual('', _nav_dup_key('/relative/path'))
+
+    def test_port_only_when_meaningful(self):
+        self.assertEqual(_nav_dup_key('https://example.com/x'),
+                         _nav_dup_key('https://example.com:443/x'))
+        self.assertNotEqual(_nav_dup_key('https://example.com/x'),
+                            _nav_dup_key('https://example.com:8443/x'))
+
+
+class NavDuplicatesApiTests(TestCase):
+    def setUp(self):
+        NavSite.objects.all().delete()
+        self.a = NavSite.objects.create(name='示例 A', url='https://example.com/a',
+                                       category='工具', subcat='常用', click_count=7)
+        self.b = NavSite.objects.create(name='示例 A(旧)', url='http://www.example.com/a/',
+                                        category='工具', subcat='', click_count=1)
+        self.c = NavSite.objects.create(name='另一页', url='https://example.com/a?id=2',
+                                        category='工具', click_count=3)
+        self.solo = NavSite.objects.create(name='独立站', url='https://solo.example',
+                                           category='工具')
+
+    def test_scan_groups_and_orders_by_clicks(self):
+        r = self.client.get(reverse('api_nav_duplicates'))
+        self.assertEqual(200, r.status_code)
+        d = r.json()
+        self.assertEqual('ok', d['status'])
+        self.assertEqual(1, len(d['groups']))          # a 与 b 一组,c 的查询串不同,不进组
+        g = d['groups'][0]
+        self.assertEqual(['https://example.com/a', 'http://www.example.com/a/'],
+                         [s['url'] for s in g['sites']])   # 点得多的排前面
+        self.assertEqual(7, g['sites'][0]['clicks'])
+
+    def test_merge_archives_only_same_key(self):
+        r = self.client.post(reverse('api_nav_duplicates'),
+                             data=json.dumps({'keep': self.a.id,
+                                              'drop': [self.b.id, self.c.id, self.solo.id]}),
+                             content_type='application/json')
+        self.assertEqual(200, r.status_code)
+        d = r.json()
+        self.assertEqual('ok', d['status'])
+        self.assertEqual([self.b.id], d['archived'])   # c 查询串不同、solo 不同域名 → 不动
+        self.b.refresh_from_db()
+        self.a.refresh_from_db()
+        self.c.refresh_from_db()
+        self.solo.refresh_from_db()
+        self.assertIsNotNone(self.b.archived_at)
+        self.assertIsNone(self.a.archived_at)
+        self.assertIsNone(self.c.archived_at)
+        self.assertIsNone(self.solo.archived_at)
+
+    def test_merge_keeps_data_intact(self):
+        self.client.post(reverse('api_nav_duplicates'),
+                         data=json.dumps({'keep': self.a.id, 'drop': [self.b.id]}),
+                         content_type='application/json')
+        self.b.refresh_from_db()
+        self.assertEqual('示例 A(旧)', self.b.name)
+        self.assertEqual('http://www.example.com/a/', self.b.url)
+        self.assertEqual('工具', self.b.category)
+        self.assertEqual(1, self.b.click_count)
+
+    def test_merge_rejects_bad_payload(self):
+        for payload in ({}, {'keep': self.a.id}, {'keep': self.a.id, 'drop': []}):
+            r = self.client.post(reverse('api_nav_duplicates'), data=json.dumps(payload),
+                                 content_type='application/json')
+            self.assertEqual(400, r.status_code, payload)
+
+    def test_scan_skips_archived(self):
+        self.b.archived_at = __import__('django.utils.timezone', fromlist=['now']).now()
+        self.b.save(update_fields=['archived_at'])
+        d = self.client.get(reverse('api_nav_duplicates')).json()
+        self.assertEqual([], d['groups'])              # 已经休眠的不再参与重复
+
+    def test_drawer_has_dup_block_and_url(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('id="navDupWrap"', html)
+        self.assertIn('"duplicates"', html)
+        self.assertIn(reverse('api_nav_duplicates'), html)
+
+    def test_health_js_wires_dup_keep(self):
+        from .tests_nav_common import static_text
+        js = static_text('js/health.js')
+        for frag in ('navDupWrap', 'nav-dup-keep', "HEALTH_URLS.duplicates", 'data-drop',
+                     "'X-CSRFToken': csrf()"):
+            self.assertIn(frag, js, frag)
+
+
+class SeedGuardTests(TestCase):
+    def test_user_row_with_same_url_is_untouched(self):
+        seed = DEFAULT_SITES[0]
+        mine = NavSite.objects.create(name='我的 ChatGPT', url=seed['url'],
+                                      category='我的工具', subcat='常用',
+                                      description='自己写的备注', is_builtin=False)
+        _seed_nav_sites()
+        mine.refresh_from_db()
+        self.assertEqual('我的 ChatGPT', mine.name)
+        self.assertEqual('我的工具', mine.category)
+        self.assertEqual('常用', mine.subcat)
+        self.assertEqual('自己写的备注', mine.description)
+        self.assertFalse(mine.is_builtin)
+        self.assertEqual(1, NavSite.objects.filter(url=seed['url']).count())
+
+    def test_builtin_row_is_refreshed(self):
+        seed = DEFAULT_SITES[0]
+        NavSite.objects.create(name='旧名字', url=seed['url'],
+                               category='旧分类', is_builtin=True)
+        _seed_nav_sites()
+        row = NavSite.objects.get(url=seed['url'])
+        self.assertEqual(seed['name'], row.name)
+        self.assertEqual(seed['category'], row.category)
+
+    def test_all_seeds_share_one_flat_category(self):
+        _seed_nav_sites()
+        self.assertEqual({'内置网站'}, set(NavSite.objects.values_list('category', flat=True)))
+        # 平铺:不再分二级分类,否则目录里又会多一层分组
+        self.assertEqual({''}, set(NavSite.objects.values_list('subcat', flat=True)))
+        self.assertEqual(len(DEFAULT_SITES), NavSite.objects.count())
+
+
+class RestoreSplitBuiltinMigrationTests(TestCase):
+    """0019:被导入/AI 分类拆走的内置站点要回到「内置网站」并恢复种子字段。"""
+
+    def test_restores_moved_builtin(self):
+        seed = next(item for item in DEFAULT_SITES if item['name'] == '豆包')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='doubao.com', url=seed['url'],
+                                       category='AI 与智能体',
+                                       subcat='对话与工作台 / 主力通用与研究对话',
+                                       is_builtin=True)
+        restore = import_module(
+            'nav.migrations.0019_restore_split_builtin_sites').restore_split_builtins
+        restore(apps, None)
+        moved.refresh_from_db()
+        self.assertEqual(seed['name'], moved.name)
+        self.assertEqual(seed['category'], moved.category)
+        self.assertEqual(seed.get('subcat', ''), moved.subcat)
+        self.assertTrue(moved.is_builtin)
+
+
+class RuntimeBuiltinRepairTests(TestCase):
+    """即使没跑到 0019 迁移，主人下次打开首页也会把被拆走的内置站点收回。"""
+
+    def test_repair_split_builtin_on_page_load(self):
+        seed = next(item for item in DEFAULT_SITES if item['name'] == 'Kimi')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='kimi.com', url=seed['url'],
+                                       category='AI 与智能体',
+                                       subcat='对话与工作台 / 主力通用与研究对话',
+                                       is_builtin=True)
+        self.assertEqual(1, _repair_split_builtins())
+        moved.refresh_from_db()
+        self.assertEqual(seed['name'], moved.name)
+        self.assertEqual(seed['category'], moved.category)
+        self.assertEqual('', moved.subcat)
+
+    def test_prefetched_sites_skip_extra_query(self):
+        """首页已查出站点时,自愈判断不再为 is_builtin 单独查一遍库。"""
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        sites = list(NavSite.objects.all())
+        with self.assertNumQueries(0):
+            self.assertEqual(0, _repair_split_builtins(sites=sites))
+
+    @override_settings(NAV_LAZY_MIN_SITES=1)
+    def test_page_load_triggers_repair_with_light_query(self):
+        """大库首页先查骨架时，自愈发现拆分后仍要补全字段并真的改库。"""
+        seed = next(item for item in DEFAULT_SITES if item['name'] == 'Gemini')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='gemini.google.com', url=seed['url'],
+                                       category='AI 与智能体', subcat='对话',
+                                       is_builtin=True)
+        self.assertEqual(200, self.client.get(reverse('nav_sites')).status_code)
+        moved.refresh_from_db()
+        self.assertEqual((seed['name'], seed['category'], ''),
+                         (moved.name, moved.category, moved.subcat))
+
+    def test_page_load_triggers_repair(self):
+        seed = next(item for item in DEFAULT_SITES if item['name'] == 'Gemini')
+        NavSite.objects.create(name='ChatGPT', url=DEFAULT_SITES[0]['url'],
+                               category='内置网站', is_builtin=True)
+        moved = NavSite.objects.create(name='gemini.google.com', url=seed['url'],
+                                       category='AI 与智能体', subcat='对话',
+                                       is_builtin=True)
+        self.assertEqual(200, self.client.get(reverse('nav_sites')).status_code)
+        moved.refresh_from_db()
+        self.assertEqual((seed['name'], seed['category'], ''),
+                         (moved.name, moved.category, moved.subcat))
+
+
+def make_site(url, category='工具', subcat='', alternates=None, children=None,
+              pk=1, name=None):
+    return SimpleNamespace(url=url, category=category, subcat=subcat,
+                           alternates=alternates or [], children=children or [],
+                           pk=pk, name=name or url)
+
+
+class CollectSiteIndexTests(SimpleTestCase):
+    def test_groups_by_category_then_subcat(self):
+        sites = [make_site('a.com', subcat=''), make_site('b.com', subcat='初询'),
+                 make_site('c.com', category='素材', subcat='图')]
+        by_cat, _, _, _, _ = _collect_site_index(sites)
+        self.assertEqual(['工具', '素材'], list(by_cat))
+        self.assertEqual(['', '初询'], list(by_cat['工具']))
+        self.assertEqual(['图'], list(by_cat['素材']))
+
+    def test_site_map_maps_url_to_id_and_name(self):
+        _, _, _, _, site_map = _collect_site_index(
+            [make_site('a.com', pk=7, name='甲站')])
+        self.assertEqual({'id': 7, 'name': '甲站'}, site_map['a.com'])
+
+    def test_cat_urls_include_alternates_and_dedupe(self):
+        sites = [
+            make_site('a.com', alternates=[{'url': 'a.cn'}, {'url': 'a.com'}]),
+            make_site('b.com', alternates=[{'url': 'a.cn'}]),
+        ]
+        _, cat_urls, _, _, _ = _collect_site_index(sites)
+        self.assertEqual(['a.com', 'a.cn', 'b.com'], cat_urls['工具'])
+
+    def test_alternates_with_bad_shape_are_ignored(self):
+        sites = [make_site('a.com', alternates=['裸字符串', {'no_url': 1}, {'url': ''}])]
+        _, cat_urls, _, _, _ = _collect_site_index(sites)
+        self.assertEqual(['a.com'], cat_urls['工具'])
+
+    def test_child_urls_go_to_separate_bucket(self):
+        sites = [make_site('a.com', children=[{'url': 'a.com/p1'}, {'url': 'a.com/p2'}])]
+        _, cat_urls, child_urls, _, _ = _collect_site_index(sites)
+        self.assertEqual(['a.com'], cat_urls['工具'])
+        self.assertEqual(['a.com/p1', 'a.com/p2'], child_urls['工具'])
+
+    def test_cat_subs_skips_empty_subcat(self):
+        sites = [make_site('a.com', subcat=''), make_site('b.com', subcat='初询'),
+                 make_site('c.com', subcat='初询')]
+        _, _, _, cat_subs, _ = _collect_site_index(sites)
+        self.assertEqual({'初询'}, cat_subs['工具'])
+
+    def test_lite_mode_skips_link_maps(self):
+        """首页只要分类树:lite 模式不拼三份测活索引,但分类/小分类不能丢。"""
+        sites = [make_site('a.com', subcat='初询',
+                           alternates=[{'url': 'a.cn'}],
+                           children=[{'url': 'a.com/p1'}])]
+        by_cat, cat_urls, child_urls, cat_subs, site_map = _collect_site_index(
+            sites, include_links=False)
+        self.assertEqual(['a.com'], [s.url for s in by_cat['工具']['初询']])
+        self.assertEqual({'初询'}, cat_subs['工具'])
+        self.assertEqual({}, cat_urls)
+        self.assertEqual({}, child_urls)
+        self.assertEqual({}, site_map)
+
+    def test_empty_input(self):
+        by_cat, cat_urls, child_urls, cat_subs, site_map = _collect_site_index([])
+        self.assertEqual({}, by_cat)
+        self.assertEqual({}, cat_urls)
+        self.assertEqual({}, child_urls)
+        self.assertEqual({}, cat_subs)
+        self.assertEqual({}, site_map)
+
+
+class BuildSubcatTreeTests(SimpleTestCase):
+    def test_none_when_no_separator(self):
+        self.assertIsNone(_build_subcat_tree({'': [], '初询': []}, 1))
+
+    def test_none_when_only_empty_subcat(self):
+        self.assertIsNone(_build_subcat_tree({'': []}, 1))
+
+    def test_parent_leaf_split_with_counts(self):
+        subs = {'Google / 搜索': [1, 2], 'Google / 地图': [3], 'Bing / 搜索': [4]}
+        tree = _build_subcat_tree(subs, 2)
+        self.assertEqual(['Bing', 'Google'], [n['parent'] for n in tree])
+        self.assertEqual(1, tree[0]['count'])
+        self.assertEqual(3, tree[1]['count'])
+        self.assertEqual('navSub2_1', tree[0]['anchor'])
+        self.assertEqual('navSub2_2', tree[1]['anchor'])
+
+    def test_leaf_anchors_are_numbered_within_parent(self):
+        subs = {'A / 子一': [1], 'A / 子二': [2]}
+        tree = _build_subcat_tree(subs, 3)
+        leaves = tree[0]['leaves']
+        self.assertEqual(['子一', '子二'], [leaf['leaf'] for leaf in leaves])
+        self.assertEqual('navSub23_1_1', leaves[0]['anchor'])
+        self.assertEqual('navSub23_1_2', leaves[1]['anchor'])
+        self.assertEqual('A / 子一', leaves[0]['full'])
+
+    def test_direct_sites_become_first_node_with_anchor(self):
+        # 2026-12-13：未分类块也要给锚点——左侧目录会为它渲染「未分类」条目，
+        # 锚点为空时 href 变成 "#"，整理模式把卡片拖上去找不到落点。
+        subs = {'': [9, 10], 'A / 子': [1]}
+        tree = _build_subcat_tree(subs, 1)
+        self.assertEqual('', tree[0]['parent'])
+        self.assertEqual(2, tree[0]['count'])
+        self.assertEqual('navSubU1', tree[0]['anchor'])
+        self.assertEqual('', tree[0]['leaves'][0]['leaf'])
+        self.assertEqual('navSub1_2', tree[1]['anchor'])   # 直属站点占了第 1 位
+
+    def test_parent_without_separator_keeps_empty_leaf(self):
+        # 「Google」这类没写子级的名字整名当父级,leaf 为空 → 不生成折叠键与二级锚点
+        subs = {'Google': [1, 2], 'Google / 地图': [3]}
+        tree = _build_subcat_tree(subs, 1)
+        node = tree[0]
+        self.assertEqual('Google', node['parent'])
+        self.assertEqual(3, node['count'])
+        empty_leaves = [leaf for leaf in node['leaves'] if leaf['leaf'] == '']
+        self.assertEqual(1, len(empty_leaves))
+        self.assertEqual('Google', empty_leaves[0]['full'])
+        self.assertEqual('', empty_leaves[0]['anchor'])
+        # 空 leaf 排在第一位
+        self.assertEqual('', node['leaves'][0]['leaf'])
+
+    def test_gt_separator_also_works(self):
+        tree = _build_subcat_tree({'甲 > 乙': [1]}, 1)
+        self.assertEqual('甲', tree[0]['parent'])
+        self.assertEqual('乙', tree[0]['leaves'][0]['leaf'])
+
+
+class GuestSubcatTreeParityTests(SimpleTestCase):
+    """访客页走 _guest_subcat_tree，锚点必须和主人页同口径（双端一致）。"""
+
+    def test_unclassified_anchor_matches_owner_side(self):
+        from .nav_access import _guest_subcat_tree
+        subs = {'': [9], 'A / 子': [1]}
+        owner = _build_subcat_tree(subs, 2)
+        guest = _guest_subcat_tree(subs, 2)
+        self.assertEqual([n['anchor'] for n in owner], [n['anchor'] for n in guest])
+        self.assertEqual('navSubU2', guest[0]['anchor'])
+
+
+def _post(client, payload, **extra):
+    return client.post(reverse('api_nav_link_fix'), data=json.dumps(payload),
+                       content_type='application/json', **extra)
+
+
+class LinkFixPermissionTests(TestCase):
+    """写令牌:开启后缺令牌 403,带头放行;中间件自动覆盖 /api/nav/ 下 POST。"""
+
+    TOKEN = 's3cret-token'
+
+    def setUp(self):
+        self._env = mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': self.TOKEN})
+        self._env.start()
+        self.addCleanup(self._env.stop)
+        NavSite.objects.create(name='权限站', url='https://perm.example', category='测试')
+
+    def test_endpoint_guarded_by_write_token(self):
+        resp = _post(self.client, {'items': [{'id': 1, 'url': 'https://perm.example'}]})
+        self.assertEqual(403, resp.status_code)
+        resp = _post(self.client, {'items': [{'id': 1, 'url': 'https://perm.example',
+                                              'name': '权限站改'}]},
+                     HTTP_X_NAV_WRITE_TOKEN=self.TOKEN)
+        self.assertEqual(200, resp.status_code)
+        self.assertEqual('success', resp.json()['status'])
+
+
+class LinkFixValidationTests(TestCase):
+    """入参校验:空数组 / 超上限 400;单条非法网址只失败该条,不炸整批。"""
+
+    def test_empty_items_rejected(self):
+        resp = _post(self.client, {'items': []})
+        self.assertEqual(400, resp.status_code)
+        self.assertIn('items', resp.json()['message'])
+
+    def test_too_many_items_rejected(self):
+        items = [{'id': i, 'url': f'https://s{i}.example'} for i in range(51)]
+        resp = _post(self.client, {'items': items})
+        self.assertEqual(400, resp.status_code)
+        self.assertIn('50', resp.json()['message'])
+
+    def test_invalid_scheme_only_fails_that_item(self):
+        NavSite.objects.create(name='甲', url='https://a.example', category='测试')
+        NavSite.objects.create(name='乙', url='https://b.example', category='测试')
+        resp = _post(self.client, {'items': [
+            {'id': 1, 'url': 'https://a.example', 'new_url': 'ftp://x.example'},
+            {'id': 2, 'url': 'https://b.example', 'name': '乙改'},
+        ]})
+        self.assertEqual(200, resp.status_code)
+        body = resp.json()
+        self.assertEqual(body['updated'], 1)
+        self.assertEqual(body['failed'], 1)
+        by_id = {r['id']: r for r in body['results']}
+        self.assertFalse(by_id[1]['ok'])
+        self.assertIn('http/https', by_id[1]['message'])
+        self.assertTrue(by_id[2]['ok'])
+
+
+class LinkFixConflictTests(TestCase):
+    """网址冲突:占用其它站点 / 批次内重复目标,都按对应消息判失败。"""
+
+    def setUp(self):
+        self.a = NavSite.objects.create(name='甲', url='https://a.example', category='测试')
+        self.b = NavSite.objects.create(name='乙', url='https://b.example', category='测试')
+
+    def test_target_occupied_by_other_site(self):
+        resp = _post(self.client, {'items': [
+            {'id': self.a.id, 'url': 'https://a.example', 'new_url': 'https://b.example'}]})
+        self.assertEqual(200, resp.status_code)
+        r = resp.json()['results'][0]
+        self.assertFalse(r['ok'])
+        self.assertEqual('该网址已被其它站点占用', r['message'])
+        self.a.refresh_from_db()
+        self.assertEqual('https://a.example', self.a.url)
+
+    def test_batch_internal_conflict_first_come_first_served(self):
+        resp = _post(self.client, {'items': [
+            {'id': self.a.id, 'url': 'https://a.example', 'new_url': 'https://c.example'},
+            {'id': self.b.id, 'url': 'https://b.example', 'new_url': 'https://c.example'},
+        ]})
+        self.assertEqual(200, resp.status_code)
+        results = resp.json()['results']
+        self.assertTrue(results[0]['ok'])
+        self.assertFalse(results[1]['ok'])
+        self.assertEqual('与本次批次内其它条目冲突', results[1]['message'])
+
+
+class LinkFixPreservedFieldsTests(TestCase):
+    """成功回填后:点击数 / 归档 / 体检记录 / 创建时间 / 内置标记一律原样保留。"""
+
+    def setUp(self):
+        self.site = NavSite.objects.create(
+            name='保留站', url='https://keep.example', category='测试',
+            click_count=7, archived_at=timezone.now(),
+            last_check_at=timezone.now(), last_check_ok=False,
+            last_check_note='坏链', last_check_code=500, last_check_ms=1234)
+
+    def test_protected_fields_untouched_after_url_change(self):
+        before = {
+            'click_count': self.site.click_count,
+            'archived_at': self.site.archived_at,
+            'last_check_at': self.site.last_check_at,
+            'last_check_ok': self.site.last_check_ok,
+            'last_check_note': self.site.last_check_note,
+            'last_check_code': self.site.last_check_code,
+            'last_check_ms': self.site.last_check_ms,
+        }
+        resp = _post(self.client, {'items': [
+            {'id': self.site.id, 'url': 'https://keep.example',
+             'new_url': 'https://keep2.example', 'name': '保留站改'}]})
+        self.assertEqual(200, resp.status_code)
+        self.assertTrue(resp.json()['results'][0]['ok'])
+        self.site.refresh_from_db()
+        self.assertEqual('https://keep2.example', self.site.url)
+        for field, value in before.items():
+            self.assertEqual(getattr(self.site, field), value, f'{field} 被误改')
+
+
+class LinkFixFillOverwriteTests(TestCase):
+    """overwrite=False 只补空;overwrite=True 才覆盖已有值。"""
+
+    def test_fill_only_when_empty(self):
+        site = NavSite.objects.create(name='', url='https://fill.example',
+                                       category='', description='')
+        resp = _post(self.client, {'overwrite': False, 'items': [
+            {'id': site.id, 'url': 'https://fill.example',
+             'name': '新名', 'description': '新简介', 'category': '新分类'}]})
+        self.assertEqual(200, resp.status_code)
+        site.refresh_from_db()
+        self.assertEqual('新名', site.name)
+        self.assertEqual('新简介', site.description)
+        self.assertEqual('新分类', site.category)
+
+    def test_overwrite_false_keeps_existing_description(self):
+        site = NavSite.objects.create(name='旧名', url='https://ow0.example',
+                                       category='测试', description='旧简介')
+        _post(self.client, {'overwrite': False, 'items': [
+            {'id': site.id, 'url': 'https://ow0.example', 'description': '新简介'}]})
+        site.refresh_from_db()
+        self.assertEqual('旧简介', site.description)
+
+    def test_overwrite_true_replaces_description(self):
+        site = NavSite.objects.create(name='旧名', url='https://ow1.example',
+                                       category='测试', description='旧简介')
+        _post(self.client, {'overwrite': True, 'items': [
+            {'id': site.id, 'url': 'https://ow1.example', 'description': '新简介'}]})
+        site.refresh_from_db()
+        self.assertEqual('新简介', site.description)
+
+
+class LinkFixSnapshotTests(TestCase):
+    """前端快照过期:带来的旧网址与库内当前网址不一致时拒绝该条。"""
+
+    def test_stale_snapshot_rejected(self):
+        site = NavSite.objects.create(name='快照站', url='https://stale.example', category='测试')
+        resp = _post(self.client, {'items': [
+            {'id': site.id, 'url': 'https://stale-old.example', 'name': '改名'}]})
+        self.assertEqual(200, resp.status_code)
+        r = resp.json()['results'][0]
+        self.assertFalse(r['ok'])
+        self.assertEqual('网址已变更,请重新预览', r['message'])
+        site.refresh_from_db()
+        self.assertEqual('快照站', site.name)
+
+
+class LinkFixGuestGateTests(TestCase):
+    """访客闸门白名单是 GET 只读清单;本端点不得出现在 GUEST_PUBLIC_GET 段内。"""
+
+    def test_not_in_guest_public_get_whitelist(self):
+        template = (Path(__file__).resolve().parent / 'templates' / 'nav' /
+                    'nav_sites.html').read_text(encoding='utf-8')
+        start = template.index('var GUEST_PUBLIC_GET = [')
+        end = template.index('];', start)
+        block = template[start:end]
+        self.assertNotIn('/api/nav/link-fix/', block)
+
+
+class TidyDescriptionTests(SimpleTestCase):
+    def test_cjk_comma_becomes_interpunct(self):
+        self.assertEqual(tidy_description('Anthropic 对话,当前 Opus 5.5'),
+                         'Anthropic 对话 · 当前 Opus 5.5')
+        self.assertEqual(tidy_description('中文、英文'), '中文 · 英文')
+
+    def test_english_only_untouched(self):
+        self.assertEqual(tidy_description('Inc., Ltd.'), 'Inc., Ltd.')
+
+    def test_thousands_separator_survives(self):
+        self.assertEqual(tidy_description('支持 10,000 字符上下文的模型'),
+                         '支持 10,000 字符上下文的模型')
+        self.assertEqual(tidy_description('模型参数 1,000,000 级别'),
+                         '模型参数 1,000,000 级别')
+
+    def test_thousands_mixed_with_real_separator(self):
+        self.assertEqual(tidy_description('支持 10,000 字符,上下文很长'),
+                         '支持 10,000 字符 · 上下文很长')
+
+    def test_repeated_separators_collapse(self):
+        self.assertEqual(tidy_description('甲,,乙 ·, 丙'), '甲 · 乙 · 丙')
+        self.assertEqual(tidy_description(',开头和结尾,'), '开头和结尾')
+
+
+class TidyDescriptionEdgeTests(SimpleTestCase):
+    """补两处边界：带空格的千分位、重复清洗必须幂等。"""
+
+    def test_spaced_thousands_normalized(self):
+        self.assertEqual(tidy_description('支持 10, 000 字符'), '支持 10,000 字符')
+
+    def test_idempotent(self):
+        samples = [
+            'Anthropic 对话,当前 Opus 5.5',
+            '支持 10,000 字符,上下文很长',
+            '甲,,乙 ·, 丙',
+            ',开头和结尾,',
+            'Inc., Ltd.',
+        ]
+        from .textfmt import tidy_description as tidy
+        for s in samples:
+            once = tidy(s)
+            self.assertEqual(tidy(once), once, s)
+
+
+class NavSubLinkTagTests(TestCase):
+    """子网页/备用网址自定义标签:保存保留、空白忽略、超长截断,卡片渲染 data-tag。"""
+
+    def setUp(self):
+        self.client.post(reverse('nav_add'), data=json.dumps({
+            'name': 'Acme', 'url': 'acme.example', 'category': '自定义',
+            'children': [
+                {'name': '国内站', 'url': 'acme.example/cn', 'tag': '  国内  '},
+                {'name': '无标签', 'url': 'acme.example/plain', 'tag': '   '},
+            ],
+            'alternates': [
+                {'name': '国外站', 'url': 'acme.example/global', 'tag': '国外' * 20},
+            ],
+        }), content_type='application/json')
+        self.site = NavSite.objects.get(url='https://acme.example')
+
+    def test_tags_cleaned_and_blank_tag_omitted(self):
+        self.assertEqual([
+            {'name': '国内站', 'url': 'https://acme.example/cn', 'tag': '国内'},
+            {'name': '无标签', 'url': 'https://acme.example/plain'},
+        ], self.site.children)
+        self.assertEqual(20, len(self.site.alternates[0]['tag']))
+        self.assertEqual('国外' * 10, self.site.alternates[0]['tag'])
+
+    def test_card_renders_data_tag_and_shared_tabs_container(self):
+        page = self.client.get(reverse('nav_sites'))
+        self.assertContains(page, 'class="site-sub" href="https://acme.example/cn" data-name="国内站" data-tag="国内"')
+        self.assertContains(page, 'id="subModalTabs"')
+        self.assertContains(page, 'role="tablist"')
+
+    def test_export_keeps_tag(self):
+        payload = json.loads(self.client.get(reverse('nav_export')).content)
+        item = next(x for x in payload['sites'] if x['url'] == 'https://acme.example')
+        self.assertEqual('国内', item['children'][0]['tag'])
+        self.assertEqual('国外' * 10, item['alternates'][0]['tag'])

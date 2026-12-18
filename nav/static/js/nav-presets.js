@@ -1,19 +1,6 @@
-/* nav/static/js/nav-presets.js —— P0 新增模块(R-01 / R-04 / R-07)。
- *
- * 调用方:
- *   - 模板 head 在首帧前内联调用 `window.NavPresets.migrate()`(一次性旧档迁移);
- *   - nav-sites.js 集成阶段通过 `applyPresetNow` 调用 `apply(id)`,并监听
- *     `nav:presetchange` 事件回写既有三档布局控件。
- *
- * 键清单唯一数据源:`借鉴调研/05-presets.draft.json` + `借鉴调研/p0/00-接口契约.md`
- * 第 3 节表格。本模块只写既有键(包内 keys)与 preset 键 `navLayoutPreset`,
- * 不向 navLayout 三值白名单 {card, icon, list} 新增档位。
- *
- * 边界约束(契约第 2 节):
- *   - 只依赖 localStorage(try/catch 包裹);不依赖 jQuery / Bootstrap / DOM 结构;
- *   - 零网络调用:无 fetch / XMLHttpRequest / sendBeacon / 后端接口请求 / $.ajax;
- *   - 不包 IIFE,与 nav-sites.js 同风格,顶层 const 定义后挂 window.NavPresets。
- */
+/* nav-presets.js — 布局预设（R-01 / R-04 / R-07）。
+   模板 head 首帧前调 NavPresets.migrate()；nav-sites.js 经 applyPresetNow 调 apply(id) 并监听 nav:presetchange。
+   只写既有键与 navLayoutPreset，不扩展 navLayout 三值白名单；只依赖 localStorage，零网络，不包 IIFE。 */
 
 // --- 集中常量区:集成阶段的稳定锚点,公开方法签名与键名以契约为准 ---
 

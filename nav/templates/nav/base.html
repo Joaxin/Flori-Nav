@@ -121,8 +121,7 @@
     </main>
     <script src="{% static 'vendor/js/jquery-3.7.1.min.js' %}"></script>
     <!-- 回到顶部：固定在右下角,页面向下超过一屏后由 nav-ux.js 淡入 -->
-    {% comment %} 显隐由 nav-ux.js 加/去 .show 控制，样式在 nav-sites.css #navBackTop;
-       这里不要再写第二套内联 opacity/visibility(2026-11-13 收口)。{% endcomment %}
+    {% comment %} 显隐由 nav-ux.js 切换 .show，样式见 nav-sites.css #navBackTop，勿写第二套内联样式。{% endcomment %}
     <button id="navBackTop" type="button" title="回到顶部" aria-label="回到顶部">
         <i class="fas fa-arrow-up"></i>
     </button>

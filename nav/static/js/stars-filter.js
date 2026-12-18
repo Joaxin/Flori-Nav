@@ -1,11 +1,6 @@
-/* 星标 / 最近使用 / 站内过滤索引 / 键盘导航 / 拖拽排序——从 nav_sites.html 拆出的第五刀(2026-10-25,渐进拆分,同 pet.js 模式)。
-   边界约定见 pet.js 文件头。特别注意:
-   - navLsGet/navLsSet/navCardInfo/renderNavStars/navTouchRecent 的定义**在本文件**,并在此挂 window
-     (主脚本原有挂载线随定义一起迁入)——本文件必须先于 pet.js 加载(pet.js ready 里取 window.navLsGet);
-   - UI 模式等主脚本对 renderNavRecent 的调用走 window 守卫;
-   - URL 走模板渲染的配置岛 #navStarsUrls(静态文件里禁模板标签)。
-   对外暴露:window.navLsGet/navLsSet/navCardInfo/renderNavStars/navTouchRecent/navApplyFilter/navFilterHits/
-   renderNavStars/renderNavRecent。*/
+/* 星标 / 最近使用 / 站内过滤索引 / 键盘导航 / 拖拽排序。
+   ⚠️ 本文件定义并通过 window 暴露 navLsGet/navLsSet/navCardInfo/renderNavStars/navTouchRecent，必须早于 pet.js 加载；
+   URL 读 #navStarsUrls；对外还有 navApplyFilter/navFilterHits/renderNavRecent。 */
 jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
@@ -154,13 +149,20 @@ jQuery(function ($) {
         el.classList.add('kb-sel');
         el.scrollIntoView({ block: 'nearest' });
     }
+    // 2026-12-16:快捷键配置统一走 window.navHotkeys(设置 → 快捷键 可开关 / 改键);
+    // 未加载时按默认键兜底,保证旧行为不断。
     $(document).on('keydown', function(e) {
         const tag = (e.target.tagName || '').toLowerCase();
         const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable;
         if (e.key === 'Escape') { $('.site-card.kb-sel').removeClass('kb-sel'); navKbIdx = -1; return; }
-        if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey)) {
+        const hk = window.navHotkeys;
+        const cmdHit = hk ? hk.match('command', e)
+            : ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey));
+        const searchHit = hk ? hk.match('focusSearch', e) : (e.key === '/');
+        if (cmdHit) {
+            // 命令面板已加载时由 nav-cmd.js 的捕获监听先接管;这里只是懒加载没到之前的退路
             e.preventDefault(); $('#navEngineQ').trigger('focus').select();
-        } else if (e.key === '/' && !typing) {
+        } else if (searchHit && !typing) {
             e.preventDefault(); $('#navEngineQ').trigger('focus');
         }
     });
@@ -373,11 +375,9 @@ jQuery(function ($) {
         });
     });
 
-    // 站内实时过滤(独立站内搜索框 + 顶部小搜索框共用):输入即在页面内筛卡片,空分类/小分类隐藏
-    // ⚠️ 清空恢复不能靠 :visible 判断——过滤期留在容器上的 display:none 会让里面的卡片"看不见",
-    //    恢复判断永远为 0,造成清空后全页空白的 bug(2026-10-04 用户实测);改为过滤前拍内联样式快照,清空原样还原
-    // 2000 站量级预备(2026-10-16):卡片 haystack 与"小分类/大类 → 所含卡片"层级建成一次内存索引,
-    // 之后每次输入只做纯字符串匹配 + 差异写 DOM,不再整树 jQuery 遍历 + 全量 getAttribute。
+    // 站内实时过滤：空分类/小分类隐藏。
+    // ⚠️ 清空恢复不能靠 :visible 判断（2026-10-04 全页空白 bug）；改为过滤前拍内联样式快照，清空原样还原。
+    // 卡片 haystack 与分类→卡片层级建成一次内存索引，输入时只做纯字符串匹配 + 差异写 DOM。
     function navFilterQuery() {
         return String($('#navSearch').val() || '');
     }
@@ -443,9 +443,7 @@ jQuery(function ($) {
         navIdx = {items: items, subs: group('.nav-sub, .nav-sub2'), cats: group('[data-category]'), nodes: nodes, elItem: elItem};
     }
     function navFilterIndex() {
-        // 数量 + 元素身份 + 所在行(parentElement)三重校验:删卡片/撤销/删1增1/编辑换节点/换分类都重建。
-        // 2026-11-27 起不再按“文档顺序”比对——排序只改同一行内的先后,不应让索引失效,
-        // 否则 originalIndex 会被按新顺序重算,“恢复默认顺序”就失效了。
+        // 按数量 + 元素身份 + 所在行校验重建；不按文档顺序比对，避免同组排序导致索引失效。
         const cur = document.querySelectorAll('[data-site-item]');
         if (navIdx && navIdx.nodes.length === cur.length) {
             let same = true;
@@ -471,11 +469,7 @@ jQuery(function ($) {
         const v = localStorage.getItem(NAV_SORT_KEY);
         return ['usage', 'name', 'created'].includes(v) ? v : 'default';
     }
-    /* 2026-11-27 性能改造:原来每次比较都走 navIdxItem → navFilterIndex()
-       (全文档 querySelectorAll + 逐节点身份比对)再 items.find() 线性查找,
-       1500 站时一次排序要 2.8 秒、2400 站 5.8 秒,全堵在主线程。
-       现在排序键一次性建表,比较只读缓存字段;顺序没变就一次 DOM 都不动,
-       真要挪动也只用 DocumentFragment 整批替换,不再逐个 appendChild。 */
+    /* 排序性能：排序键一次性建表，比较只读缓存字段；顺序未变不动 DOM，变化用 DocumentFragment 整批替换 */
     const NAV_SORT_COLLATOR = new Intl.Collator('zh-Hans-CN');
     const NAV_SORT_EMPTY = {name: '', clicks: 0, created: 0, originalIndex: 0};
     function navSortKeyMap() {
@@ -618,6 +612,23 @@ jQuery(function ($) {
         navTagCloudSync();
         navApplyFilter();
     }
+    // 整理模式进入前清空搜索词 + 已选标签,保证「所见即所排」:被过滤隐藏的卡片不会卡在
+    // 容器里打乱拖拽落点。返回是否真的清过,供调用方提示;筛选本身状态仍是同一套。
+    function navClearFilters() {
+        let changed = false;
+        if (navFilterQuery()) { $('#navSearch').val(''); changed = true; }
+        if (navSelectedTags.size) {
+            navSelectedTags.clear();
+            navTagCloudSync();
+            changed = true;
+        }
+        if (changed) {
+            if (navFilterRaf) { window.cancelAnimationFrame(navFilterRaf); navFilterRaf = 0; }
+            navApplyFilter();
+        }
+        return changed;
+    }
+    window.navClearFilters = navClearFilters;
     // 连续打字时按帧合并过滤:同一帧内多次 input 只跑最后一次,避免逐字符重复遍历索引/写 DOM。
     let navFilterRaf = 0;
     function navScheduleFilter() {
@@ -954,9 +965,11 @@ jQuery(function ($) {
         const favSrc = $card.closest('[data-site-item]').find('img.site-fav').attr('src') || '';
         // 富行:图标 + 名称 + 网址小字 + 类型徽章 + 外链箭头。
         // 主站沿用父卡图标；子页/备用按各自 URL 拉 favicon，失败则保留名称首字色块。
-        function subItem(tag, name, url, ico) {
+        function subItem(tag, name, url, ico, groupTag) {
             const $a = $('<a class="list-group-item list-group-item-action sub-item-row" target="_blank" rel="noopener noreferrer">')
-                .attr('href', url);
+                .attr('href', url)
+                .attr('data-sub-main', tag === '主站' ? '1' : '0')
+                .attr('data-sub-tag', tag === '主站' ? '' : String(groupTag || ''));
             const $ico = $('<span class="sub-ico">');
             const rowFav = tag === '主站' ? favSrc : subFaviconFor(url);
             // 主站用父卡图标/房子；子页与备用先用各自名称首字色块，favicon 成功后再覆盖。
@@ -990,12 +1003,14 @@ jQuery(function ($) {
         $card.closest('[data-site-item]').find('.site-sub').each(function() {
             const url = $(this).attr('href');
             if (!url) return;
-            $body.append(subItem('子页', String($(this).data('name') || url), url, 'fa-link'));
+            $body.append(subItem('子页', String($(this).data('name') || url), url, 'fa-link',
+                String($(this).attr('data-tag') || '').trim()));
         });
         $card.closest('[data-site-item]').find('.site-alt').each(function() {
             const url = $(this).attr('href');
             if (!url) return;
-            $body.append(subItem('备用', String($(this).data('name') || url), url, 'fa-shield-halved'));
+            $body.append(subItem('备用', String($(this).data('name') || url), url, 'fa-shield-halved',
+                String($(this).attr('data-tag') || '').trim()));
         });
         // 备注(2026-12-05):只在子页/备用选择弹窗的最下方出现,卡片上不占位。
         // 数据来自卡片容器的 data-note;游客卡片没有这个属性,自然不渲染。
@@ -1006,14 +1021,66 @@ jQuery(function ($) {
             $note.append($('<span>').text(note));
             $body.append($note);
         }
+        // 自定义标签分 Tab(2026-12-16):子页/备用填了相同标签时,顶部按标签切换分组显示。
+        // 主站行不带标签且始终保留;只有一种分组(或全未填标签)时保持原样平铺,不凭空多一排 Tab。
+        const $rows = $body.children('.sub-item-row');
+        const $tabs = $('#subModalTabs');
+        if ($tabs.length) {
+            $tabs.empty().addClass('d-none').off('click keydown');
+            const tags = [];
+            let hasUntagged = false;
+            $rows.each(function() {
+                if ($(this).attr('data-sub-main') === '1') return;
+                const t = String($(this).attr('data-sub-tag') || '');
+                if (!t) hasUntagged = true;
+                else if (tags.indexOf(t) < 0) tags.push(t);
+            });
+            const showUntagged = hasUntagged && tags.length > 0;
+            const groupCount = tags.length + (showUntagged ? 1 : 0);
+            if (groupCount >= 2) {
+                const makeTab = function(value, label) {
+                    return $('<button type="button" class="sub-tab" role="tab">')
+                        .attr('data-sub-tab', value).attr('aria-selected', 'false').text(label);
+                };
+                $tabs.append(makeTab('', '全部'));
+                tags.forEach(function(t) { $tabs.append(makeTab(t, t)); });
+                if (showUntagged) $tabs.append(makeTab('__untagged__', '未分组'));
+                const apply = function(value) {
+                    $tabs.find('.sub-tab').removeClass('active').attr('aria-selected', 'false');
+                    $tabs.find('.sub-tab').filter(function() {
+                        return String($(this).attr('data-sub-tab') || '') === value;
+                    }).addClass('active').attr('aria-selected', 'true');
+                    $rows.each(function() {
+                        const $row = $(this);
+                        if ($row.attr('data-sub-main') === '1') { $row.removeClass('d-none'); return; }
+                        const t = String($row.attr('data-sub-tag') || '');
+                        const show = !value || (value === '__untagged__' ? !t : t === value);
+                        $row.toggleClass('d-none', !show);
+                    });
+                    $body.scrollTop(0);
+                };
+                $tabs.on('click', '.sub-tab', function() {
+                    apply(String($(this).attr('data-sub-tab') || ''));
+                }).on('keydown', '.sub-tab', function(e) {
+                    if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+                    e.preventDefault();
+                    const $all = $tabs.find('.sub-tab');
+                    const idx = $all.index(this);
+                    const next = e.key === 'ArrowRight' ? (idx + 1) % $all.length : (idx - 1 + $all.length) % $all.length;
+                    $all.eq(next).trigger('click').trigger('focus');
+                });
+                $tabs.removeClass('d-none');
+                apply('');
+            }
+        }
         bootstrap.Modal.getOrCreateInstance($('#subModal')[0]).show();
     }
     $('.nav-hub').on('click', '.site-card[data-has-sub]', function(e) {
-        if (!$(e.target).closest('.site-tag[data-subpages]').length) return; // 卡片主体交给原生 <a> 打开
+        if (!$(e.target).closest('.site-tag[data-subpages]').length && !$(e.target).closest('.ng-meta-badge[data-subpages]').length) return; // 卡片主体交给原生 <a> 打开
         e.preventDefault();
         openSubModal($(this));
     });
-    $('.nav-hub').on('keydown', '.site-tag[data-subpages]', function(e) {
+    $('.nav-hub').on('keydown', '.site-tag[data-subpages], .ng-meta-badge[data-subpages]', function(e) {
         if (e.key !== 'Enter' && e.key !== ' ') return;
         e.preventDefault();
         e.stopPropagation();
@@ -1024,6 +1091,7 @@ jQuery(function ($) {
     // ⚠️ Chrome 把 Ctrl+1~9 保留给"切标签页",页面拦不到,所以主键位是 Alt;Ctrl 也试着拦(Firefox 可用)
     document.addEventListener('keydown', function(e) {
         if (!(e.altKey || e.ctrlKey) || e.shiftKey || e.metaKey) return;
+        if (window.navHotkeys && !window.navHotkeys.enabled('openRecent')) return;
         const tag = (e.target && e.target.tagName) || '';
         if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
         const num = parseInt(e.key, 10);
@@ -1060,6 +1128,7 @@ jQuery(function ($) {
         // 1) 数字 1-9:切到第 N 个大类(目录点击 = 滚动+展开),并建立"字母选卡"上下文
         const num = parseInt(e.key, 10);
         if (num >= 1 && num <= 9) {
+            if (window.navHotkeys && !window.navHotkeys.enabled('catJump')) return;
             const items = document.querySelectorAll('#navToc .toc-item');
             if (num > items.length) return;
             kbdClearCand();
@@ -1072,6 +1141,7 @@ jQuery(function ($) {
         }
         // 2) 字母 a-z:在当前大类里选中第 N 张卡(超过 26 张的尾部用数字 8/9/0 键?先只支持前 26)
         if (/^[a-z]$/i.test(e.key) && kbdCatIdx >= 0) {
+            if (window.navHotkeys && !window.navHotkeys.enabled('cardPick')) return;
             const cards = kbdCardsOfCat(kbdCatIdx);
             const pos = e.key.toLowerCase().charCodeAt(0) - 97;
             if (pos >= cards.length) return;

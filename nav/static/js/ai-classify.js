@@ -1,10 +1,5 @@
-/* AI 分类 + 标签(2026-11-12):给库里已有站点重判大类/小分类,顺手补标签。
-   产品约定(用户明确要求):
-   - 结果只列"建议调整"的条目 —— 分类和标签本来就对的直接藏掉,不刷屏;
-   - 每行右边一个「采纳 / 已忽略」开关,默认全采纳,可以逐条否掉;
-   - 没配 AI 接口时不报错卡住,自动展开「复制提示词」模式:生成提示词 → 外部 AI 跑 → 粘回来解析;
-   - 应用只写被采纳的条目,空大类一律跳过(别把站点丢进「未分类」)。
-   与 find-ai.js 同款边界:自带 csrf/post,toast 走 window.navToast,URL 走 JSON 配置岛。*/
+/* AI 分类 + 标签：只列建议调整项，默认全采纳可逐条忽略；无 AI 配置时走复制提示词模式。
+   csrf/post 自带，toast 走 navToast，URL 读 #navAiUrls。 */
 jQuery(function ($) {
     'use strict';
     const NAC_URLS = JSON.parse(document.getElementById('navAiClassifyUrls').textContent);

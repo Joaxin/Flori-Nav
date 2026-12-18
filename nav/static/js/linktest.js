@@ -1,8 +1,5 @@
-/* 链接测活(单条+分批体检队列)——从 nav_sites.html 拆出的第三刀(2026-10-25,渐进拆分,同 pet.js 模式)。
-   边界约定见 pet.js 文件头:主脚本挂 window 的共享工具在此取用;
-   站点数据(catUrls/catChildUrls/siteMap)由主脚本解析 JSON 岛后挂 window;
-   URL 走模板渲染的配置岛 #navLtUrls(静态文件里禁模板标签)。
-   对外:无(window 上只有事件绑定,外部不直接调用)。*/
+/* 链接测活（单条 + 分批体检队列）。
+   共享工具与站点数据从 window 取用，URL 读 #navLtUrls；对外无接口，仅事件绑定。 */
 jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
@@ -69,14 +66,24 @@ jQuery(function ($) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;')
             .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-    function ltRowHtml(url, badgeText, badgeCls, msg, extra) {
+    function ltRowHtml(url, badgeText, badgeCls, msg, extra, attrs) {
         const href = /^https?:\/\//i.test(url) ? ' href="' + ltEsc(url) + '"' : '';
         const okAttr = badgeCls === 'text-bg-success' ? ' data-lt-ok="1"' : '';
         // data-url 给「本机复测」用:行里只有渲染后的链接文本,不方便再解析
-        let h = '<div class="lt-row" data-url="' + ltEsc(url) + '"' + okAttr + '><a target="_blank" rel="noopener noreferrer"' + href + '>' + ltEsc(url) + '</a>';
+        let h = '<div class="lt-row" data-url="' + ltEsc(url) + '"' + okAttr + (attrs || '') + '><a target="_blank" rel="noopener noreferrer"' + href + '>' + ltEsc(url) + '</a>';
         if (badgeText) h += '<span class="badge ' + ltEsc(badgeCls) + '">' + ltEsc(badgeText) + '</span>';
         if (msg) h += '<span class="lt-msg">' + ltEsc(msg) + '</span>';
         return h + (extra || '') + '</div>';
+    }
+    // 单条结果的可信度:HTTP 200=100;404/410=95;403/429/5xx=45~60(疑似);
+    // 网络层失败=15~55;整批代理/断网异常会进一步压到 15 并标 verdict=suspect
+    function ltConfidenceBadge(r) {
+        if (r.confidence == null || typeof r.confidence !== 'number') return '';
+        const v = Math.max(0, Math.min(100, Math.round(r.confidence)));
+        const suspect = r.verdict === 'suspect';
+        return '<span class="lt-conf badge ' + (suspect ? 'text-bg-warning' : 'text-bg-light border') + ' ms-1"'
+            + ' title="准确率按状态码、错误类型与整批网络状况估算；' + (suspect ? '当前为疑似结果,未写入体检记录' : '结论较可靠') + '">准确率 '
+            + v + '%</span>';
     }
     // 迁移新地址候选:展示来源 + 已知主站可一键"加入备用"(点击委托在 #ltResults 上,插 HTML 后照样可点)
     const LT_REASON_LABELS = {canonical: 'canonical 指向', 'og:url': 'og:url 指向',
@@ -191,13 +198,17 @@ jQuery(function ($) {
         }
         $res.html(html);
         $('#ltProgressWrap').removeClass('d-none');
-        let ok = 0, fail = 0, skipped = 0, moved = 0, done = 0;
+        let ok = 0, fail = 0, suspect = 0, skipped = 0, moved = 0, done = 0;
+        let confSum = 0, confCount = 0, envSuspect = false;
         const deadFound = [];   // 体检篮:本轮打不开的(体检篮功能接驳点)
+        $('#ltAccuracyHint').addClass('d-none').text('');
         function tick() {
             const pct = total ? Math.round(done * 100 / total) : 100;
             $('#ltProgressBar').css('width', pct + '%').attr('aria-valuenow', pct);
             $('#ltSummary').text('检测中 ' + done + '/' + total
-                + '(通 ' + ok + ' · 挂 ' + fail + (skipped ? ' · 未测 ' + skipped : '') + ')');
+                + '(通 ' + ok + ' · 挂 ' + fail
+                + (suspect ? ' · 疑似 ' + suspect : '')
+                + (skipped ? ' · 未测 ' + skipped : '') + ')');
         }
         tick();
         if (window.navPetState) { navPetState('work'); navPetSay('我去检查 ' + total + ' 条链接,分批来~', 2600); }
@@ -205,8 +216,18 @@ jQuery(function ($) {
             ltSetRunning(false);
             $('#ltProgressBar').css('width', '100%').attr('aria-valuenow', 100);
             $('#ltSummary').text('✔ ' + ok + ' / 共 ' + total
+                + (suspect ? ',疑似 ' + suspect : '')
                 + (skipped ? ',未测 ' + skipped + '(预算不足)' : '')
                 + (moved ? ',' + moved + ' 条内容里发现新地址' : ''));
+            const $acc = $('#ltAccuracyHint');
+            if (confCount) {
+                const acc = Math.round(confSum / confCount);
+                $acc.removeClass('d-none').toggleClass('text-danger', envSuspect || acc < 60).text(
+                    '本轮准确率 ' + acc + '%（按状态码 / 错误类型 / 整批网络状况估算）'
+                    + (envSuspect ? ' · ⚠ 疑似代理未开或网络异常：失败项标「疑似」，不写体检记录也不进体检篮' : ''));
+            } else {
+                $acc.addClass('d-none').text('');
+            }
             if (window.navPetState) {
                 navPetState(fail === 0 ? 'happy' : 'fail');
                 navPetSay('测活完毕:通 ' + ok + ' / 挂 ' + fail, 3200);
@@ -227,12 +248,37 @@ jQuery(function ($) {
                 success: function(data) {
                     if (token !== ltRunToken) return;
                     let h = '';
+                    if (data.environment_suspect) envSuspect = true;
                     (data.results || []).forEach(function(r) {
                         const extra = ltMovedHtml(r);
+                        const verdict = r.verdict || (r.ok ? 'alive' : 'dead');
+                        // 本机复测只探两类:服务器判通(查本机是否被墙),或无 HTTP 状态的网络失败(查是否机房/代理问题);
+                        // HTTP 404/5xx 已有明确响应,浏览器 no-cors 连 404 也会 resolve,不能拿来"翻案"
+                        const canLocalProbe = !r.skipped && !r.blocked && (r.ok || r.status == null);
+                        const attrs = (!r.skipped && !r.blocked)
+                            ? ' data-lt-server="' + (r.ok ? 'ok' : 'fail') + '" data-lt-verdict="' + ltEsc(verdict) + '"'
+                              + (canLocalProbe ? ' data-lt-local-probe="1"' : '')
+                            : '';
+                        if (typeof r.confidence === 'number' && !r.skipped && !r.blocked) {
+                            confSum += r.confidence; confCount++;
+                        }
                         // skipped = 预算不足没跑到,不是"打不开":单独黄色标注,也不落库(后端已保证)
                         if (r.skipped) { skipped++; h += ltRowHtml(r.url, '未测', 'text-bg-warning', '预算不足,这轮没跑到', extra); }
-                        else if (r.ok) { ok++; h += ltRowHtml(r.url, String(r.status || 200), 'text-bg-success', '', extra); }
-                        else { fail++; deadFound.push({url: r.url, error: r.error || ''}); h += ltRowHtml(r.url, '打不开', 'text-bg-danger', r.error || '', extra); }
+                        else if (r.blocked) { suspect++; h += ltRowHtml(r.url, '已拦截', 'text-bg-warning', r.error || '', extra); }
+                        else if (r.ok) {
+                            ok++;
+                            h += ltRowHtml(r.url, String(r.status || 200), 'text-bg-success', '', extra + ltConfidenceBadge(r), attrs);
+                        } else if (verdict === 'suspect') {
+                            // 网络错误/5xx/403/429 等低可信失败:只提示「疑似」,不判死、不进体检篮
+                            suspect++;
+                            h += ltRowHtml(r.url, '疑似', 'text-bg-warning',
+                                (r.error || '') + (r.env_suspect ? ' · 检测环境疑似异常' : ''),
+                                extra + ltConfidenceBadge(r), attrs);
+                        } else {
+                            fail++;
+                            deadFound.push({url: r.url, error: r.error || '', confidence: r.confidence || 0});
+                            h += ltRowHtml(r.url, '打不开', 'text-bg-danger', r.error || '', extra + ltConfidenceBadge(r), attrs);
+                        }
                         if ((r.moved || []).length) moved++;
                     });
                     $res.find('.lt-chunk[data-chunk="' + k + '"]').html(h);
@@ -271,10 +317,7 @@ jQuery(function ($) {
         $('#ltSummary').append(' —— 已停止,可点「继续上次体检」接着跑');
         ltRefreshResume();
     });
-    // ===== 本机复测(2026-11-12)=====
-    // 服务端测活是从机房发出的:香港节点能通、你本机被墙的站会显示"可访问"。
-    // 这里用 no-cors fetch 从浏览器再探一次,只判断"请求有没有到达"(DNS/TCP/TLS),
-    // 拿不到状态码也读不到内容 —— 用来发现"服务器 OK / 本机不通"的差异,不替代服务端结论。
+    // ===== 本机复测：no-cors fetch 只判断请求能否到达（DNS/TCP/TLS），用于发现「服务器 OK / 本机不通」差异，不替代服务端结论 =====
     const LT_LOCAL_TIMEOUT = 6000;
     const LT_LOCAL_CONC = 4;
     let ltLocalToken = 0;
@@ -293,40 +336,60 @@ jQuery(function ($) {
                 .catch(function() { clearTimeout(timer); resolve('fail'); });
         });
     }
-    function ltLocalMarkRow(row, url, bad) {
+    function ltLocalMarkRow(row, url, res, serverOk) {
         const $row = $(row);
-        $row.toggleClass('lt-local-bad', bad).find('.lt-local').remove();
-        if (bad) {
-            $row.append('<span class="lt-local badge text-bg-warning ms-1">本机不通</span>');
-            $('.nav-hub [data-site-item][data-url="' + String(url).replace(/"/g, '\\"') + '"]')
-                .addClass('site-local-bad')
-                .attr('title', '服务器可访问,但本机复测连不上(可能是网络/地区限制)');
+        const $card = $('.nav-hub [data-site-item][data-url]').filter(function () {
+            return String($(this).attr('data-url') || '') === String(url);
+        });
+        $row.removeClass('lt-local-bad lt-local-good').find('.lt-local').remove();
+        if (res === 'mixed') {
+            $row.append('<span class="lt-local badge text-bg-secondary ms-1">混合内容,无法本机测</span>');
+            return 'mixed';
         }
+        const localOk = res === 'ok';
+        if (serverOk && !localOk) {
+            $row.addClass('lt-local-bad').append('<span class="lt-local badge text-bg-warning ms-1">本机不通</span>');
+            $card.addClass('site-local-bad').removeClass('site-local-ok')
+                .attr('title', '服务器可访问,但本机复测连不上(可能是网络/地区限制)');
+            return 'bad';
+        }
+        if (!serverOk && localOk) {
+            $row.addClass('lt-local-good').append('<span class="lt-local badge text-bg-success ms-1">本机可连 · 服务器疑似误判</span>');
+            $card.removeClass('site-local-bad').addClass('site-local-ok')
+                .attr('title', '服务器检测不可达,但本机复测能连上(可能是服务器网络/代理限制)');
+            return 'rescued';
+        }
+        if (!serverOk && !localOk) {
+            $row.addClass('lt-local-bad').append('<span class="lt-local badge text-bg-danger ms-1">双端均不通</span>');
+            return 'both';
+        }
+        return 'ok';
     }
     function ltLocalProbe() {
-        const rows = $('#ltResults .lt-row[data-lt-ok="1"]').toArray();
-        if (!rows.length) { showToast('先跑一轮服务端检测,或这轮没有可访问的站点'); return; }
+        // 不再只探服务器判通的行:无 HTTP 状态的网络失败也探一次,才能发现"机房不通但本机能开"的误判
+        const rows = $('#ltResults .lt-row[data-lt-local-probe="1"]').toArray();
+        if (!rows.length) { showToast('先跑一轮服务端检测,再点本机复测'); return; }
         const token = ++ltLocalToken;
         const $btn = $('#ltLocalRun').prop('disabled', true);
         $('#ltLocalHint').removeClass('text-danger').text('0/' + rows.length);
-        let next = 0, done = 0, bad = 0;
+        let next = 0, done = 0, bad = 0, rescued = 0, both = 0;
         function worker() {
             if (token !== ltLocalToken) return Promise.resolve();
             if (next >= rows.length) return Promise.resolve();
             const row = rows[next++];
             const url = String($(row).attr('data-url') || '');
+            const serverOk = $(row).attr('data-lt-server') === 'ok';
             return ltLocalOne(url).then(function(res) {
                 if (token !== ltLocalToken) return;
                 done++;
-                if (res === 'mixed') {
-                    $(row).find('.lt-local').remove();
-                    $(row).append('<span class="lt-local badge text-bg-secondary ms-1">混合内容,无法本机测</span>');
-                } else {
-                    const isBad = res !== 'ok';
-                    if (isBad) bad++;
-                    ltLocalMarkRow(row, url, isBad);
-                }
-                $('#ltLocalHint').text(done + '/' + rows.length + (bad ? ' · 本机不通 ' + bad : ''));
+                const kind = ltLocalMarkRow(row, url, res, serverOk);
+                if (kind === 'bad') bad++;
+                else if (kind === 'rescued') rescued++;
+                else if (kind === 'both') both++;
+                $('#ltLocalHint').text(done + '/' + rows.length
+                    + (bad ? ' · 本机不通 ' + bad : '')
+                    + (rescued ? ' · 本机可连 ' + rescued : '')
+                    + (both ? ' · 双端不通 ' + both : ''));
                 return worker();
             });
         }
@@ -335,11 +398,15 @@ jQuery(function ($) {
         Promise.all(pool).then(function() {
             if (token !== ltLocalToken) return;
             $btn.prop('disabled', false);
-            $('#ltLocalHint').toggleClass('text-danger', bad > 0);
-            showToast(bad
-                ? '本机复测完成:' + bad + ' 条在你这台机器上连不上(服务器判为可访问)'
+            $('#ltLocalHint').toggleClass('text-danger', bad > 0 || both > 0);
+            const parts = [];
+            if (bad) parts.push(bad + ' 条仅服务器可连');
+            if (rescued) parts.push(rescued + ' 条仅本机能连(服务器可能受限)');
+            if (both) parts.push(both + ' 条双端均不通');
+            showToast(parts.length
+                ? '本机复测完成:' + parts.join(', ')
                 : '本机复测完成:全部可连');
-            if (window.navPetSay && bad) navPetSay('有 ' + bad + ' 条只有机房能打开…', 3000);
+            if (window.navPetSay && (bad || rescued)) navPetSay('本机复测:只有本机能开 ' + rescued + ' 条,只有机房能开 ' + bad + ' 条', 3200);
         });
     }
     $('#ltLocalRun').on('click', ltLocalProbe);

@@ -5,6 +5,7 @@
 """
 from django.test import SimpleTestCase
 
+import time
 from datetime import datetime
 
 from .models import NavSite
@@ -13,9 +14,11 @@ from .tests_nav_common import (
     _pet_js,
     _stars_js,
     json,
+    nav_text,
     mock,
     os,
     reverse,
+    slice_between,
     static_text,
 )
 
@@ -568,7 +571,7 @@ class PetChatThinkTests(SimpleTestCase):
         for pane in ('petPaneLook', 'petPaneAct', 'petPaneChat', 'petPaneSnd', 'petPaneRem', 'petPaneWx'):
             self.assertIn('id="%s"' % pane, js)
             self.assertNotIn('id="%s" role="tabpanel"' % pane, js)
-        self.assertEqual(6, js.count('class="nav-pet-set-sub"'))
+        self.assertEqual(8, js.count('class="nav-pet-set-sub"'))
         css = static_text('css/nav-sites.css')
         self.assertIn('#navPetSettingsModal .nav-pet-set-sub', css)
 
@@ -896,6 +899,47 @@ class NavPetBriefTests(TestCase):
         with mock.patch('nav.pet_sources._get_json', return_value={'note': '只有译文'}):
             self.assertIsNone(src.daily_english())
 
+    def test_brief_reuses_weather_cache_with_city_name(self):
+        """2026-12-18:brief 调 weather_cached 必须带城市名 —— 缓存键含显示名,不带就命中不了实况那次。"""
+        from django.core.cache import cache
+        cache.clear()
+        calls = []
+
+        def fake_weather(lat, lon, name=''):
+            calls.append(name)
+            return {'temp': 13, 'text': '晴', 'source': 'cma',
+                    'tomorrow': {'date': '2026-12-19', 'text': '多云', 'tmax': 11, 'tmin': 5}}
+
+        with mock.patch('nav.pet_weather.weather', side_effect=fake_weather), \
+                mock.patch('nav.pet_sources.air_quality', return_value={'value': 30, 'label': '优'}):
+            live = self.client.get(reverse('api_nav_pet_weather'),
+                                   {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴'}).json()
+            brief = self.client.get(reverse('api_nav_pet_brief'),
+                                    {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴'}).json()
+        self.assertEqual('ok', live['status'])
+        self.assertEqual('ok', brief['status'])
+        self.assertEqual(['嘉兴'], calls)          # brief 命中实况那次缓存,上游只打了一次
+        self.assertEqual('多云', brief['tomorrow']['text'])
+        # 不带 name 的老调用方式仍能工作(各走各的键),不能 500
+        cache.clear()
+        calls.clear()
+        with mock.patch('nav.pet_weather.weather', side_effect=fake_weather), \
+                mock.patch('nav.pet_sources.air_quality', return_value=None):
+            brief2 = self.client.get(reverse('api_nav_pet_brief'),
+                                     {'lat': 30.75, 'lon': 120.75}).json()
+        self.assertEqual('ok', brief2['status'])
+        self.assertEqual([''], calls)
+
+    def test_js_passes_city_name_and_marks_server_stale(self):
+        js = _pet_js()
+        brief = slice_between(js, 'function petWeatherBrief(', 'function petWeather()')
+        self.assertIn("const nm = String((p && p.name) || (saved && saved.name) || '').trim();", brief)
+        self.assertIn("(nm ? '&name=' + encodeURIComponent(nm) : '')", brief)
+        fetch = slice_between(js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        self.assertIn('const stale = !!wx.stale;', fetch)
+        self.assertIn('if (!stale) {', fetch)      # 服务端 stale 快照不写回本地新鲜缓存
+        self.assertIn('}, stale);', fetch)         # 气泡上仍要标「非实时(缓存)」
+
     def test_brief_view_returns_partial_payload(self):
         from django.core.cache import cache
         cache.clear()
@@ -906,6 +950,59 @@ class NavPetBriefTests(TestCase):
         self.assertEqual('ok', data['status'])
         self.assertEqual('良', data['aqi']['label'])
         self.assertIsNone(data['tomorrow'])
+
+    def test_brief_carries_alarms_from_weather_cache(self):
+        """2026-12-18 P7:brief 顺手把实况缓存里的预警带给桌宠气泡(最多 4 条),不额外打上游。"""
+        from django.core.cache import cache
+        cache.clear()
+        many = [{'id': str(i), 'title': 't%d' % i, 'type': '大风', 'level': '黄色',
+                 'severity': 'yellow', 'effective': '2026/12/18 16:00'} for i in range(6)]
+        with mock.patch('nav.pet_sources.air_quality', return_value={'value': 30, 'label': '优'}), \
+                mock.patch('nav.pet_weather.weather_cached', return_value={'temp': 7, 'alarms': many}) as wc, \
+                mock.patch('nav.pet_sources.daily_forecast', return_value=None):
+            data = self.client.get(reverse('api_nav_pet_brief'),
+                                   {'lat': 43.83, 'lon': 87.62, 'name': '乌鲁木齐'}).json()
+        self.assertEqual('ok', data['status'])
+        self.assertEqual(4, len(data['alarms']))
+        self.assertEqual('大风', data['alarms'][0]['type'])
+        self.assertEqual('乌鲁木齐', wc.call_args[0][2])
+        cache.clear()
+        with mock.patch('nav.pet_sources.air_quality', return_value={'value': 30, 'label': '优'}), \
+                mock.patch('nav.pet_weather.weather_cached', return_value={'temp': 7}), \
+                mock.patch('nav.pet_sources.daily_forecast', return_value=None):
+            data2 = self.client.get(reverse('api_nav_pet_brief'), {'lat': 30.75, 'lon': 120.75}).json()
+        self.assertEqual([], data2['alarms'])          # 无预警/老数据:统一空列表
+
+    def test_brief_fresh_bypasses_cache_with_cooldown(self):
+        """2026-12-18 P8:brief 也认 fresh=1(跳过 30 分钟缓存 + 15 秒冷却锁),并把 fresh 传给实况缓存。"""
+        from django.core.cache import cache
+        cache.clear()
+        calls = []
+
+        def fake_aqi(lat, lon):
+            calls.append(1)
+            return {'value': 30 + len(calls), 'label': '优'}
+
+        with mock.patch('nav.pet_sources.air_quality', side_effect=fake_aqi), \
+                mock.patch('nav.pet_weather.weather_cached', return_value={'temp': 7}) as wc, \
+                mock.patch('nav.pet_sources.daily_forecast', return_value=None):
+            a = self.client.get(reverse('api_nav_pet_brief'),
+                                {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴'}).json()
+            b = self.client.get(reverse('api_nav_pet_brief'),
+                                {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴'}).json()
+            c = self.client.get(reverse('api_nav_pet_brief'),
+                                {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴', 'fresh': '1'}).json()
+            d = self.client.get(reverse('api_nav_pet_brief'),
+                                {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴', 'fresh': '1'}).json()
+        self.assertEqual(2, len(calls))            # 首次 + 手动刷新;冷却锁内第三次不再取
+        self.assertEqual(31, a['aqi']['value'])
+        self.assertEqual(31, b['aqi']['value'])    # 普通第二次命中缓存
+        self.assertEqual(32, c['aqi']['value'])    # fresh 拿到新值
+        self.assertEqual(32, d['aqi']['value'])    # 冷却期内读缓存
+        self.assertEqual(2, wc.call_count)         # 冷缓存那次 + 手动刷新那次;命中 brief 缓存的请求不再打实况
+        self.assertFalse(wc.call_args_list[0][1].get('fresh'))
+        self.assertTrue(wc.call_args_list[1][1].get('fresh'))
+        self.assertTrue(cache.get('nav_pet_brief_30.75_120.75:freshlock'))
 
     def test_brief_view_rejects_bad_coords_and_all_dead(self):
         from django.core.cache import cache
@@ -1019,6 +1116,450 @@ class NavPetWeatherSourceTests(SimpleTestCase):
         self.assertEqual(11, out['tomorrow']['tmax'])
         self.assertEqual('多云', out['tomorrow']['text'])
 
+    def test_cma_weather_maps_whole_week_without_extra_request(self):
+        """view 整包本来就带 7 天,以前只取 daily[0]/daily[1];扩 days 不该多发一个请求。"""
+        wx = self._wx()
+        station = {'id': '58452', 'name': '嘉兴', 'lat': 30.73, 'lon': 120.76,
+                   'level': 2, 'location': '浙江,嘉兴'}
+        now = {'now': {'temperature': 13.2, 'feelst': 11.0, 'humidity': 62,
+                       'windSpeed': 3.5, 'windScale': '3级'}}
+        daily = [
+            {'date': '2026/12/18', 'high': 8.4, 'low': 4.2, 'dayText': '中雨', 'nightText': '小雨',
+             'dayCode': 8, 'nightCode': 7},
+            {'date': '2026/12/19', 'high': 6.6, 'low': 0.5, 'dayText': '多云', 'nightText': '晴',
+             'dayCode': 1, 'nightCode': 0},
+        ] + [{'date': '2026/12/%d' % d, 'high': 10 + i, 'low': 2 + i, 'dayText': '晴',
+              'nightText': '多云', 'dayCode': 0, 'nightCode': 1}
+             for i, d in enumerate((20, 21, 22, 23, 24))]
+        alarm = [{'id': '33000041600000_20261218160000', 'title': '嘉兴市气象台发布大风黄色预警[III级/较重]',
+                  'signaltype': '大风', 'signallevel': '黄色', 'effective': '2026/12/18 16:00',
+                  'eventType': '11B06', 'severity': 'YELLOW', 'type': 'p0007003'}]
+        view = {'lastUpdate': _today_stamp('15:45'), 'daily': daily, 'alarm': alarm}
+        with mock.patch.object(wx, 'pick_station', return_value=station), \
+                mock.patch.object(wx, '_cma_data', side_effect=[now, view]) as cma:
+            out = wx.cma_weather(30.75, 120.75, '嘉兴')
+        self.assertEqual(2, cma.call_count)        # 实况 + view 两次,没有第三个请求
+        self.assertEqual(1, len(out['alarms']))
+        self.assertEqual('yellow', out['alarms'][0]['severity'])
+        self.assertEqual('大风', out['alarms'][0]['type'])
+        self.assertEqual('2026/12/18 16:00', out['alarms'][0]['effective'])
+        self.assertIn('大风黄色预警', out['alarms'][0]['title'])
+        self.assertEqual(7, len(out['days']))
+        self.assertEqual('2026-12-18', out['days'][0]['date'])   # 斜杠统一成短横
+        self.assertEqual('2026-12-24', out['days'][6]['date'])
+        self.assertEqual(8, out['days'][0]['tmax'])               # 8.4 → 8,四舍五入不用银行家舍入
+        self.assertEqual(4, out['days'][0]['tmin'])
+        self.assertEqual('中雨', out['days'][0]['text'])
+        self.assertEqual('小雨', out['days'][0]['nightText'])
+        self.assertEqual(8, out['days'][0]['code'])
+        self.assertEqual(7, out['days'][0]['nightCode'])
+        self.assertIsNone(out['days'][0]['rain'])                 # 官方源没有降水概率,不编
+        # tomorrow 与 days[1] 同源,老字段保持兼容
+        self.assertEqual('2026-12-19', out['tomorrow']['date'])
+        self.assertEqual('多云', out['tomorrow']['text'])
+        self.assertEqual(7, out['tomorrow']['tmax'])              # 6.6 → 7
+        self.assertEqual(1, out['tomorrow']['tmin'])              # 0.5 → 1
+
+    def test_cma_alarms_normalized_sorted_and_garbage_skipped(self):
+        """2026-12-18 P3:view.alarm 实测结构 → 统一 alarms;按红>橙>黄>蓝排;缺 severity 从中文级别认;坏条目跳过。"""
+        wx = self._wx()
+        raw = [
+            {'id': 'a', 'title': '某某县气象台发布暴雨蓝色预警', 'signaltype': '暴雨',
+             'signallevel': '蓝色', 'effective': '2026/12/18 06:00', 'severity': 'BLUE'},
+            {'id': 'b', 'title': '省气象台发布高温红色预警', 'signaltype': '高温',
+             'signallevel': '红色', 'effective': '2026/12/18 10:00'},          # 缺 severity
+            {'id': 'c', 'title': '市气象台发布大风黄色预警', 'signaltype': '大风',
+             'signallevel': '黄色', 'effective': '2026/12/18 16:42', 'severity': 'YELLOW'},
+            {'id': 'd', 'title': '  '},                                        # 空标题:跳过
+            'not-a-dict', None,
+            {'id': 'e', 'title': '市气象台发布暴雨橙色预警', 'signaltype': '暴雨',
+             'signallevel': '橙色', 'effective': '2026/12/18 09:00', 'severity': 'ORANGE'},
+        ]
+        out = wx._cma_alarms(raw)
+        self.assertEqual(['red', 'orange', 'yellow', 'blue'], [x['severity'] for x in out])
+        self.assertEqual(['b', 'e', 'c', 'a'], [x['id'] for x in out])
+        self.assertEqual('大风', out[2]['type'])
+        self.assertEqual('2026/12/18 16:42', out[2]['effective'])
+        self.assertEqual([], wx._cma_alarms(None))
+        self.assertEqual([], wx._cma_alarms([]))
+        self.assertEqual([], wx._cma_alarms('oops'))            # 非列表:当没有
+        # 未知级别不硬认成红/橙;最多 6 条
+        many = [{'title': 't%d' % i, 'severity': 'PURPLE'} for i in range(9)]
+        got = wx._cma_alarms(many)
+        self.assertEqual(6, len(got))
+        self.assertEqual('', got[0]['severity'])
+
+    def test_open_meteo_asks_seven_days_and_maps_days(self):
+        wx = self._wx()
+        payload = {
+            'current': {'temperature_2m': 5.4, 'apparent_temperature': 3.1, 'relative_humidity_2m': 70,
+                        'weather_code': 3, 'wind_speed_10m': 9.0, 'time': '2026-12-18T14:00'},
+            'daily': {
+                'time': ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21',
+                         '2026-12-22', '2026-12-23', '2026-12-24'],
+                'weather_code': [3, 61, 0, 1, 2, 3, 95],
+                'temperature_2m_max': [6.2, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0],
+                'temperature_2m_min': [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0],
+                'precipitation_probability_max': [20, 80, 0, 0, 10, 30, 90],
+                'uv_index_max': [2.0, 1.5, 3.0, 3.0, 2.0, 2.0, 1.0],
+            }}
+        with mock.patch.object(wx, '_om_json', return_value=payload) as om:
+            out = wx.open_meteo_weather(51.5, -0.12)
+        self.assertEqual(7, om.call_args[0][0]['forecast_days'])   # 2 → 7:同一个请求带回整周
+        self.assertEqual(7, len(out['days']))
+        self.assertEqual([], out['alarms'])                        # 境外源没有预警字段,统一空列表
+        self.assertEqual('小雨', out['days'][1]['text'])           # 61 → 小雨
+        self.assertEqual(80, out['days'][1]['rain'])
+        self.assertEqual(1.5, out['tomorrow']['uv'])
+        self.assertEqual('2026-12-19', out['tomorrow']['date'])
+
+    def test_weather_sets_fetched_at(self):
+        wx = self._wx()
+        before = int(time.time())
+        with mock.patch.object(wx, 'cma_weather', return_value={'source': 'cma', 'temp': 10}):
+            out = wx.weather(30.75, 120.75, '嘉兴')
+        self.assertEqual('cma', out['source'])
+        self.assertGreaterEqual(out['fetched_at'], before)
+        self.assertLessEqual(out['fetched_at'], int(time.time()))
+
+    def test_weather_cached_returns_stale_snapshot_when_upstream_down(self):
+        """2026-12-18 stale-if-error:上游挂了先顶 12 小时内的旧快照并标 stale,没有才 None。"""
+        wx = self._wx()
+        from django.core.cache import cache
+        cache.clear()
+        fresh = {'temp': 13, 'text': '晴', 'source': 'cma', 'fetched_at': 1700000000}
+        with mock.patch.object(wx, 'weather', return_value=dict(fresh)):
+            got = wx.weather_cached(30.75, 120.75, '嘉兴')
+        self.assertEqual(13, got['temp'])
+        self.assertFalse(got.get('stale'))
+        key = wx._wx_key(30.75, 120.75, '嘉兴')
+        # 新鲜缓存命中:再调不打上游
+        with mock.patch.object(wx, 'weather', side_effect=AssertionError('缓存命中不该打上游')):
+            self.assertEqual(13, wx.weather_cached(30.75, 120.75, '嘉兴')['temp'])
+        # 新鲜缓存已过期(模拟被清):上游又挂了 → 12 小时内的旧快照顶上,标 stale
+        cache.delete(key)
+        with mock.patch.object(wx, 'weather', return_value=None):
+            stale = wx.weather_cached(30.75, 120.75, '嘉兴')
+        self.assertEqual(13, stale['temp'])
+        self.assertTrue(stale['stale'])
+        self.assertIsNone(cache.get(key))                 # stale 不写回新鲜缓存,下次仍会重试
+        # 旧快照也没了(12 小时外) → 才返回 None
+        cache.delete(key + ':stale')
+        with mock.patch.object(wx, 'weather', return_value=None):
+            self.assertIsNone(wx.weather_cached(30.75, 120.75, '嘉兴'))
+
+    def test_forecast_om_parses_days_hourly_and_sun_times(self):
+        wx = self._wx()
+        payload = {
+            'timezone': 'Asia/Shanghai', 'utc_offset_seconds': 28800,
+            'current': {'time': '2026-12-18T15:00', 'temperature_2m': 7.7, 'weather_code': 51, 'is_day': 1},
+            'daily': {
+                'time': ['2026-12-18', '2026-12-19', '2026-12-20', '2026-12-21',
+                         '2026-12-22', '2026-12-23', '2026-12-24'],
+                'weather_code': [51, 61, 0, 1, 2, 3, 95],
+                'temperature_2m_max': [8.0, 9.0, 10.0, 11.0, 12.0, 13.0, 14.0],
+                'temperature_2m_min': [4.0, 3.0, 2.0, 1.0, 0.0, 1.0, 2.0],
+                'precipitation_probability_max': [95, 80, 10, 0, 0, 20, 60],
+                'sunrise': ['2026-12-18T06:48', '2026-12-19T06:49', '2026-12-20T06:49',
+                            '2026-12-21T06:50', '2026-12-22T06:50', '2026-12-23T06:51', '2026-12-24T06:51'],
+                'sunset': ['2026-12-18T16:58', '2026-12-19T16:58', '2026-12-20T16:59',
+                           '2026-12-21T16:59', '2026-12-22T17:00', '2026-12-23T17:00', '2026-12-24T17:01'],
+            },
+            'hourly': {
+                'time': ['2026-12-18T15:00', '2026-12-18T16:00', '2026-12-18T17:00'],
+                'temperature_2m': [7.7, 7.3, 6.8],
+                'weather_code': [51, 61, 3],
+                'precipitation_probability': [95, 80, 30],
+                'is_day': [1, 1, 0],
+                'wind_speed_10m': [14.1, 12.0, 9.6],
+            },
+        }
+        with mock.patch.object(wx, '_om_json', return_value=payload) as om:
+            fc = wx.forecast_om(30.75, 120.75)
+        params = om.call_args[0][0]
+        self.assertEqual(24, params['forecast_hours'])     # 限定当前起 24 小时,不要整周 168 小时
+        self.assertEqual(7, params['forecast_days'])
+        self.assertEqual('auto', params['timezone'])
+        self.assertEqual(7, len(fc['days']))
+        self.assertEqual('06:48', fc['sunrise'])
+        self.assertEqual('16:58', fc['sunset'])
+        self.assertEqual('06:49', fc['nextSunrise'])        # 明天日出:日落后倒计时用
+        self.assertEqual(28800, fc['tzOffset'])             # 当地时区偏移,日出日落页按此刻算太阳位置(P18)
+        self.assertEqual(3, len(fc['hourly']))
+        self.assertEqual('15:00', fc['hourly'][0]['time'])
+        self.assertEqual(8, fc['hourly'][0]['temp'])        # 7.7 → 8
+        self.assertEqual('毛毛雨', fc['hourly'][0]['text'])  # 51 → 毛毛雨
+        self.assertEqual(95, fc['hourly'][0]['rain'])
+        self.assertTrue(fc['hourly'][0]['isDay'])
+        self.assertFalse(fc['hourly'][2]['isDay'])
+        self.assertEqual('15:00', fc['now']['time'])
+        self.assertEqual(8, fc['now']['temp'])
+
+    def test_forecast_cached_stale_if_error(self):
+        wx = self._wx()
+        from django.core.cache import cache
+        cache.clear()
+        fresh = {'source': 'open-meteo', 'days': [{'date': '2026-12-18'}], 'hourly': [],
+                 'sunrise': '06:48', 'sunset': '16:58', 'fetched_at': 1700000000}
+        with mock.patch.object(wx, 'forecast_om', return_value=dict(fresh)) as f:
+            got = wx.forecast_cached(30.75, 120.75)
+        self.assertEqual(1, f.call_count)
+        self.assertEqual('06:48', got['sunrise'])
+        key = wx._fc_key(30.75, 120.75)
+        cache.delete(key)
+        # 上游全挂(OM 无 + 不在国内,不走 CMA 降级)→ 12 小时旧快照顶上并标 stale
+        with mock.patch.object(wx, 'forecast_om', return_value=None), \
+                mock.patch.object(wx, 'in_china', return_value=False):
+            stale = wx.forecast_cached(30.75, 120.75)
+        self.assertTrue(stale['stale'])
+        self.assertIsNone(cache.get(key))          # stale 不写回新鲜缓存
+        cache.delete(key + ':stale')
+        with mock.patch.object(wx, 'forecast_om', return_value=None), \
+                mock.patch.object(wx, 'in_china', return_value=False):
+            self.assertIsNone(wx.forecast_cached(30.75, 120.75))
+
+    def test_sun_times_matches_open_meteo_and_handles_polar(self):
+        """2026-12-18 P4:本地日照公式与 Open-Meteo 同日实测(06:48/16:58)差 ≤2 分钟;极夜返回空。"""
+        from datetime import date
+        wx = self._wx()
+        rise, setm = wx.sun_times(date(2026, 12, 18), 30.75, 120.75)
+        self.assertRegex(rise, r'^\d{2}:\d{2}$')
+        self.assertRegex(setm, r'^\d{2}:\d{2}$')
+
+        def mins(hm):
+            h, m = hm.split(':')
+            return int(h) * 60 + int(m)
+
+        self.assertLessEqual(abs(mins(rise) - mins('06:48')), 2)
+        self.assertLessEqual(abs(mins(setm) - mins('16:58')), 2)
+        self.assertEqual(('', ''), wx.sun_times(date(2026, 12, 18), 80.0, 20.0))   # 北极圈内 12 月极夜
+        self.assertEqual(('', ''), wx.sun_times(date(2026, 12, 18), 'bad', 120.75))
+        self.assertEqual(('', ''), wx.sun_times(date(2026, 12, 18), 30.75, 999.0))
+
+    def test_forecast_falls_back_to_cma_days_and_local_sun_when_om_down(self):
+        """境外预报源挂了:国内用 CMA days + 本地推算日出日落兜底,逐小时留空;境外直接 None。"""
+        from datetime import date
+        wx = self._wx()
+        cma_days = [{'date': '2026-12-18', 'text': '中雨', 'tmax': 8, 'tmin': 4, 'rain': None},
+                    {'date': '2026-12-19', 'text': '多云', 'tmax': 7, 'tmin': 1, 'rain': None}]
+        with mock.patch.object(wx, 'forecast_om', return_value=None), \
+                mock.patch.object(wx, 'weather_cached', return_value={'days': cma_days}) as wc, \
+                mock.patch.object(wx, '_china_today', return_value=date(2026, 12, 18)):
+            fc = wx.forecast(30.75, 120.75, '嘉兴')
+        self.assertEqual('cma-fallback', fc['source'])
+        self.assertEqual(cma_days, fc['days'])
+        self.assertEqual([], fc['hourly'])
+        self.assertRegex(fc['sunrise'], r'^\d{2}:\d{2}$')
+        self.assertRegex(fc['sunset'], r'^\d{2}:\d{2}$')
+        self.assertRegex(fc['nextSunrise'], r'^\d{2}:\d{2}$')
+        self.assertEqual(wx.sun_times(date(2026, 12, 19), 30.75, 120.75)[0], fc['nextSunrise'])   # 明天日出
+        self.assertEqual(8 * 3600, fc['tzOffset'])         # 降级预报固定东八区,日出日落页照样按此刻算(P18)
+        self.assertIsInstance(fc['fetched_at'], int)
+        self.assertEqual('嘉兴', wc.call_args[0][2])           # name 透传到实况缓存,命中同一条 CMA 记录
+        # 境外:不走国内兜底
+        with mock.patch.object(wx, 'forecast_om', return_value=None):
+            self.assertIsNone(wx.forecast(51.5, -0.12, 'London'))
+        # 国内但 CMA 也没数据:只有日出日落仍可给(至少日照页能看);全无才 None
+        with mock.patch.object(wx, 'forecast_om', return_value=None), \
+                mock.patch.object(wx, 'weather_cached', return_value=None), \
+                mock.patch.object(wx, '_china_today', return_value=date(2026, 12, 18)):
+            only_sun = wx.forecast(30.75, 120.75, '')
+        self.assertEqual('cma-fallback', only_sun['source'])
+        self.assertRegex(only_sun['sunrise'], r'^\d{2}:\d{2}$')
+
+    def test_forecast_merges_cma_days_with_om_rain_for_china(self):
+        """2026-12-18 P12:国内 OM 预报回来后,days 换成气象局官方(带 nightText)+ 借 OM 降水概率。"""
+        wx = self._wx()
+        om = {'source': 'open-meteo',
+              'days': [{'date': '2026-12-18', 'text': '小雨', 'nightText': '', 'code': 61,
+                        'nightCode': None, 'tmax': 9, 'tmin': 3, 'rain': 95},
+                       {'date': '2026-12-19', 'text': '多云', 'nightText': '', 'code': 2,
+                        'nightCode': None, 'tmax': 10, 'tmin': 4, 'rain': 10}],
+              'hourly': [{'time': '15:00', 'temp': 8}],
+              'sunrise': '06:48', 'sunset': '16:58', 'nextSunrise': '06:49', 'fetched_at': 1}
+        cma = [{'date': '2026-12-18', 'text': '中雨', 'nightText': '小雨', 'code': 8, 'nightCode': 7,
+                'tmax': 8, 'tmin': 4, 'rain': None},
+               {'date': '2026-12-19', 'text': '多云', 'nightText': '晴', 'code': 1, 'nightCode': 0,
+                'tmax': 7, 'tmin': 1, 'rain': None},
+               {'date': '2026-12-24', 'text': '晴', 'nightText': '多云', 'code': 0, 'nightCode': 1,
+                'tmax': 14, 'tmin': 2, 'rain': None}]
+        with mock.patch.object(wx, 'forecast_om', return_value=dict(om)), \
+                mock.patch.object(wx, 'weather_cached', return_value={'days': cma}) as wc:
+            fc = wx.forecast(30.75, 120.75, '嘉兴')
+        self.assertEqual('cma', fc['daysSource'])
+        self.assertEqual('嘉兴', wc.call_args[0][2])            # name 透传,才能命中实况那条 CMA 缓存
+        self.assertEqual(3, len(fc['days']))
+        d0 = fc['days'][0]
+        self.assertEqual('中雨', d0['text'])                     # 文字取气象局官方
+        self.assertEqual('小雨', d0['nightText'])                # OM 没有的夜间文字补上了
+        self.assertEqual((8, 4), (d0['tmax'], d0['tmin']))       # 高低温与实况同源
+        self.assertEqual(95, d0['rain'])                         # 降水概率借 OM 的(按日期对齐)
+        self.assertEqual(10, fc['days'][1]['rain'])
+        self.assertEqual('晴', fc['days'][2]['text'])
+        self.assertIsNone(fc['days'][2]['rain'])                 # OM 没给这天:不编
+        self.assertEqual([{'time': '15:00', 'temp': 8}], fc['hourly'])   # 逐小时/日出日落原样保留
+        self.assertEqual('06:48', fc['sunrise'])
+        self.assertEqual(1, om['fetched_at'])
+        self.assertNotIn('daysSource', om)                        # 不改入参原字典
+
+    def test_forecast_keeps_om_days_without_cma_or_abroad(self):
+        wx = self._wx()
+        om = {'source': 'open-meteo', 'days': [{'date': '2026-12-18', 'text': '小雨', 'tmax': 9, 'tmin': 3, 'rain': 95}],
+              'hourly': [], 'sunrise': '06:48', 'sunset': '16:58'}
+        with mock.patch.object(wx, 'forecast_om', return_value=dict(om)), \
+                mock.patch.object(wx, 'weather_cached', return_value=None):
+            fc = wx.forecast(30.75, 120.75, '嘉兴')
+        self.assertEqual('open-meteo', fc['source'])
+        self.assertNotIn('daysSource', fc)
+        self.assertEqual('小雨', fc['days'][0]['text'])
+        self.assertEqual(1, len(fc['days']))
+        with mock.patch.object(wx, 'forecast_om', return_value=dict(om)), \
+                mock.patch.object(wx, 'weather_cached') as wc:
+            out2 = wx.forecast(51.5, -0.12, 'London')
+        wc.assert_not_called()                                  # 境外不碰 CMA
+        self.assertEqual('小雨', out2['days'][0]['text'])
+        # 合并函数本身的边角:空/坏数据
+        self.assertEqual([], wx._merge_days([], []))
+        self.assertEqual([], wx._merge_days(None, None))
+        self.assertEqual('x', wx._merge_days(['bad'], [{'date': '2026-12-18', 'text': 'x', 'rain': 5}])[0]['text'])
+
+    def test_forecast_cached_caches_degraded_forecast_briefly(self):
+        """降级预报只缓存 300 秒(境外源恢复后尽快换回带逐小时的完整预报);完整预报 1800 秒。"""
+        from django.core.cache import cache
+        wx = self._wx()
+        cache.clear()
+        fb = {'source': 'cma-fallback', 'days': [], 'hourly': [], 'sunrise': '06:49', 'sunset': '16:58'}
+        with mock.patch.object(wx, 'forecast', return_value=dict(fb)), \
+                mock.patch.object(wx.cache, 'set') as st:
+            wx.forecast_cached(30.75, 120.75, '嘉兴')
+        self.assertEqual(300, st.call_args_list[0][0][2])
+        cache.clear()
+        full = {'source': 'open-meteo', 'days': [], 'hourly': [], 'sunrise': '06:48', 'sunset': '16:58'}
+        with mock.patch.object(wx, 'forecast', return_value=dict(full)), \
+                mock.patch.object(wx.cache, 'set') as st:
+            wx.forecast_cached(30.75, 120.75, '嘉兴')
+        self.assertEqual(1800, st.call_args_list[0][0][2])
+
+    def test_manual_fresh_bypasses_cache_with_15s_cooldown(self):
+        """2026-12-18 P6:fresh=True 跳过缓存重打上游;15 秒冷却期内再 fresh 只读缓存,不能当放大器。"""
+        from django.core.cache import cache
+        wx = self._wx()
+        cache.clear()
+        calls = []
+
+        def fake_weather(lat, lon, name=''):
+            calls.append(1)
+            return {'temp': 10 + len(calls), 'text': '晴', 'source': 'cma'}
+
+        with mock.patch.object(wx, 'weather', side_effect=fake_weather):
+            first = wx.weather_cached(30.75, 120.75, '嘉兴')
+            normal = wx.weather_cached(30.75, 120.75, '嘉兴')
+            fresh = wx.weather_cached(30.75, 120.75, '嘉兴', fresh=True)
+            again = wx.weather_cached(30.75, 120.75, '嘉兴', fresh=True)   # 冷却锁内:按缓存读
+        self.assertEqual(1, len(calls)) if False else None
+        self.assertEqual(2, len(calls))            # 首次 + 手动刷新各打一次
+        self.assertEqual(10 + 1, first['temp'])
+        self.assertEqual(10 + 1, normal['temp'])   # 普通读命中缓存
+        self.assertEqual(10 + 2, fresh['temp'])    # 刷新拿到新值并写回缓存
+        self.assertEqual(10 + 2, again['temp'])    # 冷却期内不再打上游
+        self.assertTrue(cache.get(wx._wx_key(30.75, 120.75, '嘉兴') + ':freshlock'))
+        # 冷却锁过期后又能刷
+        cache.delete(wx._wx_key(30.75, 120.75, '嘉兴') + ':freshlock')
+        with mock.patch.object(wx, 'weather', side_effect=fake_weather):
+            third = wx.weather_cached(30.75, 120.75, '嘉兴', fresh=True)
+        self.assertEqual(3, len(calls))
+        self.assertEqual(10 + 3, third['temp'])
+
+        # 预报同样语义(用自己的冷却锁,不和实况抢)
+        cache.clear()
+        f_calls = []
+
+        def fake_forecast(lat, lon, name=''):
+            f_calls.append(1)
+            return {'source': 'open-meteo', 'days': [], 'hourly': [len(f_calls)], 'sunrise': '06:48', 'sunset': '16:58'}
+
+        with mock.patch.object(wx, 'forecast', side_effect=fake_forecast):
+            a = wx.forecast_cached(30.75, 120.75, '嘉兴')
+            b = wx.forecast_cached(30.75, 120.75, '嘉兴', fresh=True)
+            c = wx.forecast_cached(30.75, 120.75, '嘉兴', fresh=True)
+        self.assertEqual(2, len(f_calls))
+        self.assertEqual([1], a['hourly'])
+        self.assertEqual([2], b['hourly'])
+        self.assertEqual([2], c['hourly'])
+
+    def test_fresh_flag_wired_in_views(self):
+        from django.core.cache import cache
+        cache.clear()
+        with mock.patch('nav.pet_weather.weather_cached',
+                        return_value={'temp': 10, 'text': '晴'}) as wc:
+            self.client.get(reverse('api_nav_pet_weather'),
+                            {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴', 'fresh': '1'})
+        self.assertTrue(wc.call_args[1].get('fresh'))
+        with mock.patch('nav.pet_weather.weather_cached',
+                        return_value={'temp': 10, 'text': '晴'}) as wc:
+            self.client.get(reverse('api_nav_pet_weather'), {'lat': 30.75, 'lon': 120.75})
+        self.assertFalse(wc.call_args[1].get('fresh'))
+        with mock.patch('nav.pet_weather.forecast_cached',
+                        return_value={'source': 'open-meteo', 'days': [], 'hourly': [],
+                                      'sunrise': '06:48', 'sunset': '16:58'}) as fc:
+            self.client.get(reverse('api_nav_pet_forecast'),
+                            {'lat': 30.75, 'lon': 120.75, 'name': '嘉兴', 'fresh': '1'})
+        self.assertTrue(fc.call_args[1].get('fresh'))
+        self.assertEqual('嘉兴', fc.call_args[0][2])
+
+    def test_forecast_view_ok_bad_coords_and_down(self):
+        from django.core.cache import cache
+        cache.clear()
+        with mock.patch('nav.pet_weather.forecast_cached',
+                        return_value={'source': 'open-meteo', 'days': [{'date': '2026-12-18'}],
+                                      'hourly': [], 'sunrise': '06:48', 'sunset': '16:58'}) as fc_mock:
+            data = self.client.get(reverse('api_nav_pet_forecast'),
+                                   {'lat': 30.75, 'lon': 120.75, 'name': ' 嘉兴 '}).json()
+        self.assertEqual('ok', data['status'])
+        self.assertEqual('06:48', data['forecast']['sunrise'])
+        self.assertEqual((30.75, 120.75, '嘉兴'), fc_mock.call_args[0])   # name 透传给降级预报复用实况缓存
+        self.assertEqual(400, self.client.get(reverse('api_nav_pet_forecast')).status_code)
+        self.assertEqual(400, self.client.get(reverse('api_nav_pet_forecast'),
+                                              {'lat': 'x', 'lon': 0}).status_code)
+        with mock.patch('nav.pet_weather.forecast_cached', return_value=None):
+            self.assertEqual(502, self.client.get(reverse('api_nav_pet_forecast'),
+                                                  {'lat': 30.75, 'lon': 120.75}).status_code)
+        # 模板:URL 配置岛 + 访客只读白名单都要有 forecast(否则访客态被前端闸门拦掉)
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertIn('"forecast": "{% url \'api_nav_pet_forecast\' %}"', html)
+        self.assertIn("'/api/nav/pet-forecast/',", html)
+
+    def test_js_weather_cache_layer_is_localstorage_multi_city(self):
+        """2026-12-18 前端状态层:localStorage 多城市快照、单在途、切城丢弃旧响应、两档降级。"""
+        js = _pet_js()
+        block = slice_between(js, '// 天气前端状态层(2026-12-18', 'function petWeatherFromServer(')
+        for frag in ("const PET_WX_LS = 'navPetWxCacheV2';",
+                     'const PET_WX_FRESH_MS = 30 * 60000;',
+                     'const PET_WX_STALE_MS = 12 * 3600000;',
+                     'const PET_WX_CACHE_MAX = 6;',
+                     'let petWxInflight = {};',
+                     'localStorage.getItem(PET_WX_LS)',
+                     'localStorage.setItem(PET_WX_LS, JSON.stringify(m))',
+                     'for (let i = PET_WX_CACHE_MAX; i < keys.length; i++) delete m[keys[i]];'):
+            self.assertIn(frag, block)
+        self.assertNotIn('sessionStorage', block)      # 关标签页不丢
+        fetch = slice_between(js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        for frag in ('if (!fresh && petWxInflight[key]) return petWxInflight[key];',
+                     'if (key !== petWxKey(petGeoSaved() || {})) return;',
+                     'petWeatherCacheWrite(key, snap);',
+                     'snap.days = wx.days;'):
+            self.assertIn(frag, fetch)
+        by_city = slice_between(js, 'function petWeatherByCity(', 'function petWeather() {')
+        # 手输城市也按坐标缓存(petWxKey(geo));以前传城市名当键,下次按坐标读永远读不到
+        self.assertIn('petWxKey({ lat: p.lat, lon: p.lon })', by_city)
+        w = slice_between(js, 'function petWeather() {', '// ===== 页面状态联动')
+        for frag in ('if (cache && now - cache.t < PET_WX_FRESH_MS) {',
+                     'if (petWxInflight[ckey]) return;',
+                     'if (cache && now - cache.t < PET_WX_STALE_MS) {',
+                     'showedOld = true;',
+                     'if (showedOld) return;'):
+            self.assertIn(frag, w)
+
     def test_cma_weather_keeps_user_city_name(self):
         """选了「上海」就该显示上海,不能因为气象站叫徐家汇就把气泡改叫徐家汇。"""
         wx = self._wx()
@@ -1130,3 +1671,555 @@ class PetSettingsGeometryTests(SimpleTestCase):
         for frag in ('function petRangeFill(el)', 'function petRangeFills()',
                      "el.style.setProperty('--pet-range-pct'", 'petRangeFills();'):
             self.assertIn(frag, self.js)
+
+
+class PetHiddenBugRegressionTests(SimpleTestCase):
+    """2026-12-16:桌宠隐形交互 bug 回归(静态契约,保住已修行为不回退)。"""
+
+    def setUp(self):
+        self.js = _pet_js()
+
+    def _slice(self, start, end):
+        return slice_between(self.js, start, end)
+
+    def test_fish_does_not_open_basket_and_empty_blindbox_is_guarded(self):
+        fish = self._slice("} else if (action === 'fish') {", "} else if (action === 'weather')")
+        self.assertIn('petFish();', fish)
+        self.assertNotIn('navBasketOpen', fish)
+        blind = self._slice("} else if (action === 'blindbox') {", "} else if (action === 'basket')")
+        self.assertIn('if (!cards.length)', blind)
+        self.assertLess(blind.index('if (!cards.length)'), blind.index("getAttribute('data-name')"))
+
+    def test_ui_scale_change_uses_defined_pet_and_settings_syncs_it(self):
+        handler = self._slice("petUiScaleSel.addEventListener('change'", '    const petCityIn =')
+        self.assertIn("const petNow = document.getElementById('navPet');", handler)
+        self.assertNotIn('if (pet && pet._petApplyLook) pet._petApplyLook();', handler)
+        self.assertIn('petApplyUiScale();', handler)
+        sync = self._slice('function petSettingsSync() {', "petSizeR.addEventListener('input'")
+        self.assertIn('petUiScaleSync();', sync)
+        reset = self._slice("petSetModal.querySelector('#navPetLookReset').addEventListener", "petMenu.addEventListener('mouseover'")
+        for k in ('navPetUiScale', 'navPetWhisper', 'navPetWhisperMin', 'navPetIdleSleepMs',
+                  'navPetHaptic', 'navPetTilt', 'navPetAiWhisper', 'navPetCitySrc', 'navPetGeoAt'):
+            self.assertIn("'%s'" % k, reset)
+        self.assertIn('Math.min(40, size / 2)', self.js)
+
+    def test_bubble_cards_cancel_typewriter_and_dismiss_resets_priority(self):
+        bubble = self._slice("bubble.addEventListener('click', function(ev) {", '// 默认右下角')
+        for frag in ('clearInterval(petTypeT)', 'petBubblePrio = 0', 'petBubbleUntil = 0',
+                     "classList.remove('nav-pet-bubble-card')"):
+            self.assertIn(frag, bubble)
+        say = self._slice('function petSay(text, ms, prio) {', 'function petStats() {')
+        self.assertIn('petBubbleT = setTimeout(function() { b.classList.add(\'d-none\'); petBubblePrio = 0; petBubbleUntil = 0; }, (ms || 2600) + 200);', say)
+        for a, b in (('function petSuggest(greetPrefix) {', '// 天气:Open-Meteo'),
+                     ('function petStatus() {', '// 节日祝福')):
+            block = self._slice(a, b)
+            self.assertIn('clearInterval(petTypeT)', block)
+            self.assertIn('petBubblePrio = 0; petBubbleUntil = 0;', block)
+
+    def test_heartbeat_auto_sleep_returns_and_manual_city_wins_over_ip(self):
+        self.assertIn('petSleep(true);   // 自动打盹也走三段(睡下 → 循环),不动手动标记,一动就醒\n            return;', self.js)
+        w = self._slice('function petWeather() {', '// ===== 页面状态联动')
+        self.assertIn("const namedCity = (localStorage.getItem('navPetCity') || '').trim();", w)
+        self.assertLess(w.index('petWeatherByCity(namedCity)'), w.index('petLocateByIp()'))
+
+    def test_chat_inputs_ignore_ime_and_quick_search_state_resets(self):
+        self.assertIn('if (ev.isComposing || ev.keyCode === 229) return;   // 输入法选字回车别抢发送', self.js)
+        self.assertIn('if (ev.isComposing || ev.keyCode === 229) return;   // 中文输入法选字回车不要提前发送', self.js)
+        quick = self._slice("quick.addEventListener('click', function(ev) {", "const send = document.getElementById('navPetChatWinSend');")
+        self.assertIn("petChatPendingAction = '';", quick)
+        self.assertIn("chatInp.placeholder = '跟小鲸鱼聊聊，或点上面的快捷操作…';", quick)
+        qs = self._slice('function petChatQuickSend(action, query) {', 'function petChatWindowSend() {')
+        self.assertIn('if (petChatWinBusy) return;', qs)
+        close_block = self._slice('function petChatWindowClose() {', '// 弹窗让位')
+        self.assertIn("petChatPendingAction = '';", close_block)
+
+    def test_guest_ready_baifan_noise_flight_and_state_cleanup(self):
+        guest = self._slice('if (window.NAV_GUEST_MODE) {\n        // 本机 AI 模块', 'let petAiBusy = false;')
+        self.assertIn('petAiReady = !!(window.navGuestAi && window.navGuestAi.configured());', guest)
+        click_block = self._slice('// 单击桌宠 = 进入 AI 对话', 'const f = petFortuneOfDay();')
+        self.assertIn('window.NAV_GUEST_MODE && !(window.navGuestAi && window.navGuestAi.configured())', click_block)
+        self.assertIn('if (n.lfo) n.lfo.stop()', self.js)
+        self.assertIn('else if (petNoiseStart(kind))', self.js)
+        self.assertIn('8bit 音效已关', self.js)
+        self.assertIn('let bfGen = 0;', self.js)
+        self.assertIn('if (!bfRun || bfGen !== gen) return;', self.js)
+        eat = self._slice('async function bfEat(item, gen) {', 'async function bfChase(deadline, gen) {')
+        self.assertIn('if (isBowl) {\n            const empty', eat)
+        self.assertIn('if (flightTk !== petFlightToken) return;', self.js)
+        self.assertIn('pet._petCleanup = function() {', self.js)
+        self.assertIn("window.removeEventListener('resize', onPetResize);", self.js)
+        self.assertIn('delete pet.dataset.sleepPhase;    // 残留的「睡下/起身」阶段', self.js)
+        self.assertIn('if (el && el._petApplyLook) el._petApplyLook();', self.js)
+        self.assertIn("if (to && to.closest && to.closest('#navPet')) return;", self.js)
+
+
+class PetDragInvisibilityRegressionTests(SimpleTestCase):
+    """2026-12-16:拖拽换动画时先 opacity=0 再切 src,冷加载 webm 会整只透明「消失」。"""
+
+    def setUp(self):
+        self.js = _pet_js()
+        self.css = static_text('css/nav-sites.css')
+
+    def _slice(self, start, end, text=None):
+        return slice_between(self.js if text is None else text, start, end)
+
+    def test_new_video_keeps_previous_frame_ghost_until_playing(self):
+        make = self._slice('function petMakeVideo() {', 'video = petMakeVideo();')
+        for frag in ("v.style.opacity = '0'", "v.addEventListener('playing'", "v.style.opacity = ''",
+                     "body.style.display = 'none'", "if (v !== video) return;"):
+            self.assertIn(frag, make)
+        canplay = self._slice("v.addEventListener('canplay', function() {", "v.addEventListener('playing'")
+        self.assertNotIn("body.style.display = 'none'", canplay, 'canplay 就藏兜底会在 playing 前空窗')
+        play = self._slice('pet._petPlayName = function(name) {', "pet._petPlay('idle');")
+        for frag in ('const prev = video;', "document.createElement('canvas')",
+                     "cv.className = 'nav-pet-ghost'", 'getContext(\'2d\').drawImage(prev',
+                     'pet.appendChild(cv); petGhost = cv;', 'const next = petMakeVideo();',
+                     'pet.appendChild(next);', 'video = next;',
+                     'if (prev) { prev.pause(); prev.remove(); }',
+                     'if (next === video && next.paused && !next.ended) tryPlay();'):
+            self.assertIn(frag, play)
+        self.assertNotIn("video.style.opacity = '0';", play,
+                         '不能再把当前可见视频直接设透明')
+
+    def test_ghost_layer_and_edge_bubble_styles(self):
+        for frag in ('#navPet .nav-pet-ghost', '#navPet.nav-pet-edge-l .nav-pet-bubble',
+                     '#navPet.nav-pet-edge-r .nav-pet-bubble', 'aspect-ratio: 16 / 9'):
+            self.assertIn(frag, self.css)
+        ghost_rule = self._slice('#navPet .nav-pet-ghost', '}', self.css)
+        self.assertIn('pointer-events: none', ghost_rule)
+        self.assertIn('z-index: 0', ghost_rule)
+        video_rule = self._slice('#navPet .nav-pet-video {', '}', self.css)
+        self.assertIn('z-index: 1', video_rule)
+
+    def test_edge_bubble_visible_and_click_popout_persists(self):
+        self.assertIn("pet.classList.toggle('nav-pet-edge-l', x < 0);", self.js)
+        self.assertIn("pet.classList.toggle('nav-pet-edge-r', x + vw > window.innerWidth + 1);", self.js)
+        pop = self._slice("if (curL < 0 || curL + vwNow > window.innerWidth || curT <= 56) {", '// 睡着时点一下')
+        for frag in ("localStorage.setItem('navPetX', outX);",
+                     "localStorage.setItem('navPetY', outY);", 'petSyncEdgeClass();'):
+            self.assertIn(frag, pop)
+        cleanup = self._slice('pet._petCleanup = function() {', "pet.addEventListener('mousedown'")
+        self.assertIn('petDropGhost();', cleanup)
+
+    def test_baifan_listens_on_new_video(self):
+        bf = self._slice('function bfAnimOnce(name, timeoutMs) {', '// 掉一份饭')
+        self.assertLess(bf.index('petPlayByName(name);'),
+                        bf.index("v = pet.querySelector('.nav-pet-video');"))
+        baifan = self._slice('async function petBaifanStart() {', 'window.petBaifanStart = petBaifanStart;')
+        first = baifan.index("pet._petPlayName('开心小跑');")
+        self.assertLess(first, baifan.index("let v = pet.querySelector('.nav-pet-video');", first))
+        second = baifan.index("pet._petPlayName('开心小跑');", first + 1)
+        self.assertLess(second, baifan.index("v = pet.querySelector('.nav-pet-video');", second))
+
+
+class NavPetToggleLazyLoadTests(SimpleTestCase):
+    """2026-12-16:pet.js 延迟加载期间，桌宠开关要同步真实状态，取消勾选也必须生效。"""
+
+    def setUp(self):
+        self.html = nav_text('templates/nav/nav_sites.html')
+        self.pet = _pet_js()
+
+    def test_inline_syncs_checkbox_before_pet_script_loads(self):
+        self.assertIn('function syncPetToggle()', self.html)
+        self.assertIn("cb.checked = localStorage.getItem('navPetOn') !== '0'", self.html)
+        self.assertIn("document.addEventListener('DOMContentLoaded', syncPetToggle)", self.html)
+        self.assertIn('else syncPetToggle();', self.html)
+
+    def test_boot_and_change_respect_off_state(self):
+        boot = slice_between(self.html, 'function bootPet() {', 'function syncPetToggle() {')
+        self.assertEqual(2, boot.count("if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet();"))
+        change = slice_between(self.html, "document.addEventListener('change', function (e) {", "window.addEventListener('storage'")
+        self.assertIn("localStorage.setItem('navPetOn', on ? '1' : '0');", change)
+        self.assertIn('if (on) window.navLoadPet();', change)
+        # 模板不能在 pet.js 之前抢着卸载：否则 pet.js 的 change 处理器看不到旧节点，跳过吃白饭收场。
+        self.assertNotIn('_petCleanup', change)
+        self.assertNotIn('.remove()', change)
+
+    def test_pet_mount_checks_off_state_after_async_load(self):
+        mount = slice_between(self.pet, 'function navPetMount() {', 'if (old) return;')
+        self.assertIn("const on = localStorage.getItem('navPetOn') !== '0';", mount)
+        self.assertIn('if (!on) {', mount)
+
+
+class NavPetWeatherCardTests(SimpleTestCase):
+    """2026-12-18 P2 天气卡片 UI(静态契约):七日高低温带 / 未来 24 小时 / 日出日落弧线。"""
+
+    def setUp(self):
+        self.js = _pet_js()
+        self.css = static_text('css/nav-sites.css')
+        self.block = slice_between(self.js, '// ===== 天气卡片(2026-12-18 P2', '// ===== 页面状态联动')
+
+    def test_card_is_dynamically_built_modal_with_three_tabs(self):
+        b = self.block
+        self.assertIn("petWxCardModal.id = 'navPetWeatherModal';", b)
+        self.assertIn("bootstrap.Modal.getOrCreateInstance(petWxCardModal).show()", b)
+        for view in ('daily', 'hourly', 'sun'):
+            self.assertIn('data-wx-view="%s"' % view, b)
+        for dom_id in ('navWxPlace', 'navWxStamp', 'navWxHero', 'navWxTabs', 'navWxBody'):
+            self.assertIn(dom_id, b)
+        # 七日:统一刻度高低温带;逐小时:横向滚动;日出日落:二次贝塞尔弧线
+        self.assertIn('class="nav-wx-band"', b)
+        self.assertIn('nav-wx-hours', b)
+        self.assertIn('M10 80 Q100 -56 190 80', b)
+        self.assertIn('nav-wx-daybar-day', b)
+        # 图标是内联 SVG,不是 emoji 也不是贴图
+        self.assertIn("viewBox=\"0 0 24 24\"", b)
+        for kind in ('sun', 'moon', 'cloud', 'rain', 'snow', 'thunder', 'fog'):
+            self.assertIn("%s: '" % kind, b)
+
+    def test_rain_probability_below_20_is_hidden(self):
+        self.assertIn('d.rain >= 20', self.block)
+        self.assertIn('h.rain >= 20', self.block)
+        # 没有“>0 就显示”的旧写法
+        self.assertNotIn('d.rain > 0', self.block)
+        self.assertNotIn('h.rain > 0', self.block)
+
+    def test_upstream_text_is_escaped(self):
+        self.assertIn('function petWxEsc(s)', self.block)
+        self.assertIn('petWxEsc(snap.text || \'\')', self.block)
+        self.assertIn('petWxEsc(d.text || \'\')', self.block)
+        self.assertIn('petWxEsc(h.time || \'\')', self.block)
+
+    def test_forecast_cache_is_localstorage_with_ttl_and_cap(self):
+        b = self.block
+        self.assertIn("const PET_WX_FC_LS = 'navPetWxFcCacheV1';", b)
+        self.assertIn('const PET_WX_FC_TTL = 30 * 60000;', b)
+        self.assertIn('Date.now() - c.t < PET_WX_FC_TTL', b)
+        self.assertIn('PET_WX_CACHE_MAX', b)
+        self.assertNotIn('sessionStorage', b)
+        # 期间切城/换城市:旧响应丢掉
+        self.assertIn('if (ctx.key !== petWxCardFcKey) return;', b)
+
+    def test_weather_action_opens_card_and_snapshot_keeps_humidity(self):
+        self.assertIn("} else if (action === 'weather') {", self.js)
+        branch = slice_between(self.js, "} else if (action === 'weather') {", "} else if (action === 'dailyen')")
+        self.assertIn('petWeather();', branch)
+        self.assertIn('petWeatherCardOpen();', branch)
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        self.assertIn('const humidity = (typeof wx.humidity === \'number\') ? Math.round(wx.humidity) : null;', srv)
+        self.assertIn('humidity: humidity,', srv)
+        # 实况刷新回来时,若卡片开着就顺手重画并补拉预报(P10 起统一走 petWxCardSync)
+        self.assertIn("petWxCardModal.classList.contains('show')) petWxCardSync();", srv)
+        # 卡片里确实用了湿度
+        self.assertIn("petWxMetric('湿度'", self.block)
+
+    def test_card_css_rules_exist_and_use_svg_vars(self):
+        css = self.css
+        for sel in ('#navPetWeatherModal', '.nav-wx-band', '.nav-wx-track', '.nav-wx-hours',
+                    '.nav-wx-hr', '.nav-wx-sun-dot', '.nav-wx-sun-arc', '.nav-wx-daybar-day',
+                    '.nav-wx-tab.is-on', '.nav-wx-metrics', '.nav-wx-ico--rain'):
+            self.assertIn(sel, css)
+        for var in ('--nav-wx-sun', '--nav-wx-rain', '--nav-wx-lo', '--nav-wx-hi', '--nav-wx-bg'):
+            self.assertIn(var, css)
+        # 不能用 invert 滤镜硬掰图标颜色(浅色/纸质皮肤会糊)
+        self.assertNotIn('invert(1)', css[css.index('#navPetWeatherModal'):])
+
+    def test_alarm_strip_renders_by_severity_and_rides_in_snapshot(self):
+        b = self.block
+        self.assertIn('id="navWxAlarms"', b)
+        self.assertIn('alarmsEl.innerHTML = petWxAlarmStrip(alarmsShow);', b)
+        self.assertIn('const bfAlarm = (petWxBrief && petWxBrief.key === ctx.key) ? petWxBrief : null;', b)
+        self.assertIn('(bfAlarm.t || 0) >= (snap.t || 0)', b)
+        self.assertIn('function petWxAlarmStrip(alarms)', b)
+        # severity 走白名单,脏数据不能拼进 class
+        self.assertIn("['red', 'orange', 'yellow', 'blue'].indexOf(a.severity) >= 0 ? a.severity : 'blue'", b)
+        self.assertIn('nav-wx-alarm--', b)
+        # 标题/时间都要转义
+        self.assertIn('petWxEsc(a.title || \'气象预警\')', b)
+        self.assertIn('petWxEsc(a.effective)', b)
+        # 实况快照存预警(新快照总覆盖,旧预警不残留)
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        self.assertIn('snap.alarms = Array.isArray(wx.alarms) ? wx.alarms.slice(0, 6) : [];', srv)
+
+    def test_forecast_fetch_passes_name_and_explains_degraded_hourly(self):
+        b = self.block
+        self.assertIn("'&name=' + encodeURIComponent(nm)", b)
+        self.assertIn("fc && fc.source === 'cma-fallback'", b)
+        self.assertIn('七日高低温带和日出日落已用本地推算顶上', b)
+
+    def test_card_motion_and_interactions(self):
+        """2026-12-18 P5:切页入场动画重播、小时条鼠标拖拽横滚、页签 ←/→ 键盘切换。"""
+        b = self.block
+        self.assertIn("bodyEl.classList.remove('is-enter');", b)
+        self.assertIn('void bodyEl.offsetWidth;', b)
+        self.assertIn("bodyEl.classList.add('is-enter');", b)
+        self.assertIn("petWxScrollDrag(bodyEl.querySelector('.nav-wx-hours'))", b)
+        self.assertIn('function petWxScrollDrag(el)', b)
+        self.assertIn("e.pointerType === 'touch'", b)       # 触屏不抢原生滚动
+        self.assertIn("e.key !== 'ArrowLeft' && e.key !== 'ArrowRight'", b)
+        self.assertIn("const order = ['daily', 'hourly', 'sun']", b)
+        css = self.css
+        for frag in ('@keyframes navWxBodyIn', '@keyframes navWxHalo', '.nav-wx-body.is-enter',
+                     '.nav-wx-tab:active', '.nav-wx-hours.is-drag', 'prefers-reduced-motion: reduce'):
+            self.assertIn(frag, css)
+
+    def test_manual_refresh_button_and_fresh_flags(self):
+        """2026-12-18 P6:卡片标题栏刷新按钮;点一下实况与预报都带 fresh=1,失败不清屏。"""
+        b = self.block
+        self.assertIn('id="navWxRefresh"', b)
+        self.assertIn("addEventListener('click', petWxCardRefresh)", b)
+        self.assertIn('function petWxCardRefresh()', b)
+        self.assertIn("(fresh ? '&fresh=1' : '')", b)
+        # P17:刷新不再先清内存/本机缓存 —— 失败时旧预报(逐小时/日出日落)照常留在屏上
+        rf = slice_between(b, 'function petWxCardRefresh()', 'function petWxCardRender()')
+        self.assertNotIn('petWxCardFc = null', rf)
+        self.assertNotIn('petWxFcForget', b)
+        self.assertIn('petWxCardFetch(ctx, true);', rf)
+        self.assertIn('petWeatherBrief(ctx.saved, \'\', true, true);', rf)
+        self.assertIn('function petWxCardSetLoading(on)', b)
+        self.assertIn("classList.toggle('is-spin', !!on)", b)
+        # petWeatherFromServer 也接 fresh 参数并绕过在途合并
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        self.assertIn('function petWeatherFromServer(city, lat, lon, placeLabel, geo, cacheKey, fresh)', srv)
+        self.assertIn('if (!fresh && petWxInflight[key]) return petWxInflight[key];', srv)
+        self.assertIn("+ (fresh ? '&fresh=1' : '');", srv)
+        self.assertIn('ctx.key, true)', b)
+        css = self.css
+        for frag in ('.nav-wx-refresh', '.nav-wx-refresh.is-spin svg', '@keyframes navWxSpin',
+                     '#navPetWeatherModal .modal-header .btn-close'):
+            self.assertIn(frag, css)
+
+    def test_bubble_carries_alarm_and_hero_uses_air_quality(self):
+        """2026-12-18 P7:气泡加「⚠ 大风黄色预警」;brief 顺手缓存给卡片;卡片第 4 格有空气就显示空气。"""
+        js = self.js
+        brief = slice_between(js, 'function petWeatherBrief(', 'function petDailyEn(')
+        self.assertIn("parts.push('⚠ ' + tag + '预警');", brief)
+        self.assertIn("const tag = String((a.type || '') + (a.level || '')) || '气象';", brief)
+        self.assertIn("petWxBrief = { key: petWxKey(p), t: Date.now(), aqi: b.aqi || null, alarms: Array.isArray(b.alarms) ? b.alarms : [] };", brief)
+        self.assertIn("if (petWxCardModal && petWxCardModal.classList.contains('show')) petWxCardRender();", brief)
+        b = self.block
+        self.assertIn('let petWxBrief = null;', b)
+        self.assertIn('const brief = (petWxBrief && petWxBrief.key === ctx.key) ? petWxBrief : null;', b)
+        self.assertIn("petWxMetric('空气', aqiLabel + ' ' + aqi.value, aqiTip, aqiCls)", b)
+        self.assertIn("petWxMetric('观测', snap.obs || '—')", b)   # 没空气数据时退回观测
+        # 悬浮提示:七日行有昼夜转场,逐小时列有风级
+        self.assertIn("'转' + d.nightText", b)
+        self.assertIn("petWindBeaufort(h.windKmh) + ' 级风'", b)
+        self.assertGreaterEqual(b.count('title="\' + petWxEsc(tip) + \'"'), 2)   # 七日行、逐小时列各一处(P9 指标又加一处)
+        css = self.css
+        self.assertIn('.nav-wx-day:hover', css)
+        self.assertIn('.nav-wx-hr:hover', css)
+
+    def test_remembers_last_tab_and_refresh_brief(self):
+        """2026-12-18 P8:记住上次页签(localStorage 白名单);手动刷新连 brief(空气/预警)一起静默刷。"""
+        b = self.block
+        self.assertIn("const PET_WX_VIEW_LS = 'navPetWxViewV1';", b)
+        self.assertIn('function petWxCardSetView(v)', b)
+        self.assertIn("if (['daily', 'hourly', 'sun'].indexOf(v) < 0) v = 'daily';", b)
+        self.assertIn('localStorage.setItem(PET_WX_VIEW_LS, v);', b)
+        self.assertIn("const lastView = localStorage.getItem(PET_WX_VIEW_LS);", b)
+        self.assertIn("petWxCardSetView(b.getAttribute('data-wx-view'))", b)
+        self.assertIn('petWxCardSetView(order[i]);', b)
+        self.assertNotIn('petWxCardView = b.getAttribute', b)
+        # 刷新:静默重拉 brief
+        self.assertIn("petWeatherBrief(ctx.saved, '', true, true);", b)
+        js = self.js
+        brief = slice_between(js, 'function petWeatherBrief(', 'function petDailyEn(')
+        self.assertIn('function petWeatherBrief(geo, baseLine, fresh, silent)', brief)
+        self.assertIn("(fresh ? '&fresh=1' : '')", brief)
+        self.assertIn('if (parts.length && !silent) {', brief)
+
+    def test_cmd_palette_command_and_aqi_tinting(self):
+        """2026-12-18 P9:Ctrl+K 注册「查看天气」命令(懒加载重试 + 桌宠关时隐藏);空气指标分档上色 + PM2.5 提示。"""
+        js = self.js
+        cmd = js[js.index('// ===== 命令面板注册(2026-12-18 P9)'):]
+        self.assertIn("id: 'pet-weather'", cmd)
+        self.assertIn("icon: 'fa-cloud-sun'", cmd)
+        self.assertIn("title: '查看天气'", cmd)
+        self.assertIn("when: function () { return localStorage.getItem('navPetOn') !== '0'; }", cmd)
+        self.assertIn('run: function () { petWeather(); petWeatherCardOpen(); }', cmd)
+        self.assertIn('if (petCmdTries++ < 12) setTimeout(petRegisterCommands, 400);', cmd)
+        self.assertIn('petRegisterCommands();', cmd)
+        b = self.block
+        self.assertIn("aqiLabel.indexOf('优') >= 0 ? 'nav-wx-mval--good'", b)
+        self.assertIn("aqiLabel.indexOf('良') >= 0 ? 'nav-wx-mval--ok'", b)
+        self.assertIn("(aqiLabel.indexOf('轻度') >= 0 || aqiLabel.indexOf('中度') >= 0) ? 'nav-wx-mval--bad' : 'nav-wx-mval--very'", b)
+        self.assertIn("'PM2.5 ' + aqi.pm25 + ' µg/m³'", b)
+        self.assertIn('function petWxMetric(label, val, tip, cls)', b)
+        self.assertIn("tip ? ' title=\"" , b)
+        self.assertIn("+ petWxEsc(tip) + '\"'" , b)
+        css = self.css
+        for frag in ('.nav-wx-mval--good', '.nav-wx-mval--ok', '.nav-wx-mval--bad', '.nav-wx-mval--very'):
+            self.assertIn(frag, css)
+
+    def test_stale_forecast_marked_and_sync_fetches_missing_forecast(self):
+        """2026-12-18 P10:stale 旧预报照常展示但标「预报为缓存」且不落本机缓存;实况落盘后补拉缺失预报。"""
+        b = self.block
+        self.assertIn('if (!res.forecast.stale) petWxFcWrite(ctx.key, res.forecast);', b)
+        self.assertIn("if (fc && fc.stale) stamps.push('预报为缓存');", b)
+        self.assertIn('function petWxCardSync()', b)
+        sync = slice_between(b, 'function petWxCardSync()', 'function petWxCardSetLoading(on)')
+        self.assertIn("if (ctx.key !== petWxCardFcKey) { petWxCardFcKey = ctx.key; petWxCardFc = petWxFcRead(ctx.key); }", sync)
+        self.assertIn('petWxCardRender();', sync)
+        self.assertIn('if (!petWxCardFc) petWxCardFetch(ctx);', sync)
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        self.assertIn('petWxCardSync();', srv)
+        self.assertNotIn('petWxCardRender();', srv)   # 走 sync 一次搞定,不再重画两遍
+
+    def test_aria_wiring_and_empty_state_error(self):
+        """2026-12-18 P11:页签 aria-controls + 漫游 tabindex + tabpanel live 区;空快照且预报失败时给可重试提示。"""
+        b = self.block
+        self.assertEqual(3, b.count('aria-controls="navWxBody"'))
+        self.assertIn('<div id="navWxBody" class="nav-wx-body" role="tabpanel" aria-live="polite"></div>', b)
+        self.assertIn('b.tabIndex = on ? 0 : -1;', b)
+        self.assertIn("let petWxCardErr = '';", b)
+        self.assertIn("petWxCardErr = '天气暂时取不到,检查网络后点右上角 ↻ 再试一次。';", b)
+        self.assertIn('petWxCardErr || (ctx.saved || localStorage.getItem(\'navPetCity\')', b)
+        # 声明 + 打开卡片 + 每次发起拉取:三处把旧错误清掉
+        self.assertEqual(3, b.count("petWxCardErr = '';"))
+        # 模块说明跟上现状(不再写“只暴露四个函数”,列出 forecast_cached / sun_times)
+        from nav import pet_weather as pw_mod
+        doc = pw_mod.__doc__ or ''
+        self.assertNotIn('对外只暴露四个函数', doc)
+        self.assertIn('forecast_cached()', doc)
+        self.assertIn('sun_times()', doc)
+
+    def test_mobile_bottom_sheet_css(self):
+        css = self.css
+        m = css.index('/* 天气卡片·手机底部抽屉')
+        block = css[m:]
+        for frag in ('@media (max-width: 575.98px)', 'bottom: 0', 'max-height: 82dvh',
+                     'env(safe-area-inset-bottom)', '#navPetWeatherModal.show .modal-dialog { transform: none; }',
+                     '@media (max-width: 575.98px) and (prefers-reduced-motion: reduce)'):
+            self.assertIn(frag, block)
+
+    def test_shim_does_not_lock_width_and_loading_state_is_distinct(self):
+        """2026-12-18 P13:防 bootstrap-shim 量错宽度锁死卡片;预报在途显示「正在获取」而非「取不到」。"""
+        b = self.block
+        # bootstrap-shim uiMakeMovable 在 hidden 状态读 computed maxWidth,对 min() 量出 100px 并内联写死;
+        # 带 data-keep-max-width 它才不覆盖 width/max-width(否则桌面 100px 宽、手机抽屉 358px 宽)
+        self.assertIn("petWxCardModal.setAttribute('data-keep-max-width', '1');", b)
+        self.assertIn('function petWxCardPending()', b)
+        self.assertIn("class=\"nav-wx-empty nav-wx-loading\" role=\"status\">正在获取预报…</div>", b)
+        self.assertIn('const fcWait = !fc && petWxCardFcLoading;', b)
+        self.assertIn('petWxCardHourly(fc, fcWait)', b)
+        self.assertIn('petWxCardSun(fc, fcWait)', b)
+        self.assertIn('petWxCardDaily(days, fcWait)', b)
+        self.assertIn('if (!fc && loading) return petWxCardPending();', b)
+        self.assertIn('if (loading) return petWxCardPending();', b)
+        # finally 里失败后补一次重画,把「正在获取」换成「暂时取不到」
+        fin = slice_between(b, '.finally(function() {', '});')
+        self.assertIn('petWxCardFcLoading = false;', fin)
+        self.assertIn("if (!petWxCardFc && petWxCardModal && petWxCardModal.classList.contains('show')) petWxCardRender();", fin)
+        css = self.css
+        self.assertIn('@keyframes navWxPulse', css)
+        self.assertIn('.nav-wx-loading { animation: navWxPulse', css)
+        self.assertIn('.nav-wx-loading { animation: none; }', css)
+        mob = css[css.index('/* 天气卡片·手机底部抽屉'):]
+        self.assertIn('resize: none !important; overflow: visible !important;', mob)
+
+    def test_proactive_alarm_watch_dedupes_and_hooks_heartbeat(self):
+        """2026-12-18 P14:心跳/切回标签页静默巡检 brief,新预警才冒泡、同一条只提醒一次。"""
+        js = self.js
+        self.assertIn("const PET_WX_ALARM_LS = 'navPetWxAlarmSeenV1';", js)
+        self.assertIn('const PET_WX_ALARM_GAP = 20 * 60000;', js)
+        w = slice_between(js, '// ===== 气象预警主动播报(2026-12-18 P14)=====', '// 每日英语:服务端接口')
+        for frag in ('function petWxAlarmMapRead()', 'function petWxAlarmRead(key)', 'function petWxAlarmWrite(key, ids)',
+                     'function petWxAlarmId(a)', 'function petWxAlarmTag(a)', 'function petWxAlarmSay(fresh)',
+                     'if (petWxAlarmBusy || localStorage.getItem(\'navPetOn\') === \'0\' || !PET_AI_URLS.brief) return;',
+                     "if (petEl && petEl.dataset.sleeping === '1') return;",
+                     'if (now - petWxAlarmAt < PET_WX_ALARM_GAP) return;',
+                     'if (!p || !petGeoValid(p)) return;',
+                     'if (old.t && now - old.t < PET_WX_ALARM_GAP) { petWxAlarmAt = now; return; }',
+                     'const fresh = list.filter(function(a) {',
+                     'return id && old.ids.indexOf(id) < 0;',
+                     'if (fresh.length) petWxAlarmSay(fresh);',
+                     'petWxAlarmWrite(key, list.map(petWxAlarmId).filter(Boolean));',
+                     '!Array.isArray(m.ids)',
+                     'm[key] = { ids: ids.slice(0, 20), t: Date.now() };',
+                     'for (let i = PET_WX_CACHE_MAX; i < keys.length; i++) delete m[keys[i]];',
+                     'localStorage.setItem(PET_WX_ALARM_LS, JSON.stringify(m));',
+                     "petSay('⚠ ' + petWxAlarmTag(a) + '预警' + more + '生效中,右键桌宠 → 导航帮手 → 问问天气看详情', 8000, PET_BUBBLE_PRIO.todo);",
+                     "return tag || '气象';",
+                     "if (petWxCardModal && petWxCardModal.classList.contains('show')) petWxCardRender();"):
+            self.assertIn(frag, w)
+        # 主动问过天气(brief 回来)就把当前预警记成已播报,巡检不重复冒泡
+        brief = slice_between(js, 'function petWeatherBrief(', '// ===== 气象预警主动播报')
+        self.assertIn('petWxAlarmWrite(petWxKey(p), petWxBrief.alarms.map(petWxAlarmId).filter(Boolean));', brief)
+        self.assertIn('petWxBrief = { key: key, t: Date.now(), aqi: b.aqi || null, alarms: list };', js)
+        self.assertIn('petWxAlarmAt = Date.now();', brief)
+        # 两个触发点:60 秒心跳 + 切回标签页
+        self.assertIn('petWxAlarmWatch();   // 气象预警主动巡检', js)
+        vis = slice_between(js, "document.addEventListener('visibilitychange', function() {", "if (away > 60000")
+        self.assertIn('petWxAlarmWatch();   // 切回标签页顺手看一眼有没有新预警', vis)
+
+    def test_sun_tab_uses_current_clock_with_tz_offset(self):
+        """2026-12-18 P18:日出日落用服务端时区偏移 + 本机当前时间算太阳位置,不用过期的 fc.now.time。"""
+        b = self.block
+        self.assertIn('function petWxNowMins(fc)', b)
+        self.assertIn("if (fc && typeof fc.tzOffset === 'number' && isFinite(fc.tzOffset)) {", b)
+        self.assertIn('const d = new Date(Date.now() + fc.tzOffset * 1000);', b)
+        self.assertIn('return d.getUTCHours() * 60 + d.getUTCMinutes();', b)
+        self.assertIn("return petWxToMin((fc && fc.now && fc.now.time) || '');", b)
+        sun = b[b.index('function petWxCardSun(fc, loading)'):]
+        self.assertIn('const nowM = petWxNowMins(fc);', sun)
+        self.assertNotIn('fc.now.time', sun)
+
+    def test_dialog_semantics_and_forecast_timeout_budget(self):
+        """2026-12-18 P19:弹窗带 dialog 语义并被标题命名;预报请求 16s 预算兜住后端「OM 两次超时 + CMA 降级」。"""
+        b = self.block
+        self.assertIn("petWxCardModal.setAttribute('role', 'dialog');", b)
+        self.assertIn("petWxCardModal.setAttribute('aria-modal', 'true');", b)
+        self.assertIn("petWxCardModal.setAttribute('aria-labelledby', 'navWxTitle');", b)
+        self.assertIn('<h6 class="modal-title" id="navWxTitle">', b)
+        self.assertIn("(fresh ? '&fresh=1' : ''), 16000)", b)
+        self.assertNotIn("(fresh ? '&fresh=1' : ''), 12000)", b)
+
+    def test_hourly_now_column_follows_local_clock(self):
+        """2026-12-18 P20:逐小时页「现在」按 tzOffset + 当前时钟匹配列,不写死第一列。"""
+        b = self.block
+        self.assertIn('function petWxNowHour(fc)', b)
+        self.assertIn("return ('0' + d.getUTCHours()).slice(-2) + ':00';", b)
+        hourly = slice_between(b, 'function petWxCardHourly(fc, loading)', 'function petWxToMin(hm)')
+        self.assertIn('const curH = petWxNowHour(fc);', hourly)
+        self.assertIn('let nowIdx = 0;', hourly)
+        self.assertIn("if (String(hs[k].time || '').slice(0, 5) === curH) { nowIdx = k; break; }", hourly)
+        self.assertIn('const isNow = i === nowIdx;', hourly)
+        self.assertIn("(isNow ? '现在' : petWxEsc(h.time || ''))", hourly)
+        self.assertNotIn("i === 0 ? '现在'", hourly)
+        self.assertNotIn('i === 0', hourly)
+        self.assertIn('.nav-wx-hr.is-now { background:', self.css)
+        self.assertIn('.nav-wx-hr.is-now .nav-wx-hr-t { color:', self.css)
+
+    def test_searchbox_weather_chip_reuses_cache_and_toggle(self):
+        """2026-12-18 P21:搜索框右侧天气胶囊复用实况快照与卡片,开关独立,静默刷新不弹气泡。"""
+        js = self.js
+        chip = slice_between(js, '// ===== 搜索框右侧天气胶囊(2026-12-18 P21)', '// ===== 命令面板注册')
+        self.assertIn('petWxChipInit();', js)
+        self.assertIn("btn.id = 'navWxChip';", chip)
+        self.assertIn('form.appendChild(btn);', chip)
+        self.assertIn('petWeatherCardOpen();', chip)
+        # 复用同一份实况快照/坐标键,不另起数据管道
+        self.assertIn('const key = petWxKey(saved || {});', chip)
+        self.assertIn('const snap = petWeatherCacheRead(key);', chip)
+        self.assertNotIn('fetch(', chip)
+        self.assertNotIn('PET_AI_URLS.weather', chip)
+        # 开关:navShowWeather=0 或搜索框隐藏时不显示;空间不足 is-tight 收起
+        self.assertIn("localStorage.getItem('navShowWeather') !== '0'", chip)
+        self.assertIn("localStorage.getItem('navShowSearch') !== '0'", chip)
+        self.assertIn("btn.classList.add('is-tight');", chip)
+        self.assertIn('petWxChipFit();', chip)
+        # 静默刷新:geo.quiet 让 petWeatherFromServer 跳过气泡;成功落盘后重画胶囊
+        self.assertIn('const silent = !!(geo && geo.quiet);', js)
+        self.assertIn('if (!silent) petWeatherShow(place, temp, feels, text, windKmh, obs,', js)
+        self.assertIn("{ lat: saved.lat, lon: saved.lon, quiet: true }, key)", chip)
+        srv = slice_between(js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        self.assertIn('petWxChipRender();   // 搜索框右侧胶囊同步(P21)', srv)
+        # 预警列表取较新来源(与卡片同规则),有预警才出 ⚠
+        self.assertIn("if (bf && Array.isArray(bf.alarms) && (bf.t || 0) >= ((snap && snap.t) || 0)) return bf.alarms;", chip)
+        self.assertIn('nav-wx-chip__alarm', chip)
+        # CSS:胶囊定位在搜索框右侧、隐藏规则与圆角令牌
+        css = self.css
+        for frag in ('#navWxChip', 'left: calc(100% + 12px)', 'border-radius: var(--nav-r-pill)',
+                     '.nav-wx-chip__ico', '.nav-wx-chip__temp', '.nav-wx-chip__place',
+                     '.nav-wx-chip__alarm', '#navWxChip.is-tight',
+                     'body.nav-hide-wxchip #navWxChip', 'body.nav-focus-mode #navWxChip',
+                     '@media (max-width: 1099.98px)'):
+            self.assertIn(frag, css)
+
+    def test_alarm_css_rules_exist(self):
+        css = self.css
+        for sel in ('.nav-wx-alarms:not(:empty)', '.nav-wx-alarm', '.nav-wx-alarm--red',
+                    '.nav-wx-alarm--orange', '.nav-wx-alarm--yellow', '.nav-wx-alarm--blue',
+                    '.nav-wx-alarm-ico', '.nav-wx-alarm-title', '.nav-wx-alarm-time'):
+            self.assertIn(sel, css)

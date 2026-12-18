@@ -1,9 +1,27 @@
-# nav/tests_nav_shell.py
-"""模板基座 / PWA / 主题 / 时钟 / 工具页 / UI 模式 / 布局 / 弹窗 / 维护(2026-11-07 从 nav/tests.py 按域拆出)。
-
-只跑本域:`python manage.py test nav.tests_nav_shell`;公共底座见 `tests_nav_common.py`。
+"""模板基座 / PWA / 主题 / 设置 / 时钟 / 工具页 / UI 模式 / 布局 / 弹窗 / 维护 / 多语言。
+合并自原 tests_nav_shell / i18n。
 """
+
+import pathlib
+
+from django.conf import settings
+from pathlib import Path
+from django.test import TestCase
+from django.urls import reverse
+
 from .tests_nav_common import (
+    NAV_DIR,
+    nav_text,
+    read_text,
+    static_text,
+    strip_js_comments,
+    strip_css_comments,
+    strip_html_comments,
+    strip_django_comments,
+    strip_comments,
+    function_body,
+    slice_between,
+    css_rules,
     NavTool,
     SimpleUploadedFile,
     TestCase,
@@ -18,7 +36,6 @@ from .tests_nav_common import (
     patch,
     re,
     reverse,
-    static_text,
 )
 
 
@@ -231,10 +248,6 @@ class NavToolTests(TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual(1, json.loads(response.content)['created'])
 
-    def _post_json(self, url_name, payload):
-        return self.client.post(reverse(url_name), data=json.dumps(payload),
-                                content_type='application/json')
-
 
 class NavBaseTemplateTests(TestCase):
     """NAV_BASE_TEMPLATE 挂点:独立运行时用自带 nav/base.html(无宿主导航栏)。"""
@@ -443,7 +456,10 @@ class NavUiModeTests(TestCase):
         quick = html.split('id="navQuickSettingsMenu"', 1)[1].split('id="navOpenAllSettings"', 1)[0]
         self.assertIn('id="navThemeMenu"', quick)
         self.assertIn('data-nav-theme="aurora"', quick)
-        self.assertIn('id="navFxToggle"', quick)
+        # 2026-12-18 快捷下拉瘦身:背景特效/分栏细节/布局预设移回完整设置
+        self.assertNotIn('id="navFxToggle"', quick)
+        self.assertNotIn('id="navQuickColsBlock"', quick)
+        self.assertNotIn('id="navPresetQuickGroup"', quick)
         self.assertNotIn('id="navThemeToggle"', html)
         # 皮肤按钮是 .btn 网格,不再是 dropdown-item / .show 规则
         self.assertIn('.nav-quick-theme-grid {', css)
@@ -458,8 +474,9 @@ class NavUiModeTests(TestCase):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         theme_js = static_text('js/theme.js')
         css = static_text('css/nav-sites.css')
-        for ident in ('navWallLockHintQuick', 'navWallLockHintFull'):
+        for ident in ('navWallLockHintFull',):
             self.assertIn(f'id="{ident}"', html)
+        self.assertNotIn('id="navWallLockHintQuick"', html)
         self.assertIn('function navApplyWallLocks()', theme_js)
         self.assertIn("document.body.dataset.navWall === '1'", theme_js)
         self.assertIn("$('#navColorModeGroup, #navThemeMenu, #navThemeGroup')", theme_js)
@@ -492,6 +509,17 @@ class NavUiModeTests(TestCase):
         self.assertIn("#setShowToc, #navQuickShowToc", js)
         self.assertIn("$('#setShowToc, #navQuickShowToc').prop('checked'", js)
 
+    def test_weather_chip_switches_sync(self):
+        """2026-12-18 P21:搜索框右侧天气胶囊在全部设置与快捷设置各有一个同键开关,默认开。"""
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        js = static_text('js/nav-sites.js')
+        self.assertIn('id="setShowWeather"', html)
+        self.assertIn('id="navQuickShowWeather"', html)
+        self.assertIn("$('#setShowWeather, #navQuickShowWeather').prop('checked'", js)
+        self.assertIn("localStorage.getItem('navShowWeather') !== '0'", js)
+        self.assertIn("document.body.classList.toggle('nav-hide-wxchip', !showWeatherOn)", js)
+        self.assertIn('window.navWxChipApply', js)
+
     def test_quick_menu_and_drawer_split(self):
         """契约:齿轮只留高频三组(明暗/布局/界面模式)加「全部设置」入口,
         完整面板——主题皮肤/壁纸/分类排序/内置站点维护——收进右侧 offcanvas 抽屉。"""
@@ -512,8 +540,8 @@ class NavUiModeTests(TestCase):
         # 全部设置入口 -> 抽屉
         self.assertIn('id="navOpenAllSettings"', html)
         self.assertIn('offcanvas offcanvas-end" tabindex="-1" id="navSettingsMenu"', html)
-        # 2026-12-12:抽屉收为 3 个 tab(外观 / 布局 / 维护);效果与桌宠并入外观
-        self.assertEqual(3, html.count('data-bs-target="#setTab'))
+        # 2026-12-16:抽屉为 4 个 tab(外观 / 布局 / 快捷键 / 维护);效果与桌宠并入外观
+        self.assertEqual(4, html.count('data-bs-target="#setTab'))
         self.assertIn('id="setNavFx"', html)
         self.assertIn('id="setTabContent"', html)
         self.assertNotIn('id="setTabBuiltin"', html)
@@ -540,7 +568,7 @@ class NavUiModeTests(TestCase):
         """契约:上次所在 tab 的白名单只含真实页签,旧的 fx 值要能安全回落。"""
         html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
                 + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
-        self.assertIn("'view', 'content', 'sort'", html)
+        self.assertIn("'view', 'content', 'keys', 'sort'", html)
         self.assertNotIn("'view', 'content', 'fx', 'sort'", html)
 
     def test_shim_fires_shown_bs_tab_the_page_listens_for(self):
@@ -555,6 +583,71 @@ class NavUiModeTests(TestCase):
         tpl = open(os.path.join(here, 'static', 'js', 'nav-sites.js'), encoding='utf-8').read()
         self.assertIn("uiFire(toggle, 'shown.bs.tab')", shim)
         self.assertIn("on('shown.bs.tab'", tpl)
+
+
+class NavHotkeySettingsTests(TestCase):
+    """设置 → 快捷键(2026-12-16):页签、注册表、各脚本接入点、游客端不显示主人登录。"""
+
+    def test_keys_tab_present_on_both_ends(self):
+        for name in ('nav_sites', 'nav_guest'):
+            html = self.client.get(reverse(name)).content.decode('utf-8')
+            for frag in ('id="tabBtn-keys"', 'data-bs-target="#setTabKeys"', 'id="setTabKeys"',
+                         'id="navHotkeysMaster"', 'id="navHotkeyList"', 'id="navHotkeyFixed"',
+                         'id="navHotkeysReset"', 'js/nav-hotkeys.js'):
+                self.assertIn(frag, html, name + ' ' + frag)
+
+    def test_hotkeys_script_loads_before_consumers(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        def script_pos(name):
+            return re.search(r'<script[^>]+src="[^"]*js/' + re.escape(name) + r'(\?|")', html).start()
+        self.assertLess(script_pos('nav-hotkeys.js'), script_pos('nav-sites.js'))
+        self.assertLess(script_pos('nav-hotkeys.js'), script_pos('stars-filter.js'))
+
+    def test_guest_has_no_owner_login_row(self):
+        # 访客端快捷键列表不出现「唤起主人登录」:注册表与页签里都不含对应文案
+        hk = static_text('js/nav-hotkeys.js')
+        self.assertNotIn('主人登录', hk)
+        self.assertNotIn('ownerLogin', hk)
+        self.assertNotIn('navGuestLoginBtn', hk)
+        html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        pane = html.split('id="setTabKeys"', 1)[1].split('id="setTabSort"', 1)[0]
+        self.assertNotIn('主人登录', pane)
+        self.assertNotIn('Ctrl/Cmd+Shift+L', pane)
+
+    def test_registry_and_consumers_wired(self):
+        hk = static_text('js/nav-hotkeys.js')
+        for frag in ('window.navHotkeys', "LS_KEY = 'navHotkeys'", "command: 'mod+k'", "focusSearch: '/'",
+                     "searchTriple: 'shift+enter'", "openRecent: 'alt+1-9'", "catJump: '1-9'",
+                     "cardPick: 'a-z'", 'REBINDABLE = { command: 1, focusSearch: 1 }',
+                     "document.addEventListener('DOMContentLoaded', initUI)"):
+            self.assertIn(frag, hk, frag)
+        sf = static_text('js/stars-filter.js')
+        for frag in ("hk.match('command', e)", "hk.match('focusSearch', e)",
+                     "navHotkeys.enabled('openRecent')", "navHotkeys.enabled('catJump')",
+                     "navHotkeys.enabled('cardPick')"):
+            self.assertIn(frag, sf, frag)
+        ns = static_text('js/nav-sites.js')
+        for frag in ("window.navHotkeys.match('focusSearch', e)", "window.navHotkeys.match('searchTriple', e)"):
+            self.assertIn(frag, ns, frag)
+        cmd = static_text('js/nav-cmd.js')
+        for frag in ("hk.match('command', e)", 'nav:hotkeys-changed', 'syncKeyHint'):
+            self.assertIn(frag, cmd, frag)
+
+    def test_keys_tab_uses_card_grid_and_css(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        seg = html.split('id="setTabKeys"', 1)[1].split('id="setTabSort"', 1)[0]
+        self.assertIn('nav-set-grid', seg)
+        self.assertEqual(2, seg.count('nav-set-card"'))
+        css = static_text('css/nav-sites.css')
+        for frag in ('.nav-hk-row', '.nav-hk-kbd', '.nav-hk-key--btn.is-listening', '.nav-hk-switch'):
+            self.assertIn(frag, css, frag)
+        # 2026-12-18 设置卡片合并后:16 段 nav-set-h(卡片标题用 nav-set-card-h)
+        self.assertEqual(16, html.count('class="nav-set-h"'))
+
+    def test_i18n_entries(self):
+        i18n = static_text('js/nav-i18n.js')
+        for frag in ("'快捷键': 'Shortcuts'", "'启用键盘快捷键'", "'恢复默认快捷键'", "'已改键：{key}'"):
+            self.assertIn(frag, i18n, frag)
 
 
 class NavLayoutDepSettingsTests(TestCase):
@@ -606,6 +699,16 @@ class NavTopbarHelpTests(TestCase):
         self.assertIn('type="hidden"', head)
         self.assertNotIn('nav-find', head)        # 但不再是可见输入框
         self.assertNotIn('nav-find', static_text('css/nav-sites.css'))
+
+    def test_topbar_floats_at_top_and_turns_glassy_on_scroll(self):
+        """2026-12-18:首屏顶栏去掉通栏底条(左右悬浮胶囊),滚动后才切毛玻璃底栏。"""
+        css = static_text('css/nav-sites.css')
+        js = static_text('js/nav-sites.js')
+        for frag in ('.nav-topbar.is-stuck', 'navTopbarStuckWatch', "classList.toggle('is-stuck'",
+                     'body[data-nav-wall="1"] .nav-topbar:not(.is-stuck) .nav-bar-stat',
+                     '#navQuickRow.mb-4 { margin-bottom: .75rem !important; }',
+                     'main.nav-container { padding-top: .65rem !important; }'):
+            self.assertIn(frag, css + js, frag)
 
     def test_superseded_second_wording_is_gone(self):
         """被合并掉的那半句措辞(「聚焦全网搜索框」)不该再出现在页面上。"""
@@ -698,6 +801,20 @@ class NavModalUxTests(TestCase):
         self.assertIn('uiModalIn', shim)          # 入场动画
         self.assertIn('prefers-reduced-motion', shim)   # 减少动态退化
 
+    def test_modal_move_handles_dynamic_modals_and_guest_ai_resize(self):
+        """2026-12-18:动态弹窗(访客端大量首次打开才创建)也要挂触摸拖拽/缩放角;
+        访客 AI 找网站/分类弹窗与主人同名弹窗一样只移动不缩放。"""
+        move = static_text('js/nav-modal-move.js')
+        self.assertIn("document.addEventListener('shown.bs.modal'", move)
+        self.assertIn('function mountModal', move)
+        self.assertIn("querySelectorAll('.modal.show')", move)
+        css = static_text('css/nav-sites.css')
+        for sel in ('#navGuestAiModal .modal-dialog', '#navGuestAiClassifyModal .modal-dialog'):
+            self.assertIn(sel, css)
+        js = static_text('js/nav-guest-manage.js')
+        self.assertNotIn("editModal.setAttribute('data-no-resize'", js)
+        self.assertNotIn("toolModal.setAttribute('data-no-resize'", js)
+
     def test_modal_width_is_not_blown_up(self):
         """2026-10-29 用户实测「AI 接口弹窗铺满整屏」:
         兼容层里 .modal-dialog 是 w-auto,宽度只由 max-width 约束;垫片必须先量出上限
@@ -723,7 +840,7 @@ class NavMaintenanceTests(TestCase):
         html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
                 + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
         self.assertIn('id="navHealthTabBtn"', html)
-        self.assertIn('🩺 保养', html)
+        self.assertIn('<i class="fas fa-stethoscope me-1"></i>保养', html)
         self.assertNotIn('🩺 健康总览', html)
         for frag in ('data-created=', 'data-cat=', '.mp-row', '.mp-name', '.mp-ops'):
             self.assertIn(frag, html, frag)
@@ -751,6 +868,52 @@ class NavMaintenanceTests(TestCase):
         self.assertNotIn('…其余 ', js)
 
 
+class SkinJsonShareTests(TestCase):
+    """自定义皮肤 JSON 复制/粘贴导入(2026-12-18):搬浏览器或发给朋友不用手抄 CSS。"""
+
+    def test_template_has_skin_share_controls(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        for bid in ('navCustomSkinCopy', 'navCustomSkinPaste', 'navCustomSkinPasteBox',
+                    'navCustomSkinJsonInput', 'navCustomSkinImportBtn', 'navCustomSkinPasteCancel'):
+            self.assertEqual(1, html.count('id="%s"' % bid), bid)
+        self.assertIn('复制皮肤 JSON', html)
+        self.assertIn('粘贴 JSON 导入', html)
+
+    def test_theme_js_copies_and_sanitizes_imported_skin(self):
+        js = _theme_js()
+        for tok in ('pinsflora-skin', 'customSkinPayload', 'parseCustomSkin', 'sanitizeSkinCss',
+                    'applyCustomSkinText', 'navigator.clipboard.readText',
+                    'navigator.clipboard.writeText', "replace(/@import", "replace(/url"):
+            self.assertIn(tok, js, tok)
+        self.assertIn('20000', js)   # CSS 长度上限,防止把整包备份硬塞进 localStorage
+        self.assertIn('#navCustomSkinCopy', js)
+        self.assertIn('#navCustomSkinPasteCancel', js)
+
+    def test_skin_share_copy_is_translated(self):
+        text = (NAV_DIR / 'static' / 'js' / 'nav-i18n.js').read_text(encoding='utf-8')
+        for key in ('复制皮肤 JSON', '粘贴 JSON 导入', '把皮肤 JSON 粘贴到这里',
+                    '已复制皮肤 JSON', '皮肤 JSON 解析失败',
+                    '已导入皮肤(已去掉 @import / url())', '已导入皮肤'):
+            self.assertIn(key, text, 'nav-i18n.js 缺少词条: ' + key)
+
+
+class ExtensionRegistryTests(TestCase):
+    """懒加载模块的极简注册口:命令面板加命令、卡片菜单加动作,不改内置数组/分支。"""
+
+    def test_command_palette_register_api(self):
+        js = static_text('js/nav-cmd.js')
+        for tok in ('registerCommand', 'unregisterCommand', 'window.navCmdPal',
+                    'registered.push', 'builtinCommands()', 'c.when()'):
+            self.assertIn(tok, js, tok)
+        self.assertIn('function builtinCommands()', js)
+
+    def test_card_menu_register_api(self):
+        js = static_text('js/card-menu.js')
+        for tok in ('registerAction', 'unregisterAction', 'window.navCardMenu',
+                    'BUILTIN_ACTS', "act.indexOf('ext:') === 0", 'registeredActions.push'):
+            self.assertIn(tok, js, tok)
+
+
 class NavThemePolishTests(TestCase):
     """主题美化轮(2026-10-26):纸质 2.0 / 极光海洋 accent 贯通 / 全局微交互 / 新增书房。"""
 
@@ -772,6 +935,36 @@ class NavThemePolishTests(TestCase):
         self.assertIn('data-nav-theme="study"', html)
         self.assertIn('墨绿书房', html)
         self.assertEqual(2, html.count('data-nav-theme="study" title='))   # 快捷设置 + 设置面板
+
+
+class NavWallpaperColorTests(TestCase):
+    """Bing 壁纸下的配色(2026-12-16):按图取色 / 自动主题色对比度 / 悬空控件底衬。"""
+
+    def test_bing_palette_key_and_auto_accent_guard(self):
+        theme = _theme_js()
+        # 必应取色走带图址指纹的同源代理,换图(隔天换壁纸)后色板缓存键跟着换
+        self.assertIn('function navBgFingerprint', theme)
+        self.assertIn("THEME_URLS.bingRaw + '?v=' + navBgFingerprint(bgSource.url)", theme)
+        # 自动跟随不再直接吃出现最多的颜色,先过白字对比度(≥4.5)兜底
+        self.assertIn('function navPickAccent', theme)
+        self.assertIn('const picked = navPickAccent(hexes);', theme)
+        self.assertIn('>= 4.5', theme)
+
+    def test_dark_accent_lift_and_skin_override(self):
+        js = static_text('js/nav-sites.js')
+        # navIsDark 同时读 html 与 body:极光皮的 data-bs-theme=dark 挂在 body 上
+        self.assertIn("const body = document.body && document.body.getAttribute('data-bs-theme');", js)
+        # 暗色下任意自定义色按亮度补白,不再固定混 78% 白冲成近白
+        self.assertIn('function navLiftForDark', js)
+        self.assertIn('return paired || navLiftForDark(v);', js)
+        # 主题色同时写到 :root 与 body,压过纸/墨/极光/书房/自定义皮在 body 上的默认 --nav-accent
+        self.assertIn('[document.documentElement, document.body].forEach', js)
+
+    def test_wallpaper_readability_backdrops(self):
+        css = static_text('css/nav-sites.css')
+        self.assertIn('body[data-nav-wall="1"] #navViewBar .nav-view-btn:not(.active):not(.btn-primary)', css)
+        self.assertIn('body[data-nav-wall="1"] #toolsSection:has(#toolsEmpty:not(.d-none)) #toolsEmpty', css)
+        self.assertIn('body[data-nav-wall="1"] #navCrumb:not(.d-none)', css)
 
 
 class NavStaticVersionTests(TestCase):
@@ -902,10 +1095,111 @@ class NavSettingsLayoutCssTests(TestCase):
         self.assertIn("'<div id=\"navDupList\">'", js)
 
 
-import pathlib
-from django.conf import settings
-
-
 def _css(rel):
     """读静态 CSS(预编译后,样式断言不能再从页面 HTML 里找)。"""
     return (pathlib.Path(settings.BASE_DIR) / 'nav' / 'static' / rel).read_text(encoding='utf-8')
+
+
+class NavPageCacheSafetyTests(TestCase):
+    """整页缓存:并发安全锁 + 生产环境不常驻 ORM context。"""
+
+    def test_production_cache_drops_context_and_uses_lock(self):
+        import sys
+        from django.http import HttpResponse
+        from django.test import RequestFactory
+        from . import page_cache
+        page_cache.clear_page_cache()
+        self.addCleanup(page_cache.clear_page_cache)
+        self.assertTrue(hasattr(page_cache._CACHE_LOCK, 'acquire'))
+        req = RequestFactory().get('/nav/')
+        with patch.object(page_cache, 'render',
+                          return_value=HttpResponse('<html>cached</html>')) as m_render:
+            with patch.dict(sys.modules, {'django.test.signals': None}):
+                r1 = page_cache.render_nav_page(req, 'nav/nav_sites.html', context={'groups': []})
+                r2 = page_cache.render_nav_page(req, 'nav/nav_sites.html', context={'groups': []})
+                self.assertEqual(1, m_render.call_count)
+                self.assertEqual(b'<html>cached</html>', r1.content)
+                self.assertEqual(r1.content, r2.content)
+                self.assertEqual(1, len(page_cache._CACHE))
+                _content, cached_context = next(iter(page_cache._CACHE.values()))
+                self.assertIsNone(cached_context)
+
+
+class NavI18nTests(TestCase):
+
+    def test_default_language_is_chinese(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('<html lang="zh-CN"', html)
+        self.assertIn('data-nav-lang="zh"', html)
+
+    def test_cookie_switches_page_language(self):
+        self.client.cookies['nav_lang'] = 'en'
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('<html lang="en"', html)
+        self.assertIn('data-nav-lang="en"', html)
+
+    def test_language_switch_ui_present(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('id="navLangGroup"', html)
+        self.assertIn('data-nav-lang="zh"', html)
+        self.assertIn('data-nav-lang="en"', html)
+        self.assertIn('class="nav-set-h">语言', html)
+
+    def test_query_param_previews_english(self):
+        html = self.client.get(reverse('nav_sites') + '?lang=en').content.decode('utf-8')
+        self.assertIn('<html lang="en"', html)
+        self.assertIn('data-nav-lang="en"', html)
+
+    def test_i18n_infrastructure_is_wired(self):
+        codes = [code for code, _name in settings.LANGUAGES]
+        self.assertIn('zh-hans', codes)
+        self.assertIn('en', codes)
+        self.assertEqual('nav_lang', settings.LANGUAGE_COOKIE_NAME)
+        self.assertTrue(settings.LOCALE_PATHS)
+        self.assertIn('django.middleware.locale.LocaleMiddleware', settings.MIDDLEWARE)
+
+    def test_dictionary_covers_core_ui(self):
+        text = (NAV_DIR / 'static' / 'js' / 'nav-i18n.js').read_text(encoding='utf-8')
+        for key in ('全部设置', '卡片布局', '卡片密度', '目录与页面', '设置按钮',
+                    '语言', '杂志', '极简', '分栏', '常驻侧栏', '抽屉', '展开全部',
+                    '一键收藏', '重复站点', '合并重复站点',
+                    # 2026-12-18 设置精简 / 快捷下拉瘦身 / 体检篮折叠 / AI 分场景模型
+                    '动效与桌宠', '元素显隐', '顺序整理', '分类顺序', '站点顺序',
+                    '更多微调', '宠物设置…', '分场景模型（可选）',
+                    '全站共用：找网站 · 分类 · 桌宠', '三列卡片 + 简介(默认)', '只留卡片本身',
+                    '体检健康', '无异常', '空'):
+            self.assertIn(key, text, 'nav-i18n.js 缺少核心词条: ' + key)
+
+    def test_language_script_is_included(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('js/nav-i18n.js', html)
+
+    def test_guest_bulk_dynamic_copy_uses_dictionary(self):
+        """访客批量条(本机导入区 + 动态弹层)不许再硬编码中文:词条在表里,按钮走 T()。"""
+        dict_text = (NAV_DIR / 'static' / 'js' / 'nav-i18n.js').read_text(encoding='utf-8')
+        batch_js = (NAV_DIR / 'static' / 'js' / 'nav-guest-batch.js').read_text(encoding='utf-8')
+        for key in ('隐藏分组', '恢复默认分组顺序', '已批量删除', '{n} 个书签',
+                    '已复制 {n} 条链接', '已移动到 {cat}', '已选 {n} 项'):
+            self.assertIn("'" + key + "'", dict_text, '词条缺失: ' + key)
+            self.assertIn(key, batch_js, '访客批量模块未使用该文案: ' + key)
+        self.assertIn('window.NavI18n.t', batch_js)
+        self.assertIn('data-bulk-act="open"', batch_js, '多选判态必须走结构标记,不能依赖中文文案')
+
+        html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        # 2026-11-27:条内文案改由 nav-guest-batch.js 画(与主人 #navMsBar 同形),
+        # 模板侧只剩进多选的入口与容器。
+        for key in ('退出多选', '打开', '已选 {n} 项'):
+            self.assertIn("'" + key + "'", dict_text, '词条缺失: ' + key)
+        for token in ('多选', 'data-ngb-enter', 'navBulkBar'):
+            self.assertIn(token, html, '访客批量入口缺失: ' + token)
+
+
+class WallPaletteButtonFeedbackTests(TestCase):
+    """2026-12-16:手动点「从壁纸取色」在无壁纸/取不到颜色时必须有提示，不能静默。"""
+
+    def test_manual_extract_force_feedback(self):
+        js = _theme_js()
+        body = slice_between(js, 'function navExtractAndStore(force) {', '// 遮罩浓度/模糊度/壁纸预览同步')
+        self.assertIn("if (force && typeof window.navToast === 'function') window.navToast('还没有壁纸，先设置壁纸再取色');", body)
+        self.assertIn("if (force && typeof window.navToast === 'function') window.navToast('这张壁纸取不到颜色，换一张试试');", body)
+        self.assertIn('navRenderWallSwatches([]);', body)

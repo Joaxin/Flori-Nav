@@ -42,11 +42,6 @@ html.nav-guest-mode #navFavLocalBtn {
 .ng-tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .ng-tool-card { border: 1px solid var(--bs-border-color); border-radius: 10px; padding: 10px; }
 .site-archived .site-card { opacity: .55; }
-.nav-bar-stat::after {
-    content: " · 访客只读";
-    color: var(--nav-muted, #8a8175);
-    font-weight: 400;
-}
 </style>
 <script>
 /* 访客态请求闸门:页面/桌宠是同一套 JS,但除下面只读代理白名单外,任何 /api/nav/
@@ -65,6 +60,7 @@ document.documentElement.classList.add('nav-guest-mode');
         '/api/nav/pet-ip-geo/',
         '/api/nav/pet-weather/',
         '/api/nav/pet-brief/',
+        '/api/nav/pet-forecast/',
         '/api/nav/pet-daily-en/'
     ];
     function guestPublicGet(url, init) {
@@ -98,21 +94,26 @@ document.documentElement.classList.add('nav-guest-mode');
 {% block navbar %}
 <div class="nav-bar">
     <button class="nav-chip nav-chip--icon d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#navToc" data-tip="打开目录" aria-label="打开目录"><i class="fas fa-list"></i></button>
-    <span class="nav-bar-stat" data-tip="{% if nav_lang == 'en' %}{{ total }} sites{% if hidden_site_count %} · {{ hidden_site_count }} in hidden categories{% endif %}{% if archived %} · {{ archived|length }} dormant{% endif %}&#10;Hidden categories only affect display — the sites are still in the library. Restore them in Settings → Categories.&#10;Dormant sites stay in the library but are left out of the category tree.{% else %}共 {{ total }} 个站点{% if hidden_site_count %} · {{ hidden_site_count }} 个在隐藏分类{% endif %}{% if archived %} · 含休眠 {{ archived|length }}{% endif %}&#10;{% if hidden_site_count %}隐藏分类只影响显示，站还在库里；到 ⚙ 设置 → 分类排序 点眼睛恢复&#10;{% endif %}休眠的站仍在库里，只是不进分类；体检篮 → 🩺 保养 最下方可唤醒{% endif %}">{% if nav_lang == 'en' %}{{ total }} sites{% if hidden_site_count %} · {{ hidden_site_count }} in hidden categories{% endif %}{% if archived %} · {{ archived|length }} dormant{% endif %}{% else %}共 {{ total }} 个站点{% if hidden_site_count %} · 其中 {{ hidden_site_count }} 个在隐藏分类{% endif %}{% if archived %} · 含休眠 {{ archived|length }}{% endif %}{% endif %}</span>
+    <span class="nav-bar-stat" data-tip="{% if nav_lang == 'en' %}{{ total }} sites{% if hidden_site_count %} · {{ hidden_site_count }} in hidden categories{% endif %}{% if archived %} · {{ archived|length }} dormant{% endif %}{% else %}共 {{ total }} 个站点{% if hidden_site_count %} · 其中 {{ hidden_site_count }} 个在隐藏分类{% endif %}{% if archived %} · 含休眠 {{ archived|length }}{% endif %}{% endif %}&#10;{% if hidden_site_count %}{% if nav_lang == 'en' %}Hidden categories only affect display — the sites are still in the library. Restore them in Settings → Order → Categories.{% else %}隐藏分类只影响显示，站还在库里；到设置 → 顺序整理 → 分类顺序 点眼睛恢复{% endif %}&#10;{% endif %}{% if nav_lang == 'en' %}Dormant sites stay in the library but are left out of the category tree.{% else %}休眠的站仍在库里，只是不进分类；体检篮 → 保养 最下方可唤醒{% endif %}">{% if nav_lang == 'en' %}{{ total }} sites{% else %}共 {{ total }} 个站点{% endif %}</span>
     {% if nav_guest_mode %}
-    {% comment %}
-    2026-11-25 按用户要求:访客态顶栏不再放「主人登录」按钮(突兀);
-    唯一入口保留快捷键 Ctrl/Cmd+Shift+L,见下方登录脚本。
-    {% endcomment %}
+    <span class="nav-view-identity nav-identity-chip" data-tip="{% if nav_lang == 'en' %}Guest mode{% else %}当前为访客态{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Guest{% else %}访客态{% endif %}</span></span>
+    {% else %}
+    <div class="dropdown nav-identity-drop">
+        <button type="button" class="nav-identity-chip" id="navIdentityBtn" data-bs-toggle="dropdown" aria-expanded="false" data-tip="{% if nav_lang == 'en' %}Owner mode&#10;Open guest page or exit owner mode{% else %}当前为主人态&#10;可打开游客页或退出主人态{% endif %}" aria-label="{% if nav_lang == 'en' %}Identity and access{% else %}身份与访问{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Owner{% else %}主人态{% endif %}</span><i class="fas fa-angle-down nav-identity-caret"></i></button>
+        <ul class="dropdown-menu shadow nav-identity-menu">
+            <li><a class="dropdown-item" href="{% url 'nav_guest' %}" target="_blank" rel="noopener" data-tip="只读访客页：默认站点来自公开快照，导入只存对方浏览器"><i class="fas fa-user"></i>游客页(只读)</a></li>
+            {% if nav_token_enabled %}<li><button type="button" class="dropdown-item" id="navLogoutBtn" data-tip="清除本机访问令牌：同一个地址切回访客视图，网址不变"><i class="fas fa-right-from-bracket"></i>退出主人态</button></li>{% endif %}
+        </ul>
+    </div>
+    {% endif %}
+    {% if nav_guest_mode %}
+    {% comment %} 访客态顶栏不放「主人登录」按钮，唯一入口为 Ctrl/Cmd+Shift+L（见下方登录脚本）。{% endcomment %}
     <input type="file" id="navGuestImportFile" accept=".json,.html,.htm,application/json,text/html" hidden>
     <input type="file" id="navGuestToolFile" accept=".html,.htm,text/html" hidden>
     {% endif %}
 
     <div class="nav-bar-ctrl">
-        {% comment %}
-        站内过滤已并入页面中央的超级搜索框(2026-11-13):这里只留一个隐藏输入,
-        让 stars-filter.js 原有的过滤管道有个取值落点，顶栏不再出现第二个搜索框。
-        {% endcomment %}
+        {% comment %} 站内过滤已并入中央搜索框，这里只留隐藏输入给 stars-filter.js 管道取值。{% endcomment %}
         <input type="hidden" id="navSearch" value="">
 
         {# AI 三件事收进一个菜单：原来并排三颗绿按钮，同一件事三种长相 #}
@@ -121,16 +122,15 @@ document.documentElement.classList.add('nav-guest-mode');
                 <i class="fas fa-wand-magic-sparkles"></i><span>AI</span><i class="fas fa-angle-down nav-chip__caret"></i>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow nav-ai-menu">
-                {% comment %} 三个条目同组，不再插分割线(AI 分类与 AI 接口之间原来漏了一条，看着像分组错误);
-                   说明一律 ≤16 字 + 不换行，避免"逐条采 / 纳"式单字孤行(2026-11-14)。{% endcomment %}
+                {% comment %} 三个条目同组不插分割线；说明 ≤16 字且不换行。{% endcomment %}
                 {% comment %} 访客态这三个入口改走自带 Key 的本机管线,不进服务端 AI。{% endcomment %}
                 {% if nav_guest_mode %}
-                <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="find"><i class="fas fa-wand-magic-sparkles"></i><span><b>AI 找网站</b><small>用自带 Key,候选只存本机</small></span></button></li>
-                <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="classify"><i class="fas fa-tags"></i><span><b>AI 分类</b><small>重判本机书签,补齐标签</small></span></button></li>
+                <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="find"><i class="fas fa-wand-magic-sparkles"></i><span><b>AI 找网站<span class="nav-ai-state" data-ai-badge>未配置</span></b><small>用自带 Key,候选只存本机</small></span></button></li>
+                <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="classify"><i class="fas fa-tags"></i><span><b>AI 分类<span class="nav-ai-state" data-ai-badge>未配置</span></b><small>重判本机书签,补齐标签</small></span></button></li>
                 <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="config"><i class="fas fa-robot"></i><span><b>AI 接口</b><small>接口/Key/模型只存本机；对话在桌宠</small></span></button></li>
                 {% else %}
-                <li><button type="button" class="dropdown-item nav-mi" data-on-click="navAiOpen"><i class="fas fa-wand-magic-sparkles"></i><span><b>AI 找网站</b><small>按分类推荐，测活去重后导入</small></span></button></li>
-                <li><button type="button" class="dropdown-item nav-mi" data-on-click="navAiClassifyOpen"><i class="fas fa-tags"></i><span><b>AI 分类</b><small>重判分类，补齐标签，逐条采纳</small></span></button></li>
+                <li><button type="button" class="dropdown-item nav-mi" data-on-click="navAiOpen"><i class="fas fa-wand-magic-sparkles"></i><span><b>AI 找网站<span class="nav-ai-state{% if nav_ai_check_failed %} is-warn{% endif %}" data-ai-badge>{% if not nav_ai_configured %}未配置{% elif nav_ai_check_failed %}接口异常{% endif %}</span></b><small>按分类推荐，测活去重后导入</small></span></button></li>
+                <li><button type="button" class="dropdown-item nav-mi" data-on-click="navAiClassifyOpen"><i class="fas fa-tags"></i><span><b>AI 分类<span class="nav-ai-state{% if nav_ai_check_failed %} is-warn{% endif %}" data-ai-badge>{% if not nav_ai_configured %}未配置{% elif nav_ai_check_failed %}接口异常{% endif %}</span></b><small>重判分类，补齐标签，逐条采纳</small></span></button></li>
                 <li><button type="button" class="dropdown-item nav-mi" data-on-click="petAiOpen"><i class="fas fa-robot"></i><span><b>AI 接口</b><small>DeepSeek 等兼容接口，全站共用</small></span></button></li>
                 {% endif %}
             </ul>
@@ -159,8 +159,8 @@ document.documentElement.classList.add('nav-guest-mode');
         {# 2026-12-12:标签筛选 / 多选 / 身份已上移到主区 #navViewBar;这里只留站点工具,服务端/本机数据已并入设置 → 维护。控件 id 与 data 钩子保持不变。 #}
         {# id 沿用 navDataMenu:顶栏「···」只放低频的站点工具 #}
         <div class="dropdown" id="navDataMenu">
-            <button class="nav-chip nav-chip--icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-tip="更多工具与设置&#10;{% if nav_guest_mode %}统计 / 足迹 / 保养 / 本地化 / 链接检测{% else %}上传工具 / 链接测活 / 链接检测{% endif %}" aria-label="更多">
-                <i class="fas fa-ellipsis"></i>
+            <button class="nav-chip nav-chip--icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-tip="{% if nav_lang == 'en' %}Site tools{% else %}站点工具{% endif %}&#10;{% if nav_guest_mode %}统计 / 足迹 / 保养 / 本地化 / 链接检测{% else %}上传工具 / 链接测活 / 链接检测{% endif %}" aria-label="{% if nav_lang == 'en' %}Site tools{% else %}站点工具{% endif %}">
+                <i class="fas fa-toolbox"></i>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow nav-more-menu">
                 {% if nav_guest_mode %}
@@ -203,10 +203,8 @@ document.documentElement.classList.add('nav-guest-mode');
     {# 链接测活的 大类网址/子页网址/网址→站点 三份数据(2026-12-11):改为打开弹窗时拉 /api/nav/link-index/ #}
     <script id="navCatSubs" type="application/json">{{ nav_cat_subs_json|safe }}</script>
 
-    <!-- 第二行：问候语(可关)+ 一个超级搜索框(站内 + 全网)+ 星标/最近使用 chips 居中次行
-         2026-11-13 合并：原来「顶栏过滤框 + 中间全网搜索框」两个入口，提示语还被迫解释该用哪个;
-         现在只有一个框 —— 打字即筛站内并下拉出匹配站点(↑↓ 选，Enter 打开),直接 Enter 走全网搜索。
-         引擎跳转纯前端，新标签页打开，清单配置在 nav_data.NAV_SEARCH_ENGINES -->
+    <!-- 第二行：问候语 + 超级搜索框（站内 + 全网）+ 星标/最近使用 chips。
+         输入即筛站内并弹出匹配面板（↑↓ 选择，Enter 打开），直接 Enter 走全网搜索。 -->
     <div id="navQuickRow" class="mb-4">
         <div class="nav-greet">
             <div class="nav-greet__main">
@@ -220,10 +218,7 @@ document.documentElement.classList.add('nav-guest-mode');
         </div>
         <div class="nav-search-wrap">
             <form class="nav-search" id="navWebSearch" autocomplete="off" role="search">
-                {% comment %}
-                #navEngineSel 是引擎下拉的取值落点(hidden),不是可见控件；旧版 .input-group 的
-                首/末子元素圆角坑随结构一起消失了。(Django 的 {# #} 不能跨行，跨行会原样输出)
-                {% endcomment %}
+                {% comment %} #navEngineSel 是引擎下拉的隐藏取值节点，不是可见控件。{% endcomment %}
                 <input type="hidden" id="navEngineSel">
                 <button type="button" class="nav-search__eng" id="navEngineToggle" data-bs-toggle="dropdown" aria-expanded="false" title="切换搜索引擎(只记住在本机)">
                     <span class="nav-search__engico eng-chip" id="navEngineIcon" aria-hidden="true">G</span>
@@ -311,10 +306,7 @@ document.documentElement.classList.add('nav-guest-mode');
     </button>
     <div class="nav-toc-backdrop" id="navTocBackdrop"></div>
     <div class="nav-main flex-grow-1">
-    {% comment %}
-    2026-12-12:标签筛选 / 多选从「···」上移到主区顶部,身份切换也收在这里。
-    按钮 id 与事件绑定全部保留,只是不再埋在二级菜单里。
-    {% endcomment %}
+    {% comment %} 顶部视图条：标签筛选 / 多选 / 看卡片与管卡片动作；身份徽章在顶栏统计旁。{% endcomment %}
     <div id="navViewBar" class="nav-view-bar">
         <div class="dropdown nav-view-tag">
             <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navTagFilterBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-tip="标签管理&#10;多选 = 同时满足，可与搜索框叠加过滤" aria-label="标签筛选"><i class="fas fa-tags"></i><span>标签筛选</span></button>
@@ -333,17 +325,6 @@ document.documentElement.classList.add('nav-guest-mode');
         <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navSortToggle" data-tip="整理模式&#10;页面上的卡片直接拖拽换位，松手自动保存&#10;拖到左侧目录条目可直接换分类；Esc 或再点一次退出" aria-label="整理站点顺序" aria-pressed="false"><i class="fas fa-grip-vertical"></i><span>整理</span></button>
         {% endif %}
         <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navFocusToggle" data-tip="专注模式&#10;只留卡片：顶栏、目录、搜索、最近使用都收起" aria-label="进入专注模式" aria-pressed="false"><i class="fas fa-expand"></i><span>专注</span></button>
-        {% if nav_guest_mode %}
-        <span class="nav-view-identity" data-tip="当前为访客态"><i class="fas fa-user"></i><span>访客态</span></span>
-        {% else %}
-        <div class="dropdown">
-            <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navIdentityBtn" data-bs-toggle="dropdown" data-tip="当前为主人态&#10;可打开游客页或退出主人态" aria-label="身份与访问"><i class="fas fa-user"></i><span>主人态</span></button>
-            <ul class="dropdown-menu dropdown-menu-end nav-identity-menu">
-                <li><a class="dropdown-item" href="{% url 'nav_guest' %}" target="_blank" rel="noopener" data-tip="只读访客页：默认站点来自公开快照，导入只存对方浏览器"><i class="fas fa-user"></i>游客页(只读)</a></li>
-                {% if nav_token_enabled %}<li><button type="button" class="dropdown-item" id="navLogoutBtn" data-tip="清除本机访问令牌：同一个地址切回访客视图，网址不变"><i class="fas fa-right-from-bracket"></i>退出主人态</button></li>{% endif %}
-            </ul>
-        </div>
-        {% endif %}
     </div>
     {# R-16:首绘 / 筛选重渲染前后的纯 SVG 加载环;默认隐藏,显隐由既有渲染完成回调切换,不新拉数据 #}
     <svg id="navLoadRing" class="d-none" role="status" aria-label="加载中" viewBox="0 0 32 32" width="28" height="28" aria-hidden="false">
@@ -427,6 +408,7 @@ document.documentElement.classList.add('nav-guest-mode');
         <div class="nav-cat-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-cat-name"{% if not group.builtin %} data-i18n-skip{% endif %}>{{ group.category }}</span> <span class="text-muted fw-normal small">{{ group.count }}</span>
             {# 分类改名在各档布局都露一个笔:门户/分栏已有「···」菜单,不重复 #}
             <button type="button" class="nav-cat-rename" data-cat-act="rename" data-cat="{{ group.category }}" data-tip="重命名分类" aria-label="重命名分类"><i class="fas fa-pen"></i></button>
+            {% if not nav_guest_mode %}<button type="button" class="nav-cat-rename nav-cat-sort" data-cat-act="sort" data-cat="{{ group.category }}" data-tip="排序这个分类&#10;只解锁当前分类，其他区域暂时锁定；拖拽换位，松手自动保存" aria-label="排序这个分类"><i class="fas fa-grip-vertical"></i></button>{% endif %}
             {# 分类就地操作：排序/显隐复用「全部设置 → 分类排序」的表单与接口，改名走 api/nav/category-rename/ #}
             {# 2026-12-11:菜单从 40 份内联 DOM 收敛成页面底部一份 <template>，按钮只带分类名；点击时克隆并定位。 #}
             <div class="nav-cat-menu">
@@ -457,7 +439,7 @@ document.documentElement.classList.add('nav-guest-mode');
         {% if hidden_site_count %}
         <div><b class="fw-semibold">{{ hidden_site_count }}</b> 个站点还在，但所在的分类被设为隐藏：{% for h in hidden_cats %}{{ h.name }}（{{ h.count }}）{% if not forloop.last %}、{% endif %}{% endfor %}。</div>
         <button type="button" class="btn btn-sm btn-outline-primary mt-3" id="navEmptyUnhide"><i class="fas fa-eye me-1"></i>显示这些站点</button>
-        <div class="small mt-2">也可以到 ⚙ 设置 →「分类排序」里点眼睛图标恢复。</div>
+        <div class="small mt-2">也可以到设置 → 顺序整理 → 分类顺序里点眼睛图标恢复。</div>
         {% else %}
         <div>还没有站点，点右上角"添加站点",或在 ⚙ 设置里"恢复内置站点"。</div>
         {% endif %}
@@ -484,15 +466,14 @@ document.documentElement.classList.add('nav-guest-mode');
     </div><!-- /d-flex -->
 </div>
 <div class="nav-toast" id="navToast" role="status" aria-live="polite"></div>
-{% comment %} 卡片排序改为「拖完松手即存」(stars-filter.js 的 dragend + 600ms 防抖),
-   这里原来那块 #navSiteOrderBar 浮动保存条从未被显示过(只有 addClass('d-none') 的调用),
-   属于死 UI,2026-11-14 删除。分类排序的「保存排序」在设置面板里(#catOrderSave),与它无关。{% endcomment %}
+{% comment %} 卡片排序为「拖完松手即存」（stars-filter.js）；分类排序的「保存排序」在设置面板 #catOrderSave。{% endcomment %}
 
 <!-- 子网页选择 Modal(点击含子页的主站卡片时弹出) -->
 <div class="modal fade" id="subModal" tabindex="-1">
     <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
             <div class="modal-header"><h5 class="modal-title" id="subModalTitle"></h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>
+            <div class="sub-tabs d-none" id="subModalTabs" role="tablist" aria-label="标签分组"></div>
             <div class="list-group list-group-flush" id="subModalBody"></div>
         </div>
     </div>
@@ -593,7 +574,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         <input class="form-check-input" type="checkbox" id="ltIncludeSub">
                         <label class="form-check-label small" for="ltIncludeSub">含子网页</label>
                     </div>
-                    <input class="form-control form-control-sm" id="ltProxy" maxlength="200" style="max-width: 240px;" placeholder="代理(可选)如 http://127.0.0.1:7890" title="服务器端请求走的代理地址，记住在本机">
+                    <input class="form-control form-control-sm" id="ltProxy" maxlength="200" style="max-width: 240px;" placeholder="代理(可选)如 http://127.0.0.1:7890" title="服务器端请求走的代理地址，记住在本机；未开代理时超时/连接失败会按「疑似」处理，不误写死链">
                     <input class="form-control form-control-sm" id="ltTimeout" type="number" min="3" max="30" style="max-width: 104px;" placeholder="单条超时" title="单条请求超时(秒，3~30),记住在本机；空=用默认 10 秒">
                     <input class="form-control form-control-sm" id="ltTotalTimeout" type="number" min="10" max="300" style="max-width: 104px;" placeholder="总预算" title="整批总时长预算(秒，10~300),记住在本机；空=用默认 60 秒">
                 </div>
@@ -616,6 +597,7 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <div class="progress-bar" id="ltProgressBar" role="progressbar" style="width: 0%;" aria-valuenow="0" aria-valuemin="0" aria-valuemax="100"></div>
                             </div>
                         </div>
+                        <div class="d-none mb-1" id="ltAccuracyHint"></div>
                         <div id="ltResults" class="border rounded p-2" style="height: 318px; overflow: auto;"></div>
                     </div>
                 </div>
@@ -624,7 +606,7 @@ document.documentElement.classList.add('nav-guest-mode');
                 <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
                         <button type="button" class="btn btn-outline-secondary d-none" id="ltStop"><i class="fas fa-stop me-1"></i>停止</button>
                         <button type="button" class="btn btn-outline-secondary" id="ltLocalRun"
-                                title="用你当前浏览器所在网络再探一次：只判断能否连上(DNS/TCP/TLS),不看状态码。服务器在香港机房，和你本机可能不一致">
+                                title="用你当前浏览器所在网络再探一次：只判断能否连上(DNS/TCP/TLS),不看状态码。服务器直接检测与本地网络可能不一致；现在会同时复查服务器判失败的条目">
                             <i class="fas fa-laptop me-1"></i>本机复测
                         </button>
                         <span class="small text-muted" id="ltLocalHint"></span>
@@ -713,6 +695,8 @@ document.documentElement.classList.add('nav-guest-mode');
 {{ nav_site_urls|json_script:"navSiteUrls" }}
 {{ hidden_cat_names|json_script:"navHiddenCats" }}
 <script type="text/plain" data-nav-lazy="{% static 'js/nav-modal-move.js' %}?v={{ static_version }}"></script>
+{# 快捷键配置(2026-12-16):必须在 stars-filter / nav-sites 之前定义 window.navHotkeys #}
+<script src="{% static 'js/nav-hotkeys.js' %}?v={{ static_version }}"></script>
 <script src="{% static 'js/nav-sites.js' %}?v={{ static_version }}"></script>
 {# 目录滚动高亮 / 回到顶部 / 新站红点(2026-11-12) #}
 <script type="text/plain" data-nav-lazy="{% static 'js/nav-ux.js' %}?v={{ static_version }}"></script>
@@ -733,10 +717,7 @@ document.documentElement.classList.add('nav-guest-mode');
     <script src="{% static 'js/nav-lazy.js' %}?v={{ static_version }}"></script>
     {# 阶段二 就地组内排序(2026-12-04):依赖 navLazy 与 navStarsUrls.siteOrder，必须在两者之后 #}
     <script type="text/plain" data-nav-lazy="{% static 'js/nav-site-sort.js' %}?v={{ static_version }}"></script>
-    {% comment %}
-    超级搜索框(2026-11-13):站内匹配面板 + 键盘导航。必须在 stars-filter.js 之后 ——
-    它把输入值镜像进 #navSearch 的过滤管道，并要从捕获阶段抢在「↑↓ 选卡」之前。
-    {% endcomment %}
+    {% comment %} 超级搜索框：输入镜像进 #navSearch 过滤管道，捕获阶段抢在「↑↓ 选卡」之前；须在 stars-filter.js 之后加载。{% endcomment %}
     <script src="{% static 'js/nav-search.js' %}?v={{ static_version }}"></script>
     {# 命令面板(2026-11-20):Ctrl/Cmd+K,输入同样镜像进 #navSearch 的过滤管道,不另起一套匹配 #}
     <script type="text/plain" data-nav-lazy="{% static 'js/nav-cmd.js' %}?v={{ static_version }}"></script>
@@ -779,13 +760,8 @@ document.documentElement.classList.add('nav-guest-mode');
         else boot();
     })();
     </script>
-    {% load static %}<script id="navPetAiUrls" type="application/json">{"petGeo": "{% url 'api_nav_pet_geo' %}", "ipGeo": "{% url 'api_nav_pet_ip_geo' %}", "weather": "{% url 'api_nav_pet_weather' %}", "config": "{% url 'api_nav_pet_ai_config' %}", "aiConfig": "{% url 'api_nav_ai_config' %}", "endpointDelete": "{% url 'api_nav_ai_endpoint_delete' %}", "models": "{% url 'api_nav_ai_models' %}", "modelTest": "{% url 'api_nav_ai_model_test' %}", "logs": "{% url 'api_nav_ai_logs' %}", "chat": "{% url 'api_nav_pet_chat' %}", "quick": "{% url 'api_nav_pet_quick' %}", "whisper": "{% url 'api_nav_pet_whisper' %}", "balance": "{% url 'api_nav_pet_balance' %}", "brief": "{% url 'api_nav_pet_brief' %}", "dailyEn": "{% url 'api_nav_pet_daily_en' %}"}</script>
-    {% comment %}
-    桌宠三件套按需加载(2026-12-05):关掉桌宠就不该为它付 ~350KB 下载+解析。
-    pet.js 依赖 calendar-converter / china-cities 已就绪,所以链式 onload 严格按序注入;
-    未加载期间给 navPetSay/navPetState 垫空函数,维护类脚本里的裸调用不会抛 TypeError。
-    开关 setPetOn 的 change 平时由 pet.js 绑定,没加载时由这里接管「第一次勾上」。
-    {% endcomment %}
+    {% load static %}<script id="navPetAiUrls" type="application/json">{"petGeo": "{% url 'api_nav_pet_geo' %}", "ipGeo": "{% url 'api_nav_pet_ip_geo' %}", "weather": "{% url 'api_nav_pet_weather' %}", "config": "{% url 'api_nav_pet_ai_config' %}", "aiConfig": "{% url 'api_nav_ai_config' %}", "endpointDelete": "{% url 'api_nav_ai_endpoint_delete' %}", "models": "{% url 'api_nav_ai_models' %}", "modelTest": "{% url 'api_nav_ai_model_test' %}", "logs": "{% url 'api_nav_ai_logs' %}", "chat": "{% url 'api_nav_pet_chat' %}", "quick": "{% url 'api_nav_pet_quick' %}", "whisper": "{% url 'api_nav_pet_whisper' %}", "balance": "{% url 'api_nav_pet_balance' %}", "brief": "{% url 'api_nav_pet_brief' %}", "forecast": "{% url 'api_nav_pet_forecast' %}", "dailyEn": "{% url 'api_nav_pet_daily_en' %}"}</script>
+    {% comment %} 桌宠三件套按需加载（关掉时不下载）：按序链式 onload；未加载时把 navPetSay/navPetState 垫空函数，setPetOn 首次勾选由这里接管。{% endcomment %}
     <script>
     (function () {
         var base = '{% static "js/" %}', v = '?v={{ static_version }}';
@@ -809,16 +785,26 @@ document.documentElement.classList.add('nav-guest-mode');
         };
         /* 首屏提速:桌宠纯装饰,等 load 后空闲再拉;勾选开关/storage 事件仍立即加载。 */
         function bootPet() {
-            if (window.requestIdleCallback) window.requestIdleCallback(function () { window.navLoadPet(); }, { timeout: 2500 });
-            else setTimeout(window.navLoadPet, 600);
+            if (window.requestIdleCallback) window.requestIdleCallback(function () { if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet(); }, { timeout: 2500 });
+            else setTimeout(function () { if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet(); }, 600);
         }
         if (localStorage.getItem('navPetOn') !== '0') {
             if (document.readyState === 'complete') bootPet();
             else window.addEventListener('load', bootPet, { once: true });
         }
+        function syncPetToggle() {
+            var cb = document.getElementById('setPetOn');
+            if (cb) cb.checked = localStorage.getItem('navPetOn') !== '0';
+        }
+        if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncPetToggle);
+        else syncPetToggle();
         document.addEventListener('change', function (e) {
             if (!e.target || e.target.id !== 'setPetOn') return;
-            if (e.target.checked) { localStorage.setItem('navPetOn', '1'); window.navLoadPet(); }
+            var on = e.target.checked;
+            localStorage.setItem('navPetOn', on ? '1' : '0');
+            /* pet.js 已加载时由它自己的 change 处理器负责卸载(含白饭演出收场)；
+               这里只保证脚本未加载前写盘与首次勾选触发加载。 */
+            if (on) window.navLoadPet();
         });
         window.addEventListener('storage', function (e) {
             if (e.key === 'navPetOn' && e.newValue !== '0') window.navLoadPet();
@@ -877,8 +863,7 @@ document.documentElement.classList.add('nav-guest-mode');
 </div>
 {% endif %}
 
-<!-- 全部设置抽屉：从齿轮下拉的「全部设置 →」打开。id 仍是 navSettingsMenu,
-     原有 #navSettingsMenu 上的委托绑定(复选框重算界面模式、tab 记忆)全部照旧 -->
+<!-- 全部设置抽屉：id 保持 navSettingsMenu，原有委托绑定（复选框重算界面模式、tab 记忆）照旧 -->
 {% spaceless %}
 <div class="offcanvas offcanvas-end" tabindex="-1" id="navSettingsMenu" aria-labelledby="navSettingsLabel">
     <div class="offcanvas-header border-bottom py-2">
@@ -896,11 +881,12 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
     <div class="offcanvas-body pt-2">
             <ul class="nav nav-tabs nav-fill small mb-2" role="tablist">
-                {# 2026-12-12:设置面板收为 3 个 tab——外观(皮肤/配色/壁纸/特效/桌宠)、布局(卡片/页面/首页模块)、维护(数据备份/排序/图标/内置站点) #}
+                {# 设置面板 4 个 tab——外观(皮肤/配色/壁纸/特效/桌宠)、布局(卡片/页面/首页模块)、快捷键(开关/改键/速查)、维护(数据备份/排序/图标/内置站点) #}
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-view" data-bs-toggle="tab" data-bs-target="#setTabView" type="button" role="tab"><i class="fas fa-palette me-1"></i>外观</button></li>
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-content" data-bs-toggle="tab" data-bs-target="#setTabContent" type="button" role="tab"><i class="fas fa-table-columns me-1"></i>布局</button></li>
-                {% comment %}2026-12-12:维护页两端同名,骨架同一套:数据备份 → 一键收藏/排序 → 图标资产与本机维护;
-                   访客只做本机动作,管理员段仍只在主人端{% endcomment %}
+                {# 2026-12-16:新增「快捷键」页签(总开关 / 逐项开关 / 改键 / 固定按键速查),两端同一份 #}
+                <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-keys" data-bs-toggle="tab" data-bs-target="#setTabKeys" type="button" role="tab"><i class="fas fa-keyboard me-1"></i>快捷键</button></li>
+                {% comment %} 维护页两端同名同骨架：数据备份 → 一键收藏/排序 → 图标资产与本机维护；访客只做本机动作。{% endcomment %}
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-sort" data-bs-toggle="tab" data-bs-target="#setTabSort" type="button" role="tab"><i class="fas fa-screwdriver-wrench me-1"></i>{% if nav_lang == 'en' %}Maintain{% else %}维护{% endif %}</button></li>
             </ul>
             <div class="tab-content">
@@ -956,6 +942,18 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <label class="small mb-1" for="navCustomSkinCssInput">自定义 CSS</label>
                                 <textarea class="form-control form-control-sm font-monospace" id="navCustomSkinCssInput" rows="4" spellcheck="false" data-skin-field="css" placeholder=".site-card { box-shadow: none }"></textarea>
                                 <div class="form-text small">留空即不用；只在这台浏览器生效，不写服务器</div>
+                                <div class="d-flex align-items-center gap-1 flex-wrap mt-2">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="navCustomSkinCopy"><i class="fas fa-copy me-1"></i>复制皮肤 JSON</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" id="navCustomSkinPaste"><i class="fas fa-paste me-1"></i>粘贴 JSON 导入</button>
+                                </div>
+                                <div class="d-none mt-1" id="navCustomSkinPasteBox">
+                                    <textarea class="form-control form-control-sm font-monospace" id="navCustomSkinJsonInput" rows="3" spellcheck="false" placeholder="把皮肤 JSON 粘贴到这里"></textarea>
+                                    <div class="d-flex gap-1 mt-1">
+                                        <button type="button" class="btn btn-sm btn-primary" id="navCustomSkinImportBtn">导入</button>
+                                        <button type="button" class="btn btn-sm btn-outline-secondary" id="navCustomSkinPasteCancel">取消</button>
+                                    </div>
+                                </div>
+                                <div class="form-text small">换浏览器或分享给朋友：复制 JSON 发过去，对方点「粘贴 JSON 导入」；导入时会去掉 @import 和 url()</div>
                             </div>
                             <div class="form-text small text-muted d-none" id="navWallLockHintFull">壁纸模式：背景特效暂不可调（会和壁纸叠在一起）；明暗与皮肤照常可切。</div>
                         </div>
@@ -974,7 +972,7 @@ document.documentElement.classList.add('nav-guest-mode');
                                 </div>
                                 <input type="file" id="navBgUpload" accept="image/*" class="d-none" title="上传图片做整页背景(存本机)">
                                 <div class="d-flex gap-1 mb-2 flex-wrap">
-                                    <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgRandom" title="随机图片(picsum 公开图库，免 key,每次刷新换一张)">🎲 随机</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgRandom" title="随机图片(picsum 公开图库，免 key,每次刷新换一张)"><i class="fas fa-shuffle me-1"></i>随机</button>
                                     <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgBing" title="微软必应今日壁纸(需联网)">必应今日</button>
                                     <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navBgNone" title="无图片背景，恢复主题纯色">无背景</button>
                                 </div>
@@ -988,7 +986,7 @@ document.documentElement.classList.add('nav-guest-mode');
                             </div>
                         </div>
                         <div class="nav-set-card">
-                            <div class="nav-set-h">页面效果</div>
+                            <div class="nav-set-h">动效与桌宠</div>
                             <div class="form-check form-switch mb-1">
                                 <input class="form-check-input" type="checkbox" id="setNavFx">
                                 <label class="form-check-label small" for="setNavFx">背景特效</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每个主题都带一点轻微动态，比如光斑漂移、极光扫过、网格纹理；关掉不影响任何内容，只是页面不再动。" aria-label="说明"></i>
@@ -1002,14 +1000,15 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <input class="form-check-input" type="checkbox" id="setNavRipple">
                                 <label class="form-check-label small" for="setNavRipple">点击波纹</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="每次点击都会在落点画一圈波纹，只是装饰，不会挡住点击；系统开启「减少动态效果」时会自动关掉。" aria-label="说明"></i>
                             </div>
-                        </div>
-                        <div class="nav-set-card">
-                            <div class="nav-set-card-h">桌宠物</div>
+                            <hr class="my-2">
                             <div class="form-check form-switch mb-1">
                                 <input class="form-check-input" type="checkbox" id="setPetOn">
                                 <label class="form-check-label small" for="setPetOn">桌宠物(小鲸鱼)</label>
                             </div>
-                            <div class="form-text small mb-1">页面上一只小鲸鱼：点击说话、拖拽挪窝。</div>
+                            <div class="d-flex align-items-center justify-content-between gap-2 flex-wrap">
+                                <div class="form-text small mb-0">页面上一只小鲸鱼：点击说话、拖拽挪窝。</div>
+                                <button type="button" class="btn btn-sm btn-outline-secondary flex-shrink-0" id="navOpenPetSettings" title="打开宠物设置：大小、透明度、互动、聊天与提醒"><i class="fas fa-gear me-1"></i>宠物设置…</button>
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1132,7 +1131,9 @@ document.documentElement.classList.add('nav-guest-mode');
                         </select>
                         <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="只改这台浏览器里的站点顺序，不写入共享数据，也不影响其他设备。" aria-label="说明"></i>
                     </div>
-                    <div class="nav-set-h">显示内容</div>
+                    </div>
+                    <div class="nav-set-card">
+                        <div class="nav-set-h">元素显隐</div>
                     <div class="form-text small mb-1">界面模式</div>
                     <div class="btn-group btn-group-sm w-100 mb-1 flex-wrap" role="group" id="navUiModeGroup">
                         <button type="button" class="btn btn-outline-secondary" data-ui-mode="browse" title="时钟/目录/搜索框/最近使用都露出，卡片网址与操作按钮藏起来(和刚装好时一样)">浏览</button>
@@ -1143,8 +1144,28 @@ document.documentElement.classList.add('nav-guest-mode');
                         <input class="form-check-input" type="checkbox" id="setShowBuiltinCat">
                         <label class="form-check-label small" for="setShowBuiltinCat">显示「内置网站」分类</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="内置站点那一组（ChatGPT、Claude 等）。关掉后首页、左侧目录、分类条都不再出现；站点本身仍在库里，随时可以再打开。" aria-label="说明"></i>
                     </div>
-                    <div class="d-flex align-items-center gap-2 mb-2 flex-wrap">
-                        <button type="button" class="btn btn-sm btn-link nav-fine-link p-0 text-decoration-none small" id="setFineTuneToggle" title="展开逐个调整这些显隐开关"><i class="fas fa-chevron-right me-1" style="font-size:.65em"></i>逐项微调<span class="text-muted ms-1">(显隐微调)</span></button>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="setShowClock">
+                        <label class="form-check-label small" for="setShowClock">显示时钟问候</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="在顶部搜索框上方显示问候语、日期和时间。" aria-label="说明"></i>
+                    </div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="setShowSearch">
+                        <label class="form-check-label small" for="setShowSearch">显示顶部搜索框</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="顶部的搜索框，默认居中显示；不需要时可以关掉。" aria-label="说明"></i>
+                    </div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="setShowWeather">
+                        <label class="form-check-label small" for="setShowWeather">搜索框右侧天气</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="在搜索框右边显示一枚轻量天气胶囊（图标 + 温度 + 城市 + 预警 ⚠），点它打开完整天气卡片；和快捷设置里的开关是同一个。屏幕不够宽或专注模式下会自动收起。" aria-label="说明"></i>
+                    </div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="setShowRecent">
+                        <label class="form-check-label small" for="setShowRecent">显示「最近使用」行</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="点过的卡片会按时间记在这台浏览器里，顶部随之出现一排快捷入口。" aria-label="说明"></i>
+                    </div>
+                    <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="setShowTools">
+                        <label class="form-check-label small" for="setShowTools">显示「我的 HTML 工具」</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="关掉后，「我的 HTML 工具」区块和左侧目录里的入口会一起隐藏；工具本身不会删除，随时可以重新打开。" aria-label="说明"></i>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 mb-1 mt-2 flex-wrap">
+                        <button type="button" class="btn btn-sm btn-link nav-fine-link p-0 text-decoration-none small" id="setFineTuneToggle" title="展开卡片与搜索的细节开关"><i class="fas fa-chevron-right me-1" style="font-size:.65em"></i>更多微调<span class="text-muted ms-1">(卡片与搜索细节)</span></button>
                         <span class="form-text small" id="navUiModeNow"></span>
                     </div>
                     <div class="d-none" id="setFineTune">
@@ -1176,16 +1197,11 @@ document.documentElement.classList.add('nav-guest-mode');
                             <input class="form-check-input" type="checkbox" id="setShowHealth">
                             <label class="form-check-label small" for="setShowHealth">显示体检状态</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="图标角上的绿/黄状态点和「打不开」标记；关掉只是不再显示，链接检测结果仍会照常记录。" aria-label="说明"></i>
                         </div>
-                    </div>
-                    </div>
-                    <div class="nav-set-card">
-                        <div class="nav-set-h">首页模块</div>
-                        <div class="form-text small mb-2">搜索、最近使用、时钟问候与 HTML 工具入口，控制首页首屏露出什么。</div>
                         <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowClock">
-                            <label class="form-check-label small" for="setShowClock">显示时钟问候</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="在顶部搜索框上方显示问候语、日期和时间。" aria-label="说明"></i>
+                            <input class="form-check-input" type="checkbox" id="setPinyinSearch">
+                            <label class="form-check-label small" for="setPinyinSearch">拼音首字母搜索</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="输入至少 3 个字母，才会按中文站名的拼音首字母来匹配；关掉后，只按名称、网址和简介里的原文搜索。" aria-label="说明"></i>
                         </div>
-                        <div class="mb-2 ps-4" id="navCdManager">
+                        <div class="mb-1 ps-4" id="navCdManager">
                             <div class="form-text small mb-1">自定义倒计时 <span class="text-muted">(跟随「显示时钟问候」开关，只存这台浏览器)</span></div>
                             <div id="navCdList" class="small mb-1"></div>
                             <div class="input-group input-group-sm">
@@ -1194,24 +1210,8 @@ document.documentElement.classList.add('nav-guest-mode');
                                 <button class="btn btn-outline-secondary" type="button" id="navCdAdd" title="添加倒计时"><i class="fas fa-plus"></i></button>
                             </div>
                         </div>
-
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowSearch">
-                            <label class="form-check-label small" for="setShowSearch">显示顶部搜索框</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="顶部的搜索框，默认居中显示；不需要时可以关掉。" aria-label="说明"></i>
-                        </div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setPinyinSearch">
-                            <label class="form-check-label small" for="setPinyinSearch">拼音首字母搜索</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="输入至少 3 个字母，才会按中文站名的拼音首字母来匹配；关掉后，只按名称、网址和简介里的原文搜索。" aria-label="说明"></i>
-                        </div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowRecent">
-                            <label class="form-check-label small" for="setShowRecent">显示「最近使用」行</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="点过的卡片会按时间记在这台浏览器里，顶部随之出现一排快捷入口。" aria-label="说明"></i>
-                        </div>
-                        <div class="form-check form-switch mb-1">
-                            <input class="form-check-input" type="checkbox" id="setShowTools">
-                            <label class="form-check-label small" for="setShowTools">显示「我的 HTML 工具」</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="关掉后，「我的 HTML 工具」区块和左侧目录里的入口会一起隐藏；工具本身不会删除，随时可以重新打开。" aria-label="说明"></i>
-                        </div>
-                                            </div>
+                    </div>
+                    </div>
                     <div class="nav-set-card">
                         <div class="nav-set-h">目录与页面</div>
                     <div class="mb-1 d-flex align-items-center gap-2">
@@ -1271,10 +1271,26 @@ document.documentElement.classList.add('nav-guest-mode');
                     </div>
                     </div>
                     </div>
-                    <div class="nav-set-card">
-                        <div class="nav-set-h">交互</div>
-                    <div class="form-text small mb-1">卡片操作：右键(触屏长按)打开菜单，可编辑 / 置顶 / 上移下移 / 换分类 / 删除</div>
                     </div>
+                </div>
+                {# 2026-12-16 · 快捷键:列表行由 nav-hotkeys.js 按同一份注册表渲染,两端一致,不含游客端唤起主人登录 #}
+                <div class="tab-pane fade" id="setTabKeys" role="tabpanel">
+                    <div class="nav-set-grid">
+                        <div class="nav-set-card">
+                            <div class="nav-set-card-h">快捷键</div>
+                            <div class="form-check form-switch mb-2">
+                                <input class="form-check-input" type="checkbox" id="navHotkeysMaster" checked>
+                                <label class="form-check-label small" for="navHotkeysMaster">启用键盘快捷键</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="关掉后下面这些快捷键全部停用，鼠标操作不受影响。" aria-label="说明"></i>
+                            </div>
+                            <div class="form-text small mb-2">开关与改键只存这台浏览器，随整包备份一起走。改键时按 Esc 取消。</div>
+                            <div id="navHotkeyList" class="nav-hk-list"></div>
+                            <button type="button" class="btn btn-sm btn-outline-secondary mt-2" id="navHotkeysReset"><i class="fas fa-rotate-left me-1"></i>恢复默认快捷键</button>
+                        </div>
+                        <div class="nav-set-card">
+                            <div class="nav-set-card-h">固定按键</div>
+                            <div class="form-text small mb-2">面板内的通用按键，不提供开关。</div>
+                            <div id="navHotkeyFixed" class="nav-hk-list"></div>
+                        </div>
                     </div>
                 </div>
                 <div class="tab-pane fade" id="setTabSort" role="tabpanel">
@@ -1317,24 +1333,26 @@ document.documentElement.classList.add('nav-guest-mode');
                         </div>
                     {% endif %}
                     {% if not nav_guest_mode %}
-                    {% comment %}
-                    一键收藏(2026-12-05):逛站时不用切回来新建。href 由 nav-sites.js 按当前部署拼,
-                    并给一个只读输入框兜底(有些浏览器拖不动 javascript: 链接)。
-                    {% endcomment %}
+                    {% comment %} 一键收藏：href 由 nav-sites.js 拼接，另有只读输入框兜底不支持拖拽的浏览器。{% endcomment %}
                     <div class="nav-set-card">
-                        <div class="nav-set-card-h">一键收藏</div>
+                        <div class="nav-set-card-h">{% if nav_lang == 'en' %}One-click bookmark{% else %}一键收藏{% endif %}</div>
                         <div class="form-text small mb-2" style="margin-left:0">
-                            把这颗按钮拖到浏览器书签栏。以后在任意网页点它，会带着网址、标题、简介回到这里，选好分类保存就行。
+                            {% if nav_lang == 'en' %}Drag this button to your browser bookmarks bar. Click it on any page and come back here with the URL, title and description, then pick a category and save.{% else %}把这颗按钮拖到浏览器书签栏。以后在任意网页点它，会带着网址、标题、简介回到这里，选好分类保存就行。{% endif %}
                         </div>
                         <a class="btn btn-sm btn-outline-primary w-100" id="navBookmarklet" draggable="true" role="button">
-                            <i class="fas fa-bookmark me-1"></i>收藏到{{ nav_brand_name }}
+                            <i class="fas fa-bookmark me-1"></i>{% if nav_lang == 'en' %}Save to {{ nav_brand_name }}{% else %}收藏到{{ nav_brand_name }}{% endif %}
                         </a>
-                        <div class="form-text small mt-2 mb-0">拖不动就右键书签栏 → 添加网页，把下面这段粘进地址栏。</div>
-                        <input type="text" class="form-control form-control-sm mt-1" id="navBookmarkletCode" readonly aria-label="收藏书签代码">
+                        <div class="form-text small mt-2 mb-0">{% if nav_lang == 'en' %}If dragging does not work, right-click the bookmarks bar → Add page and paste the code below into the URL field.{% else %}拖不动就右键书签栏 → 添加网页，把下面这段粘进地址栏。{% endif %}</div>
+                        <input type="text" class="form-control form-control-sm mt-1" id="navBookmarkletCode" readonly aria-label="{% if nav_lang == 'en' %}Bookmarklet code{% else %}收藏书签代码{% endif %}">
                     </div>
                     {% endif %}
                     <div class="nav-set-card">
-                        <div class="nav-set-card-h">分类排序</div>
+                        <div class="nav-set-card-h">顺序整理</div>
+                        <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="navOrderTabGroup" aria-label="顺序整理类型">
+                            <button type="button" class="btn btn-secondary active" data-order-pane="cat" aria-pressed="true"><i class="fas fa-layer-group me-1"></i>分类顺序</button>
+                            <button type="button" class="btn btn-outline-secondary" data-order-pane="site" aria-pressed="false"><i class="fas fa-arrow-down-wide-short me-1"></i>站点顺序</button>
+                        </div>
+                    <div id="navOrderCatPane">
                     {% if nav_guest_mode %}
                     <div class="form-text small mb-2" style="margin-left:0">只调整这台浏览器上的分组顺序与显隐，不写主人库；保存后刷新保持。</div>
                     {% else %}
@@ -1357,8 +1375,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         {% endif %}
                     </ul>
                     {% if not nav_guest_mode %}
-                    {% comment %}2026-12-11:分类排序行改为按需生成,首屏 HTML 从约 27 KB 降到几 KB;
-                       生成发生在 nav-sites.js 的 ready 初始化之前,拖拽/显隐/改名的委托绑定保持不变。{% endcomment %}
+                    {% comment %} 分类排序行按需生成；事件委托绑定保持不变。{% endcomment %}
                     <script type="application/json" id="catOrderSeed">{{ cat_items_json|safe }}</script>
                     <script>
                     (function () {
@@ -1415,12 +1432,11 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="catOrderReset" title="清掉自定义顺序与显隐，恢复内置排序">恢复默认</button>
                     </div>
                     </div>
-                    <div class="nav-set-card">
-                        <div class="nav-set-card-h">站点排序</div>
+                    <div id="navOrderSitePane" class="d-none">
                     {% if nav_guest_mode %}
                     <div class="form-text small mb-2" style="margin-left:0">按「分类 → 二级分组 → 三级分组」逐级选择，只重排当前分组；保存只影响这台浏览器。</div>
                     {% else %}
-                    <div class="form-text small mb-2" style="margin-left:0">页面上点视图条的「整理」就能直接拖卡片；这里按「一级分类 → 二级分组 → 三级分组」逐级选，适合隐藏分类或懒加载分类。</div>
+                    <div class="form-text small mb-2" style="margin-left:0">主页点分类标题旁的拖拽按钮，只解锁这个分类（其他区域锁定），直接拖拽换位即可；这里按「一级分类 → 二级分组 → 三级分组」逐级选，保留给隐藏分类或懒加载分类兜底。</div>
                     {% endif %}
                     <div class="mb-2">
                         <label class="form-label small mb-1" for="siteOrderCatSelect">{% if nav_guest_mode %}分类{% else %}一级分类{% endif %}</label>
@@ -1459,9 +1475,9 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-sm btn-outline-secondary" id="siteOrderReset" title="{% if nav_guest_mode %}回到当前分组的本机已保存顺序{% else %}回到当前分组的已保存顺序{% endif %}" disabled>重置</button>
                     </div>
                     </div>
+                    </div>
                     {% if nav_guest_mode %}
-                    {% comment %}2026-12-12:访客维护页与主人同序列:
-                       数据备份 → 排序 → 图标资产/本机维护;本机动作不写服务器{% endcomment %}
+                    {% comment %} 访客维护页与主人同序：数据备份 → 排序 → 图标资产/本机维护；本机动作不写服务器。{% endcomment %}
                     <div class="nav-set-card">
                         <div class="nav-set-card-h">本机维护</div>
                     <div class="d-flex gap-2 align-items-center mb-3 flex-wrap">
@@ -1550,28 +1566,38 @@ document.documentElement.classList.add('nav-guest-mode');
             <button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="navHygieneTabBtn" title="扫描全库可清理的 URL:跟踪参数(utm_*)/尾斜杠/大写域名，确认后批量规范化"><i class="fas fa-broom me-1"></i>URL 卫生</button>
         </div>
         <div id="navBasketList"></div>
-        {% comment %}
-        重复站点(2026-12-05):同一网址的不同写法/重复收藏。只列同一条,不做同域名聚簇。
-        合并 = 其余休眠,不删数据,「休眠中」可原样唤醒。
-        {% endcomment %}
-        <div id="navDupWrap" class="d-none"></div>
-        <div id="navHealthList" class="d-none"></div>
-        <!-- 休眠区：挂在「🩺 保养」页签下方(不新开第四个页签)。休眠站不进分类,
-             名称/网址/子页/备用/星标/体检记录一律原样留着，唤醒即回原来的分类。 -->
-        <div id="navArchiveWrap" class="d-none">
-            <div class="small fw-bold mt-2" id="navArchiveTitle"><i class="fas fa-moon me-1"></i>{% if nav_lang == 'en' %}Dormant ({{ archived|length }}){% else %}休眠中({{ archived|length }}){% endif %}</div>
-            <div class="small text-muted mb-1">收起来的站不在分类里，但数据一条没动；点「唤醒」就回到原来的分类。</div>
-            <input type="search" class="form-control form-control-sm mb-1" id="navArchiveQ" placeholder="在休眠里搜名称/网址/分类…" aria-label="搜索休眠站点">
-            <div id="navArchiveList">{% for s in archived %}<div class="basket-row mp-row arch-row" data-arch-search="{{ s.name }} {{ s.url }} {{ s.category }} {{ s.subcat }}" data-id="{{ s.pk }}" data-url="{{ s.url }}" data-name="{{ s.name }}" data-cat="{{ s.category }}">
-                    <div class="mp-main">
-                        <div class="small fw-bold text-truncate" title="{{ s.url }}">{{ s.name }}</div>
-                        <div class="mp-meta text-truncate">{{ s.category }}{% if s.subcat %} / {{ s.subcat }}{% endif %} · 休眠于 {{ s.archived_at|date:'Y-m-d' }}{% if s.click_count %} · 点过 {{ s.click_count }} 次{% endif %}</div>
-                    </div>
-                    <div class="mp-ops">
-                        <a class="btn btn-sm btn-outline-secondary" href="{{ s.url }}" target="_blank" rel="noopener noreferrer" title="直接打开看看它还在不在">↗</a>
-                        <button type="button" class="btn btn-sm btn-outline-primary arch-wake" data-id="{{ s.pk }}" title="取消休眠，放回原来的分类">唤醒</button>
-                    </div>
-                </div>{% empty %}<div class="small text-muted py-1">还没有休眠的站。在上方保养列表里点 💤 就能把不想看见的站先收起来，不用删。</div>{% endfor %}</div>
+        {% comment %} 重复站点：仅归一化后完全相同才算；合并 = 其余条目休眠，不删数据，可原样唤醒。{% endcomment %}
+        <div id="navDupWrap" class="d-none nav-care-sec">
+            <button type="button" class="nav-care-head" data-care-sec="dup" aria-expanded="true">
+                <i class="fas fa-chevron-down nav-care-chev"></i><i class="fas fa-clone me-1"></i><span id="navDupTitle">重复站点</span><span class="nav-care-sum" id="navDupSum"></span>
+            </button>
+            <div class="nav-care-body" id="navDupBody"></div>
+        </div>
+        <div id="navHealthWrap" class="d-none nav-care-sec">
+            <button type="button" class="nav-care-head" data-care-sec="health" aria-expanded="true">
+                <i class="fas fa-chevron-down nav-care-chev"></i><i class="fas fa-stethoscope me-1"></i><span>体检健康</span><span class="nav-care-sum" id="navHealthSum"></span>
+            </button>
+            <div class="nav-care-body" id="navHealthList"></div>
+        </div>
+        <!-- 休眠区：挂在「保养」页签下方；休眠不进分类但数据全保留，唤醒回原分类 -->
+        <div id="navArchiveWrap" class="d-none nav-care-sec">
+            <button type="button" class="nav-care-head" data-care-sec="archive" aria-expanded="true">
+                <i class="fas fa-chevron-down nav-care-chev"></i><i class="fas fa-moon me-1"></i><span id="navArchiveTitle">{% if nav_lang == 'en' %}Dormant ({{ archived|length }}){% else %}休眠中({{ archived|length }}){% endif %}</span><span class="nav-care-sum" id="navArchiveSum"></span>
+            </button>
+            <div class="nav-care-body">
+                <div class="small text-muted mb-1">收起来的站不在分类里，但数据一条没动；点「唤醒」就回到原来的分类。</div>
+                <input type="search" class="form-control form-control-sm mb-1" id="navArchiveQ" placeholder="在休眠里搜名称/网址/分类…" aria-label="搜索休眠站点">
+                <div id="navArchiveList">{% for s in archived %}<div class="basket-row mp-row arch-row" data-arch-search="{{ s.name }} {{ s.url }} {{ s.category }} {{ s.subcat }}" data-id="{{ s.pk }}" data-url="{{ s.url }}" data-name="{{ s.name }}" data-cat="{{ s.category }}">
+                        <div class="mp-main">
+                            <div class="small fw-bold text-truncate" title="{{ s.url }}">{{ s.name }}</div>
+                            <div class="mp-meta text-truncate">{{ s.category }}{% if s.subcat %} / {{ s.subcat }}{% endif %} · 休眠于 {{ s.archived_at|date:'Y-m-d' }}{% if s.click_count %} · 点过 {{ s.click_count }} 次{% endif %}</div>
+                        </div>
+                        <div class="mp-ops">
+                            <a class="btn btn-sm btn-outline-secondary" href="{{ s.url }}" target="_blank" rel="noopener noreferrer" title="直接打开看看它还在不在">↗</a>
+                            <button type="button" class="btn btn-sm btn-outline-primary arch-wake" data-id="{{ s.pk }}" title="取消休眠，放回原来的分类">唤醒</button>
+                        </div>
+                    </div>{% empty %}<div class="small text-muted py-1">还没有休眠的站。在上方保养列表里点「休眠」就能把不想看见的站先收起来，不用删。</div>{% endfor %}</div>
+            </div>
         </div>
         <div id="navHygieneList" class="d-none"></div>
     </div>
@@ -1583,13 +1609,13 @@ document.documentElement.classList.add('nav-guest-mode');
     <div class="modal-dialog">
         <div class="modal-content">
             <div class="modal-header">
-                <h5 class="modal-title"><i class="fas fa-robot me-2"></i>AI 接口 <small class="text-muted fw-normal fs-6">全站共用：找网站 · 桌宠</small></h5>
+                <h5 class="modal-title"><i class="fas fa-robot me-2"></i>AI 接口 <small class="text-muted fw-normal fs-6">全站共用：找网站 · 分类 · 桌宠</small></h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body">
-                <div class="small mb-2">填一份 OpenAI 兼容接口（DeepSeek 只是最常见的例子）。「AI 找网站」和桌宠的聊天、AI 碎碎念、查余额都用这一份。<b>不接也完全不影响</b>——找网站有手动模式，桌宠本地碎碎念、动画、互动一切照旧。</div>
+                <div class="small mb-2">填一份 OpenAI 兼容接口（DeepSeek 只是最常见的例子）。「AI 找网站」「AI 分类」和桌宠的聊天、AI 碎碎念、查余额都用这一份。<b>不接也完全不影响</b>——找网站有手动模式、分类有提示词模式，桌宠本地碎碎念、动画、互动一切照旧。</div>
                 <div class="mb-2"><span class="small fw-bold">接口状态</span> <span id="petAiStatus" class="badge bg-secondary ms-1">检测中</span>
-                    <button class="btn btn-sm btn-link p-0 text-decoration-none ms-2" id="petAiBalanceBtn" style="display:none">💰 查余额</button>
+                    <button class="btn btn-sm btn-link p-0 text-decoration-none ms-2" id="petAiBalanceBtn" style="display:none"><i class="fas fa-wallet me-1"></i>查余额</button>
                     <span id="petAiBalanceText" class="small text-muted ms-1"></span>
                     <div id="petAiDiag" class="small text-muted mt-1"></div></div>
                 <div class="d-flex gap-2 flex-wrap nav-ai-config-row">
@@ -1622,6 +1648,22 @@ document.documentElement.classList.add('nav-guest-mode');
                     <span id="petAiModelsHint" class="small text-muted">填好接口地址后自动检测（如 Magpie：http://127.0.0.1:3425/v1）</span>
                 </div>
                 <details class="nav-ai-adv mt-2">
+                    <summary class="small text-muted">分场景模型（可选）</summary>
+                    <div class="d-flex gap-2 flex-wrap mt-2 align-items-start">
+                        <div class="nav-ai-field" style="flex:1 1 240px;min-width:0">
+                            <label class="small text-muted mb-1" for="petAiModelClassify">分类模型（AI 分类 / 单站推荐）</label>
+                            <div class="input-group input-group-sm" style="position:relative">
+                                <input id="petAiModelClassify" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">
+                                <button class="btn btn-outline-secondary" type="button" id="petAiClassifyModelBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>
+                                <div class="dropdown-menu" id="petAiClassifyModelMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div>
+                            </div>
+                        </div>
+                        <div class="nav-ai-field" style="flex:1 1 240px;min-width:0">
+                            <div class="small text-muted mt-3" id="navAiClassifyHint">只影响 AI 分类与单站推荐，留空 = 跟随默认模型；建议选低温、稳定的模型。</div>
+                        </div>
+                    </div>
+                </details>
+                <details class="nav-ai-adv mt-2">
                     <summary class="small text-muted">最近 AI 调用（排查用，只留摘要）</summary>
                     <div class="d-flex align-items-center gap-2 mt-2">
                         <button class="btn btn-sm btn-outline-secondary" id="petAiLogBtn" type="button">刷新记录</button>
@@ -1650,6 +1692,15 @@ document.documentElement.classList.add('nav-guest-mode');
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body nav-ai-body">
+                {% if not nav_ai_configured %}
+                <div class="alert alert-secondary py-2 small mb-2" role="status">
+                    <i class="fas fa-circle-info me-1"></i>还没配置 AI 接口：可直接用下方「无 API 手动模式」，或到顶栏 <b>AI → AI 接口</b> 填地址与密钥后自动生成。
+                </div>
+                {% elif nav_ai_check_failed %}
+                <div class="alert alert-warning py-2 small mb-2" role="status">
+                    <i class="fas fa-triangle-exclamation me-1"></i>上次接口检测失败：可重试，或先用下方「无 API 手动模式」；检查配置到顶栏 <b>AI → AI 接口</b>。
+                </div>
+                {% endif %}
                 <div class="nav-ai-form">
                 {# 接口配置只在顶栏「AI 接口」一处(2026-10-29 用户要求：别处不重复配置);未配置时生成会提示去哪配 #}
                 <div class="row g-2 mb-2">
@@ -1672,19 +1723,6 @@ document.documentElement.classList.add('nav-guest-mode');
                         <input id="navAiProxy" class="form-control form-control-sm" placeholder="http://127.0.0.1:7890">
                     </div>
                 </div>
-                <div class="row g-2 mb-2 align-items-end">
-                    <div class="col-md-4">
-                        <label class="small text-muted mb-0" for="petAiModelClassify">分类模型（可选）</label>
-                        <div class="input-group input-group-sm" style="position:relative">
-                            <input id="petAiModelClassify" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">
-                            <button class="btn btn-outline-secondary" type="button" id="petAiClassifyModelBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>
-                            <div class="dropdown-menu" id="petAiClassifyModelMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div>
-                        </div>
-                    </div>
-                    <div class="col-md-4">
-                        <div class="small text-muted" id="navAiClassifyHint">只影响分类，留空 = 跟随 AI 接口里的默认模型；建议选低温、稳定的模型。</div>
-                    </div>
-                </div>
                 <label class="small text-muted mb-1" for="navAiScene">补充要求（类似网站 / 额外限制，可不填）</label>
                 <textarea id="navAiScene" class="form-control mb-2" rows="2"
                     placeholder="例如：只要免费额度的大模型站、要有中文界面、能本地部署的软件" aria-label="补充要求"></textarea>
@@ -1696,7 +1734,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         <span class="small fw-bold">无 API 手动模式 <span class="text-muted fw-normal">— 没配接口也能用：提示词复制到任意 AI,回复粘贴回来</span></span>
                         <button class="btn btn-sm btn-link p-0 text-decoration-none" data-on-click="toggle" data-target="#navAiManual">展开/收起</button>
                     </div>
-                    <div id="navAiManual" class="d-none mt-2">
+                    <div id="navAiManual" class="{% if nav_ai_configured %}d-none {% endif %}mt-2">
                         <div class="d-flex gap-2">
                             <button class="btn btn-sm btn-outline-primary flex-grow-1" id="navManualGo" data-on-click="navManualPrompt">
                                 <i class="fas fa-copy me-1"></i>第 1 步：生成提示词并复制
@@ -1734,6 +1772,15 @@ document.documentElement.classList.add('nav-guest-mode');
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body">
+                {% if not nav_ai_configured %}
+                <div class="alert alert-secondary py-2 small mb-2" role="status">
+                    <i class="fas fa-circle-info me-1"></i>还没配置 AI 接口：直接用下方「没配 AI 接口?」的提示词模式，或到顶栏 <b>AI → AI 接口</b> 填地址与密钥。
+                </div>
+                {% elif nav_ai_check_failed %}
+                <div class="alert alert-warning py-2 small mb-2" role="status">
+                    <i class="fas fa-triangle-exclamation me-1"></i>上次接口检测失败：可重试，或先用下方提示词模式；检查配置到顶栏 <b>AI → AI 接口</b>。
+                </div>
+                {% endif %}
                 <div class="row g-2 mb-2 align-items-end">
                     <div class="col-md-4">
                         <label class="small text-muted mb-0" for="nacScope">范围</label>
@@ -1767,7 +1814,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-sm btn-link p-0 text-decoration-none"
                                 data-on-click="toggle" data-target="#nacManual">展开/收起</button>
                     </div>
-                    <div id="nacManual" class="d-none mt-2">
+                    <div id="nacManual" class="{% if nav_ai_configured %}d-none {% endif %}mt-2">
                         <button type="button" class="btn btn-sm btn-outline-primary w-100" id="nacPromptGo" data-on-click="nacPrompt">
                             <i class="fas fa-copy me-1"></i>第 1 步：生成提示词并复制
                         </button>
@@ -1794,8 +1841,7 @@ document.documentElement.classList.add('nav-guest-mode');
 <script id="navAiUrls" type="application/json">{"generate": "{% url 'api_nav_ai_generate' %}", "prompt": "{% url 'api_nav_ai_prompt' %}", "parse": "{% url 'api_nav_ai_parse' %}", "importUrl": "{% url 'api_nav_ai_import' %}", "click": "{% url 'api_nav_click' %}", "config": "{% url 'api_nav_ai_config' %}", "models": "{% url 'api_nav_ai_models' %}"}</script>
 <script type="text/plain" data-nav-lazy="{% static 'js/find-ai.js' %}?v={{ static_version }}"></script>
     {# 链接测活 JS 拆到 static/js/linktest.js(第三刀);导入导出/书签拆到 static/js/import-export.js(第四刀) #}
-{% comment %} 回到顶部按钮只在 base.html 里有一份(nav-ux.js 控制显隐)。这里原来重复渲染了一次,
-   同一 id 出现两个节点，改了其中一个另一个还是死的(2026-11-13 删除)。{% endcomment %}
+{% comment %} 回到顶部按钮只在 base.html 渲染一份（nav-ux.js 控制显隐），勿重复。{% endcomment %}
 <script id="navLtUrls" type="application/json">{"adopt": "{% url 'nav_link_adopt' %}", "check": "{% url 'nav_link_check' %}"}</script>
     <script type="text/plain" data-nav-lazy="{% static 'js/linktest.js' %}?v={{ static_version }}"></script>
     <script id="navLinkFixUrls" type="application/json">{"check": "{% url 'nav_link_check' %}", "fix": "{% url 'api_nav_link_fix' %}"}</script>
@@ -1949,19 +1995,25 @@ document.documentElement.classList.add('nav-guest-mode');
     }
     function cleanChild(x) {
         if (!x || typeof x.url !== 'string' || !/^https?:/i.test(x.url)) return null;
-        return {
+        var child = {
             name: String(x.name || x.title || x.url).trim().slice(0, 80) || x.url,
             url: x.url,
             description: String(x.description || '').trim().slice(0, 200)
         };
+        var ctag = String(x.tag || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+        if (ctag) child.tag = ctag;
+        return child;
     }
     function cleanAlt(x) {
         if (!x || typeof x.url !== 'string' || !/^https?:/i.test(x.url)) return null;
-        return {
+        var alt = {
             name: String(x.name || '').trim().slice(0, 80),
             url: x.url,
             description: String(x.description || '').trim().slice(0, 200)
         };
+        var atag = String(x.tag || '').replace(/\s+/g, ' ').trim().slice(0, 20);
+        if (atag) alt.tag = atag;
+        return alt;
     }
     // 体检记录:no-cors 下状态码不可靠,拿不到可靠 code 就不写,绝不伪造
     function cleanCheck(x) {
@@ -2511,6 +2563,10 @@ document.documentElement.classList.add('nav-guest-mode');
             if ((act === 'pin-top' || act === 'pin-bottom') && window.navGuestBatch) {
                 window.navGuestBatch.siteAct(url, act === 'pin-top' ? 'top' : 'bottom');
             }
+        },
+        hide: function (url) {
+            var it = findSite(url);
+            if (it) archiveSite(it);
         }
     };
     function renameCat(oldName) {
@@ -2674,8 +2730,8 @@ document.documentElement.classList.add('nav-guest-mode');
         meta.textContent = it.description || hostOf(it.url);
         if (childN || altN) {
             var badgeRow = document.createElement('span'); badgeRow.className = 'ng-meta-badges';
-            if (childN) { var b1 = document.createElement('span'); b1.className = 'ng-meta-badge'; b1.title = '子网页'; b1.textContent = '子 ' + childN; badgeRow.appendChild(b1); }
-            if (altN) { var b2 = document.createElement('span'); b2.className = 'ng-meta-badge'; b2.title = '备用网址'; b2.textContent = '备 ' + altN; badgeRow.appendChild(b2); }
+            if (childN) { var b1 = document.createElement('span'); b1.className = 'ng-meta-badge'; b1.title = '子网页'; b1.setAttribute('data-subpages', '1'); b1.setAttribute('role', 'button'); b1.tabIndex = 0; b1.textContent = '子 ' + childN; badgeRow.appendChild(b1); }
+            if (altN) { var b2 = document.createElement('span'); b2.className = 'ng-meta-badge'; b2.title = '备用网址'; b2.setAttribute('data-subpages', '1'); b2.setAttribute('role', 'button'); b2.tabIndex = 0; b2.textContent = '备 ' + altN; badgeRow.appendChild(b2); }
             meta.appendChild(badgeRow);
         }
         text.appendChild(title); text.appendChild(meta);
@@ -2739,6 +2795,7 @@ document.documentElement.classList.add('nav-guest-mode');
                 var subA = document.createElement('a');
                 subA.className = 'site-sub'; subA.href = sub.url;
                 subA.setAttribute('data-name', sub.name || sub.url);
+                subA.setAttribute('data-tag', sub.tag || '');
                 subsWrap.appendChild(subA);
             });
             box.appendChild(subsWrap);
@@ -2749,6 +2806,7 @@ document.documentElement.classList.add('nav-guest-mode');
                 var altA = document.createElement('a');
                 altA.className = 'site-alt'; altA.href = alt.url;
                 altA.setAttribute('data-name', alt.name || alt.url);
+                altA.setAttribute('data-tag', alt.tag || '');
                 altsWrap.appendChild(altA);
             });
             box.appendChild(altsWrap);
@@ -3213,8 +3271,8 @@ document.documentElement.classList.add('nav-guest-mode');
             siteTitle: s.siteTitle || '', favicon: s.favicon || '',
             iconText: s.iconText || '', iconColor: s.iconColor || '',
             iconSize: s.iconSize == null ? null : Number(s.iconSize),
-            children: (s.children || []).map(function (c) { return { name: c.name, url: c.url, description: c.description || '' }; }),
-            alternates: (s.alternates || []).map(function (a) { return { name: a.name || '', url: a.url, description: a.description || '' }; }),
+            children: (s.children || []).map(function (c) { return Object.assign({ name: c.name, url: c.url, description: c.description || '' }, c.tag ? { tag: c.tag } : {}); }),
+            alternates: (s.alternates || []).map(function (a) { return Object.assign({ name: a.name || '', url: a.url, description: a.description || '' }, a.tag ? { tag: a.tag } : {}); }),
             createdAt: s.createdAt == null ? null : Number(s.createdAt),
             updatedAt: s.updatedAt == null ? null : Number(s.updatedAt),
             archivedAt: s.archivedAt == null ? null : Number(s.archivedAt),
@@ -3246,10 +3304,16 @@ document.documentElement.classList.add('nav-guest-mode');
         try { tags = JSON.parse(col.getAttribute('data-tags') || '[]'); } catch (e) { tags = []; }
         var children = [], alternates = [];
         col.querySelectorAll('.site-subs .site-sub').forEach(function (a) {
-            children.push({ name: String(a.getAttribute('data-name') || ''), url: a.getAttribute('href') || '' });
+            var item = { name: String(a.getAttribute('data-name') || ''), url: a.getAttribute('href') || '' };
+            var tag = String(a.getAttribute('data-tag') || '').trim();
+            if (tag) item.tag = tag;
+            children.push(item);
         });
         col.querySelectorAll('.site-alts .site-alt').forEach(function (a) {
-            alternates.push({ name: String(a.getAttribute('data-name') || ''), url: a.getAttribute('href') || '' });
+            var item = { name: String(a.getAttribute('data-name') || ''), url: a.getAttribute('href') || '' };
+            var tag = String(a.getAttribute('data-tag') || '').trim();
+            if (tag) item.tag = tag;
+            alternates.push(item);
         });
         var d = editBtn ? editBtn.dataset : {};
         return {
@@ -3367,7 +3431,7 @@ document.documentElement.classList.add('nav-guest-mode');
             var subs = document.createElement('div'); subs.className = 'site-subs d-none';
             p.children.forEach(function (c) {
                 var s = document.createElement('a'); s.className = 'site-sub'; s.href = c.url;
-                s.setAttribute('data-name', c.name || ''); subs.appendChild(s);
+                s.setAttribute('data-name', c.name || ''); s.setAttribute('data-tag', c.tag || ''); subs.appendChild(s);
             });
             col.appendChild(subs);
         }
@@ -3375,7 +3439,7 @@ document.documentElement.classList.add('nav-guest-mode');
             var alts = document.createElement('div'); alts.className = 'site-alts d-none';
             p.alternates.forEach(function (c) {
                 var s = document.createElement('a'); s.className = 'site-alt'; s.href = c.url;
-                s.setAttribute('data-name', c.name || ''); alts.appendChild(s);
+                s.setAttribute('data-name', c.name || ''); s.setAttribute('data-tag', c.tag || ''); alts.appendChild(s);
             });
             col.appendChild(alts);
         }

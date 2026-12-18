@@ -1,30 +1,5 @@
-/* nav-tip.js — 统一 Tooltip(2026-11-13)
- *
- * 为什么单独一个文件:纯图标按钮、状态圆点、收藏星、搜索框问号都要提示,
- * 各写各的会出现四五套手感(浏览器原生 title 还是浅色小方块,飘得又慢)。
- * 这里只做一件事:给带 data-tip 的元素一个深色半透明小气泡。
- *
- * 用法:
- *   <button data-tip="标签管理">…</button>
- *   <span data-tip="测活异常:上次检测无法访问&#10;2 小时前检测 · HTTP 500"></span>
- *   data-tip-pos="top|bottom|left|right"  可强制方向,默认按空间自动翻转
- *
- * 手感的几个硬指标(用户在上一版特别提过):
- *   1. 悬停 260ms 才弹 —— 卡片区那么密,鼠标一划就满屏闪很烦
- *   2. 深色半透明 + 小圆角 + 轻微上浮,不抢内容
- *   3. 第一行当标题加粗,后面的行变淡,长说明也不用挤成一段
- *   4. 触屏不靠 hover:点一下也能固定住(见 window.navTipToggle)
- *
- * ⚠️ 与下拉菜单的关系(2026-11-13 修):
- *   气泡是 fixed + z-index 2200,菜单就落在按钮正下方 —— 顶栏点开下拉时,
- *   气泡会把第一行条目整块盖住,看起来就是"tooltip 和下拉列表打架"。
- *   现在三条规矩:
- *     a. 任何一个下拉展开/收起,气泡先收起;
- *     b. 自己的菜单开着时,触发器不再弹气泡(内容重复,还挡菜单);
- *     c. 菜单条目自带的 data-tip 改放左右两侧,不压住相邻行。
- *
- * 纯 DOM,不依赖 jQuery,不发请求;只在真有 data-tip 的地方工作。
- */
+/* nav-tip.js — 统一 Tooltip：给带 data-tip 的元素展示深色半透明气泡（悬停 260ms，支持 data-tip-pos，触屏点击固定）。
+   第一行标题加粗、后续行变淡。气泡 fixed + z-index 2200：下拉展开/收起先收起；菜单开着触发器不再弹；菜单条目提示放两侧。 */
 (function () {
     'use strict';
 
@@ -85,10 +60,7 @@
         return menuOpenFor(el);
     }
 
-    /* 把气泡摆到目标旁边。
-       默认上下(顶栏按钮在页面上沿,下方放不下就翻到上方);
-       菜单里的条目走左右,免得压住菜单行。
-       方向定完再夹进视口,箭头跟着目标中心走。 */
+    /* 把气泡摆到目标旁边：默认上下翻转，菜单条目走左右；再夹进视口，箭头跟随目标中心 */
     function place(el) {
         var r = el.getBoundingClientRect();
         var b = ensureBubble();
@@ -288,9 +260,7 @@
         hideNow();
     });
 
-    /* 下拉菜单一展开就收气泡:菜单落在按钮正下方,气泡会把第一行条目整块盖住。
-       收起时也收:菜单条目可能正带着气泡,条目随菜单一起消失,气泡不能留在原地。
-       弹窗同理(卡片编辑弹窗里也有 data-tip)。 */
+    /* 下拉菜单/弹窗展开或收起时一并收气泡，避免盖住条目或残留在消失节点上 */
     ['show.bs.dropdown', 'hide.bs.dropdown', 'hide.bs.modal',
      'show.bs.modal', 'show.bs.offcanvas'].forEach(function (type) {
         document.addEventListener(type, function () { hideNow(); }, true);

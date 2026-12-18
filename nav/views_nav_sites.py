@@ -17,6 +17,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F
 from django.http import HttpResponse, JsonResponse
+from .page_cache import render_nav_page
 from django.shortcuts import render, get_object_or_404
 from django.template.loader import render_to_string
 from django.urls import reverse
@@ -81,9 +82,7 @@ def _build_subcat_tree(subs, group_index):
         node['leaves'].setdefault(leaf, []).extend(subs[s])
     tree = []
     if subs.get(''):
-        # 未分类（subcat 为空）也要有锚点（2026-12-13）：左侧目录会为它渲染一个
-        # 「未分类」二级条目，锚点为空时 href 变成 "#"，整理模式把卡片拖上去
-        # 拿不到目标容器，只会提示「目标分组还没渲染」。给一个固定前缀的 id。
+        # 未分类（subcat 为空）也要有固定锚点，否则整理模式拖拽找不到目标容器。
         tree.append({'parent': '', 'count': len(subs['']),
                      'anchor': 'navSubU%d' % group_index,
                      'leaves': [{'leaf': '', 'sites': subs[''], 'full': '', 'anchor': 'navSubU%d' % group_index}]})
@@ -244,10 +243,8 @@ def nav_sites(request):
         subs = by_cat[c]
         groups.append(_nav_make_group(c, subs, len(groups) + 1))
 
-    # 大页面首屏只渲染前若干个分类内容，其余分类保留标题/目录/锚点，滚到附近再拉 body。
-    # 阈值和初始站点预算从 settings 读，方便测试与小库调参；默认 200 站以上才启用。
-    # 2026-12-11:首屏预算从 80 降到 32。32 张卡已够铺满 1440 宽的首屏，
-    # 2000 站时首屏 HTML 从 705 KB 降到约 470 KB，后续分类仍由 IntersectionObserver 按需拉。
+    # 大页面首屏只渲染前若干分类，其余保留标题/目录/锚点，由 IntersectionObserver 按需拉 body。
+    # 阈值与首屏站点预算从 settings 读（默认 200 站以上启用、首屏 32 张卡）。
     lazy_budget = max(0, int(getattr(settings, 'NAV_LAZY_INITIAL_SITES', 32) or 0))
     preview_limit = max(0, int(getattr(settings, 'NAV_LAZY_PREVIEW_SITES', 32) or 0))
     visible_total = sum(g['count'] for g in groups)
@@ -297,9 +294,7 @@ def nav_sites(request):
         'hidden_site_count': hidden_site_count,
         'hidden_cat_names': [h['name'] for h in hidden_cats],
         'tools': list(NavTool.objects.all()),
-        # 链接测活弹窗数据(大类网址/子页网址/网址→站点)改为按需接口 api_nav_link_index:
-        # 2000 站时这三份 JSON 约 218KB,占首页四分之一,只有开测活弹窗才用得到。
-        # 添加表单里"小分类"输入框按所选大类自动提示(也可自定义新名称)
+        # 链接测活索引改为按需接口 api_nav_link_index，避免首页内嵌大 JSON
         'nav_cat_subs_json': json.dumps({c: sorted(s) for c, s in cat_subs.items()},
                                         ensure_ascii=False).replace('</', '<\\/'),
         # 顶部搜索框引擎列表(nav_data.NAV_SEARCH_ENGINES)
@@ -315,6 +310,13 @@ def nav_sites(request):
         'nav_quiz_answers': guest_cfg.quiz_answers,
         'nav_quiz_hint': guest_cfg.quiz_hint,
     }
+    # AI 是否已配置(2026-12-18):独立 AI 入口保留并标注未配置/接口异常,
+    # 嵌在日常流程里的增强触点(单站 AI 推荐、搜索 0 结果 AI 找站)未配置时静默隐藏。
+    ai_cfg = NavAiConfig.get_solo()
+    ai_configured = bool(ai_cfg.base_url and ai_cfg.model)
+    ai_check_failed = bool(ai_configured and ai_cfg.last_check_ok is False)
+    context['nav_ai_configured'] = ai_configured
+    context['nav_ai_check_failed'] = ai_check_failed
     # 2026-11-07 脚本外置:模板里的 {% url %} 在这里统一算好,交给 #navSiteUrls 配置块
     context['nav_site_urls'] = {
         'categoryBody': reverse('nav_category_body'),
@@ -333,8 +335,13 @@ def nav_sites(request):
         'unhide': reverse('api_nav_category_unhide'),
         # 链接测活弹窗数据(2026-12-11):按需拉,不再内联进首页
         'linkIndex': reverse('api_nav_link_index'),
+        # 新建/编辑站点时实时判重(2026-12-18):粘贴网址失焦就提示已在库里的哪条
+        'checkUrl': reverse('api_nav_check_url'),
+        # 前端增强触点是否启用(与 petAiMarkStatus 同步,配置后无需刷新即可生效):
+        # 未配置或最近一次探活失败时都静默隐藏,主入口仍保留并标注状态
+        'aiConfigured': bool(ai_configured and not ai_check_failed),
     }
-    return render(request, 'nav/nav_sites.html', context)
+    return render_nav_page(request, 'nav/nav_sites.html', context)
 
 
 @require_http_methods(["GET"])
@@ -352,6 +359,35 @@ def api_nav_link_index(request):
     _, cat_urls, cat_child_urls, _, site_map = _collect_site_index(sites)
     return JsonResponse({'catUrls': cat_urls, 'catChildUrls': cat_child_urls, 'siteMap': site_map},
                         json_dumps_params={'ensure_ascii': False})
+
+
+@require_http_methods(["GET"])
+def api_nav_check_url(request):
+    """新建/编辑站点时实时判重(2026-12-18)。
+
+    口径与 nav_add / nav_edit 的保存拦截完全一致:同一个 `_normalize_nav_url` 归一化后
+    精确匹配(含休眠站,因为保存时也会把它算重复);编辑时用 exclude 排除自己。
+    """
+    if not nav_is_owner(request):
+        return JsonResponse({'status': 'error', 'message': '仅主人可用'}, status=403)
+    url = _normalize_nav_url(request.GET.get('url'))
+    if not url:
+        return JsonResponse({'status': 'ok', 'exists': False})
+    qs = NavSite.objects.filter(url=url)
+    try:
+        exclude = int(request.GET.get('exclude') or 0)
+    except (TypeError, ValueError):
+        exclude = 0
+    if exclude:
+        qs = qs.exclude(id=exclude)
+    hit = qs.first()
+    if not hit:
+        return JsonResponse({'status': 'ok', 'exists': False})
+    return JsonResponse({
+        'status': 'ok', 'exists': True, 'id': hit.id, 'name': hit.name,
+        'category': hit.category, 'subcat': hit.subcat,
+        'archived': bool(hit.archived_at),
+    })
 
 
 @require_http_methods(["GET"])

@@ -1,13 +1,6 @@
-/* 桌宠(小鲸鱼)——从 nav_sites.html 拆出的第一刀(2026-10-25,渐进拆分)。
-   范围:动画池/互动/右键菜单/设置弹窗/签到养成/天气/节日/AI 聊天碎碎念余额(移植 dsh-pet)。
-   与主脚本(nav_sites.html 内联)的边界约定:
-   - 宿主共享工具由主脚本挂到 window(navToast/navCsrf/navLsGet/navLsSet/navCardInfo/
-     navTouchRecent/renderNavStars/petNotify),本文件在 jQuery ready 里取用——
-     ready 注册顺序:主脚本在前、本文件在后,执行时 window 上已有这些工具;
-   - AI 相关 URL 走模板渲染的 JSON 配置岛 #navPetAiUrls(静态文件里禁模板标签);
-   - 对外暴露 window.navPetState/navPetWork/navPetSay/petAiOpen/petAiChatOpen/
-     petAiChatClose/petAiBalance,主脚本与第二脚本只经 window 调用。
-   本文件随导航页加载,不依赖 searchapp/content_engine(模块移植规则)。*/
+/* 桌宠（小鲸鱼）：动画池/互动/右键菜单/设置弹窗/养成/天气/节日/AI 聊天碎碎念余额。
+   宿主共享工具从 window 取用（主脚本先于本文件 ready）；AI URL 读 JSON 配置岛 #navPetAiUrls；
+   对外：navPetState/navPetWork/navPetSay/petAiOpen/petAiChatOpen/petAiChatClose/petAiBalance。 */
 jQuery(function ($) {
     'use strict';
     // 宿主共享工具(见文件头边界约定);navTouchRecent/renderNavStars 保留 undefined 可能,typeof 守卫照常生效
@@ -41,9 +34,7 @@ jQuery(function ($) {
         return idx;
     }
     function petTier() { return PET_TIERS[petTierIdx()]; }
-    // ===== 高分辨率/宽屏自适应(2026-11-18 用户:「字很小看不见」) =====
-    // 12px 在 1080p 正好,在 4K@200% 或 1440p@125% 就偏小;按屏幕物理像素宽度开根号缩放,
-    // 1080p→100%、1440p→115%、4K→141%,并允许设置里手动覆盖。
+    // ===== 高分辨率/宽屏自适应：按屏幕物理像素宽度开根号缩放字号，允许设置手动覆盖 =====
     function petAutoUiScale() {
         const cssW = window.innerWidth || 1920;
         const w = (((window.screen && screen.width) || cssW)
@@ -147,9 +138,7 @@ jQuery(function ($) {
         '深度思考碎碎念': '照镜子'
     };
 
-    /* 开关必须和真实状态对齐(2026-11-14)。
-       之前设置面板里的复选框从来没被初始化过:桌宠默认是开的(<缺省即 on>),
-       但那个框一直显示未勾选 —— 用户看到"关着却还在",以为开关坏了。 */
+    /* 开关必须和真实状态对齐：桌宠默认开启，复选框初始化也要显示勾选，否则像开关坏了。 */
     function navPetSyncToggle() {
         const cb = document.getElementById('setPetOn');
         if (cb) cb.checked = localStorage.getItem('navPetOn') !== '0';
@@ -159,8 +148,10 @@ jQuery(function ($) {
         const on = localStorage.getItem('navPetOn') !== '0';
         const old = document.getElementById('navPet');
         if (!on) {
+            if (window.petBaifanBusy && window.petBaifanHalt) window.petBaifanHalt();   // 收起宠物别让白饭演出留在屏上
             if (petDocMove) { document.removeEventListener('mousemove', petDocMove); petDocMove = null; }
             if (petDocUp) { document.removeEventListener('mouseup', petDocUp); petDocUp = null; }
+            if (old && old._petCleanup) old._petCleanup();
             if (old) old.remove();
             return;
         }
@@ -175,25 +166,115 @@ jQuery(function ($) {
         // 但刷新瞬间视频还没解出第一帧,兜底 emoji 会先露一下再被替换(用户实测的"闪一下 emoji")。
         // 所以先藏起来,只在 error 或 1.2s 看门狗超时时才显示。
         body.style.display = 'none';
-        const video = document.createElement('video');
-        video.className = 'nav-pet-video';
-        video.autoplay = true; video.muted = true; video.loop = true;
-        video.setAttribute('playsinline', '');
+        let video = null, petGhost = null, petGhostT = null;
+        function petDropGhost() {
+            clearTimeout(petGhostT);
+            petGhostT = null;
+            if (petGhost) { petGhost.remove(); petGhost = null; }
+        }
+        function petMakeVideo() {
+            const v = document.createElement('video');
+            v.className = 'nav-pet-video';
+            v.autoplay = true; v.muted = true; v.loop = true;
+            v.setAttribute('playsinline', '');
+            v.style.opacity = '0';   // 首帧出来(playing)再淡入,加载期间由上一帧鬼影/emoji 兜底
+            v.addEventListener('canplay', function() {
+                v._ok = true;   // 兜底 emoji 等 playing 再收,避免 canplay→playing 之间整只空窗
+            });
+            v.addEventListener('playing', function() {
+                if (v !== video) return;
+                v.style.opacity = '';
+                body.style.display = 'none';
+                if (petGhost) {
+                    clearTimeout(petGhostT);
+                    petGhostT = setTimeout(petDropGhost, 320);
+                }
+            });
+            v.addEventListener('error', function() {
+                if (v !== video) return;
+                v.style.display = 'none';
+                petDropGhost();
+                body.style.display = '';
+            });
+            v.addEventListener('ended', function() {
+                if (v !== video) return;
+                if (bfHold) return;   // 吃白饭玩法自己按相位推进,中央处理不插手
+                const p = document.getElementById('navPet');
+                // 多段演出(吃白饭 5 段):播完紧接着下一段,全部播完才回待机
+                if (p && !p.dataset.sleeping && p.dataset.seqPlaying === '1') {
+                    if (petSeq && petSeq.names.length) { p._petPlayName(petSeq.names.shift()); return; }
+                    delete p.dataset.seqPlaying;
+                    const done = petSeq && petSeq.onDone;
+                    petSeq = null;
+                    if (done) done();
+                    p._petPlay('idle');
+                    return;
+                }
+                const phase = p && p.dataset.sleepPhase;
+                if (phase === 'entering') {                 // 睡下播完 → 切睡觉循环
+                    p.dataset.sleepPhase = 'looping';
+                    p._petPlayName(PET_SLEEP.loop);
+                    video.loop = true;
+                    return;
+                }
+                if (phase === 'waking') {                   // 起来播完 → 清标记回待机
+                    delete p.dataset.sleepPhase;
+                    delete p.dataset.sleeping;
+                    delete p.dataset.manualSleep;
+                    p._petPlay('idle');
+                    return;
+                }
+                if (p && p.dataset.sleeping === '1') {      // 循环阶段被外来动画顶掉:重新点名循环,别停在别的动作里
+                    p.dataset.sleepPhase = 'looping';
+                    p._petPlayName(PET_SLEEP.loop);
+                    video.loop = true;
+                    return;
+                }
+                if (p) delete p.dataset.sleepPhase;   // 普通动画播完:顺手清掉可能残留的睡眠阶段
+                // 播完接 cue:几条收尾动作接一个指定后续(上游 cues.ts 的最小版),避免每段都回同一姿势
+                const curAnim = p && p._curAnim;
+                const cue = curAnim && PET_CUES[curAnim];
+                if (cue && !p.dataset.sleeping && !window.petBaifanBusy) {
+                    p._petPlayName(cue);
+                    return;
+                }
+                pet._petPlay('idle');
+            });
+            return v;
+        }
+        video = petMakeVideo();
         pet.append(bubble, body, video);
         // 点气泡空白处立即收起(卡片里的按钮不受影响);不冒泡到宠物,免得又触发点击回应
         bubble.addEventListener('click', function(ev) {
             ev.stopPropagation();
             if (ev.target.closest('button')) return;
             bubble.classList.add('d-none');
+            bubble.classList.remove('nav-pet-bubble-card');
             clearTimeout(petBubbleT);
+            clearInterval(petTypeT);
+            petTypeT = null;
+            petBubblePrio = 0;
+            petBubbleUntil = 0;
         });
-        // 默认右下角(2026-11-18 修):原来的 innerWidth - 88 是照 #navPet 的 64px 盒宽算的,
-        // 但视频实际宽是 size(默认 128),出厂位置就右溢出 40px,体型越大越离谱(448 时几乎整只在屏外)。
-        // 这就是「桌宠跑到右下角外面、看不见」的直接原因 —— 一律按真实视频宽高留 8px 边距。
+        // 默认右下角：按真实视频宽高留 8px 边距；回顶钮占最底角时放到其正上方（读实际矩形兼容 safe-area）。
+        function petHomeCoords(size, vh) {
+            const W = window.innerWidth, H = window.innerHeight;
+            let gapBottom = 88;
+            const bt = document.getElementById('navBackTop');
+            if (bt && bt.getBoundingClientRect) {
+                const r = bt.getBoundingClientRect();
+                if (r.height > 0 && r.top > H * 0.4) gapBottom = Math.max(88, Math.ceil(H - r.top + 26));
+            }
+            return {
+                left: Math.max(8, W - size - 24),
+                top: Math.max(52, H - vh - gapBottom)
+            };
+        }
         const defSize = parseInt(localStorage.getItem('navPetSize'), 10) || petTier().size;
         const defVh = Math.round(defSize * 0.5625);   // 16:9 素材
-        const defLeft = Math.max(8, window.innerWidth - defSize - 8);
-        const defTop = Math.max(52, window.innerHeight - defVh - 8);
+        const defHome = petHomeCoords(defSize, defVh);
+        const defLeft = defHome.left;
+        const defTop = defHome.top;
         let storedX = parseFloat(localStorage.getItem('navPetX'));
         let storedY = parseFloat(localStorage.getItem('navPetY'));
         // 缺值/坏值才回默认。贴边半隐是负坐标、超右是半只在外,都是刻意的吸附姿态,不能清掉
@@ -216,11 +297,16 @@ jQuery(function ($) {
             bubble.style.fontSize = (0.75 * (isNaN(bs) || bs <= 0 ? 1 : Math.min(1.6, Math.max(0.6, bs))) * ui) + 'rem';   // 气泡缩放 × 界面字号
             petApplyShopLook();   // 金色滤镜 + 帽子(积分商店)
             petClampToView();     // 体型改了也顺手收一次越界(看门狗判据见下)
+            petSyncEdgeClass();
         }
-        // 越界回收(2026-11-18):节点还在、位置却在可视区外时,用户只会说「桌宠消失了」。
-        // 判据用「露出来够不够点得到」而不是「坐标在不在框内」—— 贴边半隐(负坐标/半只在外)、
-        // 挂顶栏都是刻意姿态,不能被这里拉回来,否则吸附交互就废了。
-        // 只有几乎整只在屏外(换显示器/缩放/改窗口尺寸后)才回默认右下角。
+        // 贴边半隐时给桌宠挂状态类:气泡在左吸附位默认会飘出屏幕外只剩 23px(看不见「我躲好了」)
+        function petSyncEdgeClass() {
+            const vw = Math.round(video.getBoundingClientRect().width) || parseInt(video.style.width, 10) || 128;
+            const x = parseFloat(pet.style.left) || 0;
+            pet.classList.toggle('nav-pet-edge-l', x < 0);
+            pet.classList.toggle('nav-pet-edge-r', x + vw > window.innerWidth + 1);
+        }
+        // 越界回收：只有几乎整只在屏外（换显示器/缩放/改窗口）才回默认右下角；贴边半隐是刻意姿态，不拉回。
         function petClampToView() {
             const size = parseInt(localStorage.getItem('navPetSize'), 10) || petTier().size;
             const vh = Math.round(size * 0.5625);
@@ -229,94 +315,68 @@ jQuery(function ($) {
             const curY = parseFloat(pet.style.top) || 0;
             const visW = Math.min(W, curX + size) - Math.max(0, curX);
             const visH = Math.min(H, curY + vh) - Math.max(52, curY);
-            if (visW >= 40 && visH >= 32) return;   // 40×32 已经够点到了,不动用户摆的位置
-            pet.style.left = Math.max(8, W - size - 8) + 'px';
-            pet.style.top = Math.max(52, H - vh - 8) + 'px';
+            if (visW >= Math.min(40, size / 2) && visH >= 32) return;   // 最小体型贴边半隐也有 32px,够点到;不动用户摆的位置
+            const home = petHomeCoords(size, vh);
+            pet.style.left = home.left + 'px';
+            pet.style.top = home.top + 'px';
         }
         pet._petClampToView = petClampToView;
         pet._petApplyLook = petApplyLook;
         petApplyLook();
         // 浏览器缩放会改 devicePixelRatio,自动字号要跟着重算(防抖,别在拖窗口时狂跑)
         let petUiScaleT = null;
-        window.addEventListener('resize', function() {
+        const onPetResize = function() {
             clearTimeout(petUiScaleT);
             petUiScaleT = setTimeout(function() {
                 if (pet._petApplyLook) pet._petApplyLook(); else petApplyUiScale();
             }, 160);
-        });
+        };
+        window.addEventListener('resize', onPetResize);
         pet._petPlay = function(kind) {
             const pool = PET_POOL[kind] || PET_POOL.idle;
             pet._petPlayName(petPickAnim(pool) || pool[0]);   // 加权抽取:不连着播同一条
             if (kind === 'idle') video.loop = true; else video.removeAttribute('loop');
         };
-        // 按名字点播(弹窗用):idle 池循环,播完自动回待机;切换时淡入(蒸馏 dsh-pet 双缓冲)
+        // 按名字点播：idle 池循环，播完回待机；换源前用旧视频当前帧画 canvas 鬼影垫底，新视频 playing 后淡入再撤掉。
         pet._petPlayName = function(name) {
             pet._curAnim = name;   // 播完接 cue 要看上一条是什么
-            video.style.opacity = '0';
-            // 上一次加载失败会把 video 藏成 emoji 兜底;不复位的话,下次加载成功后
-            // canplay 又把兜底藏掉 → video 和 body 双隐,宠物整个消失(2026-10-06 修复)
-            video.style.display = '';
-            video.src = '/static/pet/' + encodeURIComponent(name) + '.webm';
-            if (PET_POOL.idle.indexOf(name) >= 0) video.loop = true; else video.removeAttribute('loop');
-            video.playbackRate = Math.min(2, Math.max(0.5, parseFloat(localStorage.getItem('navPetSpeed')) || 1));   // 播放速度
-            const tryPlay = function() { const p = video.play(); if (p && p.catch) p.catch(function() {}); };
+            const prev = video;
+            const canSnap = prev && prev.readyState >= 2 && prev.videoWidth > 0
+                && prev.style.display !== 'none' && prev.style.opacity !== '0';
+            if (canSnap) {
+                petDropGhost();
+                let cv = null;
+                try {
+                    cv = document.createElement('canvas');
+                    cv.className = 'nav-pet-ghost';
+                    cv.width = prev.videoWidth; cv.height = prev.videoHeight;
+                    cv.getContext('2d').drawImage(prev, 0, 0, cv.width, cv.height);
+                    const r = prev.getBoundingClientRect();
+                    cv.style.width = Math.max(1, Math.round(r.width)) + 'px';
+                    cv.style.height = Math.max(1, Math.round(r.height)) + 'px';
+                    cv.style.transform = prev.style.transform || '';
+                    cv.style.filter = getComputedStyle(prev).filter;
+                } catch (e) { cv = null; }
+                if (cv) { pet.appendChild(cv); petGhost = cv; }
+            }
+            const next = petMakeVideo();
+            next.style.width = prev ? (prev.style.width || (Math.round(prev.getBoundingClientRect().width) || 128) + 'px') : '128px';
+            if (prev) {
+                next.style.filter = prev.style.filter;
+                next.style.transform = prev.style.transform || '';
+            }
+            next.playbackRate = Math.min(2, Math.max(0.5, parseFloat(localStorage.getItem('navPetSpeed')) || 1));   // 播放速度
+            pet.appendChild(next);
+            video = next;
+            if (prev) { prev.pause(); prev.remove(); }
+            next.src = '/static/pet/' + encodeURIComponent(name) + '.webm';
+            if (PET_POOL.idle.indexOf(name) >= 0) next.loop = true; else next.removeAttribute('loop');
+            const tryPlay = function() { const p = next.play(); if (p && p.catch) p.catch(function() {}); };
             tryPlay();
             // src 切换瞬间的 play() 可能被 AbortError 打断(吞掉后视频停在第 0 帧不动):
             // 半秒后仍未在播就补一次(真浏览器验证发现,ended→idle 快速换源时可复现)
-            setTimeout(function() { if (video.paused && !video.ended) tryPlay(); }, 500);
+            setTimeout(function() { if (next === video && next.paused && !next.ended) tryPlay(); }, 500);
         };
-        video.addEventListener('canplay', function() {
-            video._ok = true; body.style.display = 'none';   // 视频就绪后隐藏 emoji 兜底
-        });
-        // 播完是唯一的推进信号(蒸馏 dsh-pet decideEndedCue):睡觉三段靠它接力
-        video.addEventListener('ended', function() {
-            if (bfHold) return;   // 吃白饭玩法自己按相位推进,中央处理不插手
-            const p = document.getElementById('navPet');
-            // 多段演出(吃白饭 5 段):播完紧接着下一段,全部播完才回待机
-            if (p && !p.dataset.sleeping && p.dataset.seqPlaying === '1') {
-                if (petSeq && petSeq.names.length) { p._petPlayName(petSeq.names.shift()); return; }
-                delete p.dataset.seqPlaying;
-                const done = petSeq && petSeq.onDone;
-                petSeq = null;
-                if (done) done();
-                p._petPlay('idle');
-                return;
-            }
-            const phase = p && p.dataset.sleepPhase;
-            if (phase === 'entering') {                 // 睡下播完 → 切睡觉循环
-                p.dataset.sleepPhase = 'looping';
-                p._petPlayName(PET_SLEEP.loop);
-                video.loop = true;
-                return;
-            }
-            if (phase === 'waking') {                   // 起来播完 → 清标记回待机
-                delete p.dataset.sleepPhase;
-                delete p.dataset.sleeping;
-                delete p.dataset.manualSleep;
-                p._petPlay('idle');
-                return;
-            }
-            if (p && p.dataset.sleeping === '1') {      // 循环阶段被外来动画顶掉:重新点名循环,别停在别的动作里
-                p.dataset.sleepPhase = 'looping';
-                p._petPlayName(PET_SLEEP.loop);
-                video.loop = true;
-                return;
-            }
-            if (p) delete p.dataset.sleepPhase;   // 普通动画播完:顺手清掉可能残留的睡眠阶段
-            // 播完接 cue:几条收尾动作接一个指定后续(上游 cues.ts 的最小版),避免每段都回同一姿势
-            const curAnim = p && p._curAnim;
-            const cue = curAnim && PET_CUES[curAnim];
-            if (cue && !p.dataset.sleeping && !window.petBaifanBusy) {
-                p._petPlayName(cue);
-                return;
-            }
-            pet._petPlay('idle');
-        });
-        // emoji 只是"视频挂了"的兜底,不是"加载中"的占位 —— 所以只在真出错时露出来。
-        // (2026-11-14:曾经加过 1.2s 看门狗,弱网/后台标签页里视频解不出第一帧时会先闪一下
-        //  emoji 再切回视频,就是用户反馈的那个"刷新刚打开是 emoji"。)
-        video.addEventListener('error', function() { video.style.display = 'none'; body.style.display = ''; });
-        video.addEventListener('playing', function() { video.style.opacity = ''; });   // 淡入完成
         pet._petPlay('idle');
         // 点击:说话 + Q 弹挤压 + 回应动画(拖拽超过阈值不算点击)
         function petSquash() {
@@ -337,8 +397,13 @@ jQuery(function ($) {
             const curL = parseFloat(pet.style.left) || 0;
             const curT = parseFloat(pet.style.top) || 0;
             if (curL < 0 || curL + vwNow > window.innerWidth || curT <= 56) {
-                pet.style.left = Math.max(8, Math.round(window.innerWidth / 2 - vwNow / 2)) + 'px';
-                pet.style.top = Math.round(window.innerHeight * 0.55) + 'px';
+                const outX = Math.max(8, Math.round(window.innerWidth / 2 - vwNow / 2));
+                const outY = Math.round(window.innerHeight * 0.55);
+                pet.style.left = outX + 'px';
+                pet.style.top = outY + 'px';
+                localStorage.setItem('navPetX', outX);
+                localStorage.setItem('navPetY', outY);
+                petSyncEdgeClass();
                 petSay('我出来啦~', 1800);
                 petSquash();
                 petBeep('pickup');
@@ -368,14 +433,12 @@ jQuery(function ($) {
                 petScoreAdd(3);
                 return;
             }
-            // 单击桌宠 = 进入 AI 对话：默认弹出快捷输入，聊天窗口模式反之。
-            // 延迟 220ms 是给双击“报家底”留出判定窗口，双击会取消这次 AI 打开。
-            // 放在抽签分支之前，保证当天第一次点击也能直接进入对话。
+            // 单击桌宠 = 进入 AI 对话：默认弹快捷输入，聊天窗模式反之；延迟 220ms 给双击判定让路，双击取消本次打开。
             if (pet._aiOpenTimer) clearTimeout(pet._aiOpenTimer);
             pet._aiOpenTimer = setTimeout(function() {
                 pet._aiOpenTimer = null;
-                // 访客态不开 AI 对话窗:AI 接口/聊天/记忆都在服务端,这里回落本地语录。
-                if (window.NAV_GUEST_MODE) { petSay(); return; }
+                // 访客态没配本机 Key:回落本地语录;配了就和主人一样走对话入口
+                if (window.NAV_GUEST_MODE && !(window.navGuestAi && window.navGuestAi.configured())) { petSay(); return; }
                 if (window.petAiChatOpen) window.petAiChatOpen();
             }, 220);
             const f = petFortuneOfDay();
@@ -431,10 +494,8 @@ jQuery(function ($) {
         pet.addEventListener('mouseleave', function() { clearTimeout(hoverT); });
         // 拖拽:弹簧跟手 + 松手惯性滑行、边界反弹(蒸馏 dsh-pet 手感),位置存本机
         let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0, moved = 0, lastEx = 0, lastEy = 0, vx = 0, vy = 0;
-        // ===== 抛掷 / 弹弓物理(蒸馏 dsh-pet shared/physics:release + throw)=====
-        // 甩抛初速取最近 150ms 轨迹(端点均值 + 窗口峰值加权),低于 500px/s 视为原地放下;
-        // 重力 1400、反弹 0.78、落地摩擦 2.5/s;一帧按 8px 位移拆子步,避免高速时跨过落地与反弹帧。
-        // 双按 <200ms 进弹弓:力度只看拉距(拉距 / 宠物宽×0.6),与手速无关。
+        // ===== 抛掷 / 弹弓物理(蒸馏 dsh-pet shared/physics:release + throw) =====
+        // 甩抛取最近 150ms 轨迹速度（<500px/s 原地放下），重力 1400、反弹 0.78、摩擦 2.5/s；双按 <200ms 进弹弓。
         const PET_PHYS = {
             g: 1400, e: 0.78, friction: 2.5, restN: 40, restT: 15,
             maxDt: 0.05, substepPx: 8, substepMax: 64,
@@ -446,13 +507,15 @@ jQuery(function ($) {
             try { navigator.vibrate(ms || 10); } catch (e) {}
         }
         // 设备倾斜当重力:手机才有传感器,桌面保持竖直向下。默认关,localStorage navPetTilt=1 打开
+        let petTiltHandler = null;
         if (localStorage.getItem('navPetTilt') === '1' && window.DeviceOrientationEvent) {
-            window.addEventListener('deviceorientation', function(ev) {
+            petTiltHandler = function(ev) {
                 if (ev.gamma == null || ev.beta == null) return;
                 const gx = Math.max(-1, Math.min(1, ev.gamma / 45));
                 const gy = Math.max(0.2, Math.min(1, (ev.beta - 30) / 60 + 0.5));
                 petTiltG = { x: gx * PET_PHYS.g * 0.7, y: gy * PET_PHYS.g };
-            });
+            };
+            window.addEventListener('deviceorientation', petTiltHandler);
         }
         function petGravity() { return petTiltG || { x: 0, y: PET_PHYS.g }; }
         function petSoftClamp(speed) {
@@ -495,9 +558,11 @@ jQuery(function ($) {
             return { vx: Math.cos(angle) * speed, vy: -Math.sin(angle) * speed, power: power };
         }
         // 飞行:重力 + 四面反弹 + 落地摩擦 + 落地 Q 弹/震动,静止后回待机并存位置
+        let petFlightToken = 0;
         function petFlight(v0x, v0y) {
             let x = parseFloat(pet.style.left) || 0, y = parseFloat(pet.style.top) || 0;
             let vx = v0x, vy = v0y, lastT = performance.now();
+            const flightTk = ++petFlightToken;
             // 尺寸在起飞时定格:落地 Q 弹改的是 transform,逐帧读 rect 会让边界跟着跳,永远判不了静止
             const vw = video.getBoundingClientRect().width || 128, vh = vw * 0.5625;
             const minX = 4, maxX = window.innerWidth - vw - 4;
@@ -505,6 +570,7 @@ jQuery(function ($) {
             const startT = lastT;
             pet.dataset.flying = '1';
             function frame(ts) {
+                if (flightTk !== petFlightToken) return;   // 被用户抓走/装卸:旧飞行立即让位
                 const dt = Math.min(PET_PHYS.maxDt, Math.max(0, (ts - lastT) / 1000));
                 lastT = ts;
                 if (dt <= 0) { requestAnimationFrame(frame); return; }
@@ -543,9 +609,24 @@ jQuery(function ($) {
             }
             requestAnimationFrame(frame);
         }
+        pet._petCleanup = function() {
+            window.removeEventListener('resize', onPetResize);
+            if (petTiltHandler) window.removeEventListener('deviceorientation', petTiltHandler);
+            clearTimeout(petUiScaleT);
+            clearTimeout(longPressT);
+            clearTimeout(hoverT);
+            if (pet._aiOpenTimer) clearTimeout(pet._aiOpenTimer);
+            petFlightToken += 1;   // 停掉还在飞的 rAF
+            clearTimeout(petWalkT);
+            petDropGhost();
+        };
         pet.addEventListener('mousedown', function(e) {
             // 叫醒只在「真拖」或「点击」时发生:这里不叫醒,否则 mouseup 会先把睡眠标记清掉、click 就当成普通点击了
             if (window.petBaifanBusy && window.petBaifanHalt) window.petBaifanHalt();   // 抓走 = 打断吃白饭(对应上游 Halted)
+            // 抓住还在飞/散步中的宠物:先停旧动画,别和拖拽抢 left/top
+            petFlightToken += 1;
+            delete pet.dataset.flying;
+            clearTimeout(petWalkT);
             dragging = true; moved = 0; vx = vy = 0;
             // 双按 <200ms = 弹弓:取按下时的宠物中心当锚点,松手时按拉距换算力度
             const nowMs = performance.now();
@@ -597,6 +678,7 @@ jQuery(function ($) {
                 petBeep('pickup');
             }
             pet.style.left = nx + 'px'; pet.style.top = ny + 'px';
+            petSyncEdgeClass();
         };
         const onDragUp = function() {
             if (!dragging) return;
@@ -647,6 +729,7 @@ jQuery(function ($) {
                 pet.dataset.skipClick = '0';
                 petSay('我躲好了,点我出来~', 2000);
             }
+            petSyncEdgeClass();
             // 注意:位置可能恰好是 0(或负的吸附位),不能用 || 默认值
             const px = parseInt(pet.style.left, 10);
             const py = parseInt(pet.style.top, 10);
@@ -760,18 +843,25 @@ jQuery(function ($) {
         try {
             petNoiseNodes.gain.gain.setTargetAtTime(0, petAudioCtx.currentTime, 0.15);
             const n = petNoiseNodes;
-            setTimeout(function() { try { n.src.stop(); } catch (e) {} }, 500);
+            setTimeout(function() {
+                try { n.src.stop(); } catch (e) {}
+                try { if (n.lfo) n.lfo.stop(); } catch (e) {}   // 海浪 LFO 也要停,否则节点一直跑
+            }, 500);
         } catch (e) {}
         petNoiseNodes = null;
         petNoiseKind = '';
     }
     function petNoiseStart(kind) {
-        if (localStorage.getItem('navPetSound') === '0' || !petGestured) {
+        if (localStorage.getItem('navPetSound') === '0') {
+            petSay('8bit 音效已关,去宠物设置里打开再听白噪音~', 3000);
+            return false;
+        }
+        if (!petGestured) {
             petSay('先随便点一下页面(浏览器要手势解锁音频),再开~', 3000);
-            return;
+            return false;
         }
         const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) return;
+        if (!AC) { petSay('这个浏览器不支持音频…', 2400); return false; }
         if (!petAudioCtx) petAudioCtx = new AC();
         const ctx = petAudioCtx;
         if (ctx.state !== 'running') { ctx.resume(); }
@@ -807,6 +897,7 @@ jQuery(function ($) {
         srcN.start();
         petNoiseKind = kind;
         petBeep('pop');
+        return true;
     }
     function petNoiseMenuLabel(kind) {
         return (petNoiseKind === kind ? '⏹ ' : '') + (kind === 'wave' ? '🌊 海浪声' : '🌧 雨声') + (petNoiseKind === kind ? '(播放中)' : '');
@@ -846,7 +937,7 @@ jQuery(function ($) {
         petBubbleUntil = Date.now() + (ms || 2600) + Array.from(full).length * 26;
         if (document.hidden) {   // 页面在后台:没人看,整句直出(后台定时器会被浏览器节流成 1 字/秒)
             b.textContent = full;
-            setTimeout(function() { b.classList.add('d-none'); petBubblePrio = 0; petBubbleUntil = 0; }, (ms || 2600) + 200);
+            petBubbleT = setTimeout(function() { b.classList.add('d-none'); petBubblePrio = 0; petBubbleUntil = 0; }, (ms || 2600) + 200);
         } else {
             const chars = Array.from(full);   // 码点安全,不劈碎 emoji
             let i = 0;
@@ -1019,9 +1110,7 @@ jQuery(function ($) {
         if (typeof navTouchRecent === 'function') navTouchRecent(url);   // 计入最近使用
         petScoreAdd(2);   // 通过宠物打开站点:积分
     }
-    // 最近/星标只存 url,对应卡片可能被懒加载藏起来、被筛掉或已删除;
-    // navCardInfo 这时返回 null,直接读 .name 就会念成「你常打开:undefined」(2026-12-05 用户反馈)。
-    // 统一用域名兜底,保证气泡里永远是人能看的名字。
+    // 最近/星标只存 url，对应卡片可能被懒加载藏起来、筛掉或已删除；navCardInfo 为 null 时用域名兜底。
     function petUrlName(url) {
         const raw = String(url || '');
         try {
@@ -1046,6 +1135,10 @@ jQuery(function ($) {
         const fresh = freshPool.length ? freshPool[Math.floor(Math.random() * freshPool.length)] : all[Math.floor(Math.random() * all.length)];
         const freq = recents.slice().sort(function(a, c) { return (c.n || 0) - (a.n || 0); })[0];
         const freqInfo = freq ? (navCardInfo(freq.url) || { name: petUrlName(freq.url), url: freq.url }) : null;
+        // 卡片是整块 DOM,不是打字机:先掐掉上一条气泡的逐字定时器与优先级,免得旧字把卡片冲掉
+        clearInterval(petTypeT); petTypeT = null;
+        petBubblePrio = 0; petBubbleUntil = 0;
+        clearTimeout(petBubbleT);
         b.textContent = '';
         b.classList.remove('d-none');
         b.classList.add('nav-pet-bubble-card');
@@ -1104,9 +1197,7 @@ jQuery(function ($) {
     }
     // 天气:Open-Meteo(免 key),城市可配,缓存 30 分钟
     const PET_WX_TEXT = { 0: '晴', 1: '基本晴', 2: '局部多云', 3: '阴', 45: '雾', 48: '雾凇', 51: '毛毛雨', 53: '毛毛雨', 55: '浓毛毛雨', 56: '冻毛毛雨', 57: '浓冻毛毛雨', 61: '小雨', 63: '中雨', 65: '大雨', 66: '冻雨', 67: '冻雨', 71: '小雪', 73: '中雪', 75: '大雪', 77: '雪粒', 80: '阵雨', 81: '阵雨', 82: '强阵雨', 85: '阵雪', 86: '阵雪', 95: '雷暴', 96: '雷暴冰雹', 99: '雷暴冰雹' };
-    // 天气:城市解析走本服务端代理(api_nav_pet_geo)——open-meteo 中文搜索对区县/重名城市很弱
-    // (实测「朝阳」首位是重庆一个 1.3 万人的乡,辽宁朝阳市不在结果里),服务器端打分消歧 + Nominatim 回落;
-    // 实况走 api_nav_pet_weather(2026-11-18):中国气象局优先、Open-Meteo 兜底,服务端取数 + 10 分钟缓存
+    // 天气：城市解析走 api_nav_pet_geo（服务端打分消歧 + Nominatim 回落）；实况走 api_nav_pet_weather（气象局优先、Open-Meteo 兜底、10 分钟缓存）。
     function petFetchJson(url, ms) {
         const ctrl = new AbortController();
         const timer = setTimeout(function() { ctrl.abort(); }, ms || 8000);
@@ -1119,9 +1210,7 @@ jQuery(function ($) {
         for (let i = 0; i < caps.length; i++) { if (kmh < caps[i]) return i; }
         return 12;
     }
-    // 定位校验(2026-11-20 P0):增强天气链路里的经纬度来源——本机旧值 / 省市列表 /
-    // pet-geo 地名解析 / 出口 IP 定位。以前每处各自 parseFloat,NaN、越界、(0,0) 都能
-    // 混进去,结果要么请求打空、要么把大西洋当城市。统一在这里收口。
+    // 定位校验：统一收口本机旧值 / 省市列表 / 地名解析 / IP 定位的经纬度，过滤 NaN、越界与 (0,0)。
     function petGeoNum(v) {
         const n = typeof v === 'number' ? v : parseFloat(v);
         return isFinite(n) ? n : NaN;
@@ -1196,15 +1285,30 @@ jQuery(function ($) {
         petWeatherBrief(geo, line);   // 空气 + 明日:拼到同一条气泡里,不覆盖主天气
     }
     // 空气质量 + 明日预报(2026-11-10 P1/P2):后端一次给两段,取不到就静默 —— 主气泡已经显示了
-    function petWeatherBrief(geo, baseLine) {
+    function petWeatherBrief(geo, baseLine, fresh, silent) {
         const saved = petGeoSaved();
         const p = petGeoValid(geo) ? geo : saved;
         if (!p) return;   // 还没定位到城市:跳过,不报错
         const lat = petGeoNum(p.lat), lon = petGeoNum(p.lon);
-        petFetchJson(PET_AI_URLS.brief + '?lat=' + lat + '&lon=' + lon)
+        // 带城市显示名:后端天气缓存键含城市名,brief 不带就复用不到实况那一次(会多打一次上游)
+        // fresh=1:卡片手动刷新时顺带重取(P8);silent=1:刷新只管刷卡片,不再弹第二行气泡
+        const nm = String((p && p.name) || (saved && saved.name) || '').trim();
+        petFetchJson(PET_AI_URLS.brief + '?lat=' + lat + '&lon=' + lon + (nm ? '&name=' + encodeURIComponent(nm) : '') + (fresh ? '&fresh=1' : ''))
             .then(function(b) {
                 if (!b || b.status !== 'ok') return;
+                // 2026-12-18 P7:顺手记一份给天气卡片用(空气指标);卡片开着就重画刷出「空气」
+                petWxBrief = { key: petWxKey(p), t: Date.now(), aqi: b.aqi || null, alarms: Array.isArray(b.alarms) ? b.alarms : [] };
+                if (petWxCardModal && petWxCardModal.classList.contains('show')) petWxCardRender();
+                petWxChipRender();
+                // 用户主动问过天气/刷过卡片:这几条预警已经露过脸,记成已播报,巡检不再重复冒泡(P14)
+                petWxAlarmWrite(petWxKey(p), petWxBrief.alarms.map(petWxAlarmId).filter(Boolean));
+                petWxAlarmAt = Date.now();
                 const parts = [];
+                if (Array.isArray(b.alarms) && b.alarms.length) {
+                    const a = b.alarms[0] || {};
+                    const tag = String((a.type || '') + (a.level || '')) || '气象';
+                    parts.push('⚠ ' + tag + '预警');
+                }
                 if (b.aqi && typeof b.aqi.value === 'number') {
                     parts.push('空气 ' + b.aqi.label + '(' + b.aqi.value + ')');
                 }
@@ -1214,7 +1318,7 @@ jQuery(function ($) {
                     parts.push('明天 ' + w + t.tmin + '~' + t.tmax + '°' +
                         (t.rain ? ' 降水' + t.rain + '%' : ''));
                 }
-                if (parts.length) {
+                if (parts.length && !silent) {
                     // 拼在同一条气泡里:以前用高优先级 petSay 直接顶掉主天气,用户只看得到空气,
                     // 天气那行停留不到一秒(2026-11-20 实测发现,顺手补掉)
                     const head = baseLine ? baseLine + ' · ' : '';
@@ -1222,6 +1326,82 @@ jQuery(function ($) {
                 }
             })
             .catch(function() { /* 附加信息缺了不影响天气主气泡 */ });
+    }
+    // ===== 气象预警主动播报(2026-12-18 P14)=====
+    // 60 秒心跳与切回标签页静默查 brief（服务端 10 分钟缓存），出现本城未播报过的预警才冒泡；同一条只报一次，失败静默。
+    // 去重表 navPetWxAlarmSeenV1 按城市键存 { "lat,lon": {ids,t} }，最多留 PET_WX_CACHE_MAX 城，按巡检时间淘汰。
+    function petWxAlarmMapRead() {
+        try {
+            const m = JSON.parse(localStorage.getItem(PET_WX_ALARM_LS) || 'null');
+            // 只认 map 形态:顶层直接带 ids 的旧版单城记录/手改脏数据一律当空
+            if (m && typeof m === 'object' && !Array.isArray(m) && !Array.isArray(m.ids)) return m;
+        } catch (e) { /* 脏数据当没存过 */ }
+        return {};
+    }
+    function petWxAlarmRead(key) {
+        const e = petWxAlarmMapRead()[key];
+        if (e && typeof e === 'object' && Array.isArray(e.ids)) {
+            return { key: key, ids: e.ids.map(String), t: typeof e.t === 'number' ? e.t : 0 };
+        }
+        return { key: key, ids: [], t: 0 };
+    }
+    function petWxAlarmWrite(key, ids) {
+        if (!key) return;
+        const m = petWxAlarmMapRead();
+        m[key] = { ids: ids.slice(0, 20), t: Date.now() };
+        const keys = Object.keys(m).sort(function(a, b) {
+            return ((m[b] && m[b].t) || 0) - ((m[a] && m[a].t) || 0);
+        });
+        for (let i = PET_WX_CACHE_MAX; i < keys.length; i++) delete m[keys[i]];
+        try { localStorage.setItem(PET_WX_ALARM_LS, JSON.stringify(m)); } catch (e) { /* 存不了只影响去重 */ }
+    }
+    function petWxAlarmId(a) {
+        if (!a || typeof a !== 'object') return '';
+        return String(a.id || (((a.type || '') + (a.level || '')) + (a.title || ''))).trim();
+    }
+    function petWxAlarmTag(a) {
+        const tag = String(((a && a.type) || '') + ((a && a.level) || '')).trim();
+        return tag || '气象';
+    }
+    function petWxAlarmSay(fresh) {
+        const a = fresh[0] || {};
+        const more = fresh.length > 1 ? ' 等 ' + fresh.length + ' 条' : '';
+        // 最高优先级气泡:别被碎碎念/余额/工作播报盖掉;文案里带上查看路径
+        petSay('⚠ ' + petWxAlarmTag(a) + '预警' + more + '生效中,右键桌宠 → 导航帮手 → 问问天气看详情', 8000, PET_BUBBLE_PRIO.todo);
+    }
+    function petWxAlarmWatch() {
+        if (petWxAlarmBusy || localStorage.getItem('navPetOn') === '0' || !PET_AI_URLS.brief) return;
+        const petEl = document.getElementById('navPet');
+        if (petEl && petEl.dataset.sleeping === '1') return;   // 睡着不打扰,也不记「已播报」,醒了还能补
+        const now = Date.now();
+        if (now - petWxAlarmAt < PET_WX_ALARM_GAP) return;
+        const p = petGeoSaved();
+        if (!p || !petGeoValid(p)) return;   // 还没存城市:不为巡检抢跑 IP 定位
+        const key = petWxKey(p);
+        const old = petWxAlarmRead(key);
+        if (old.t && now - old.t < PET_WX_ALARM_GAP) { petWxAlarmAt = now; return; }   // 刷新页面不重复打接口
+        petWxAlarmAt = now;
+        petWxAlarmBusy = true;
+        const lat = petGeoNum(p.lat), lon = petGeoNum(p.lon);
+        const nm = String(p.name || '').trim();
+        petFetchJson(PET_AI_URLS.brief + '?lat=' + lat + '&lon=' + lon + (nm ? '&name=' + encodeURIComponent(nm) : ''), 10000)
+            .then(function(b) {
+                if (!b || b.status !== 'ok') return;
+                const list = Array.isArray(b.alarms) ? b.alarms : [];
+                // 同一条 brief 顺手喂给天气卡片(空气 + 预警条),卡片开着就刷新
+                petWxBrief = { key: key, t: Date.now(), aqi: b.aqi || null, alarms: list };
+                if (petWxCardModal && petWxCardModal.classList.contains('show')) petWxCardRender();
+                petWxChipRender();
+                // 只播报这座城市没出现过的预警 id;首次看到这座城市时也照此办理(有预警就提醒一次)
+                const fresh = list.filter(function(a) {
+                    const id = petWxAlarmId(a);
+                    return id && old.ids.indexOf(id) < 0;
+                });
+                if (fresh.length) petWxAlarmSay(fresh);
+                petWxAlarmWrite(key, list.map(petWxAlarmId).filter(Boolean));
+            })
+            .catch(function() { /* 静默巡检,失败不打扰 */ })
+            .then(function() { petWxAlarmBusy = false; }, function() { petWxAlarmBusy = false; });
     }
     // 每日英语:服务端接口(金山词霸 dsapi)优先;接口挂掉/被拦时回落本机静态语料,
     // 按一年中的第几天轮换,访客态也能看到句子。
@@ -1261,25 +1441,57 @@ jQuery(function ($) {
             })
             .catch(function() { petDailyEnFallback(); });
     }
-    // 天气实况(2026-11-18 改):走本服务端代理,前端不再直连 api.open-meteo.com。
-    // 依据:国内实测 open-meteo 首包 8.38s 直接超时(第二次才 1.81s),失败时桌宠只能干说
-    // 「天气服务打不开」;同一时刻中国气象局 /api/now 0.18s。服务端因此改为
-    // 中国气象局优先、Open-Meteo 兜底,并缓存 10 分钟(见 nav/pet_weather.py)。
-    function petWeatherCacheRead(key) {
+    // 天气实况走本服务端代理（气象局优先、Open-Meteo 兜底、缓存 10 分钟），前端不直连上游。
+    // 天气前端状态层(2026-12-18):
+    //  - 多城市快照存 localStorage(navPetWxCacheV2)，按坐标最多留 PET_WX_CACHE_MAX 城；
+    //  - 同城市单在途；切城后旧响应丢弃；先缓存后后台刷新，30 分钟内新鲜、12 小时内可顶旧值。
+    const PET_WX_LS = 'navPetWxCacheV2';
+    const PET_WX_FRESH_MS = 30 * 60000;
+    const PET_WX_STALE_MS = 12 * 3600000;
+    const PET_WX_CACHE_MAX = 6;
+    // 气象预警主动播报(2026-12-18 P14):记每城最近一次已播报的预警 id 与巡检时间,同一条预警只冒一次泡
+    const PET_WX_ALARM_LS = 'navPetWxAlarmSeenV1';
+    const PET_WX_ALARM_GAP = 20 * 60000;
+    let petWxAlarmAt = 0, petWxAlarmBusy = false;
+    let petWxInflight = {};   // cacheKey → 在途 Promise:同一城市只允许一个在途请求
+    function petWxMapRead() {
         try {
-            const c = JSON.parse(sessionStorage.getItem('navPetWxCache') || 'null');
-            return (c && c.city === key) ? c : null;
-        } catch (e) { return null; }
+            const m = JSON.parse(localStorage.getItem(PET_WX_LS) || 'null');
+            return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+        } catch (e) { return {}; }
+    }
+    function petWxMapWrite(m) {
+        try { localStorage.setItem(PET_WX_LS, JSON.stringify(m)); } catch (e) { /* 存不了就算了 */ }
+    }
+    function petWeatherCacheRead(key) {
+        const c = petWxMapRead()[key];
+        // 只认带时间戳的条目(防旧版本/手改脏数据)
+        if (!c || typeof c !== 'object' || typeof c.t !== 'number') return null;
+        return c;
+    }
+    function petWeatherCacheWrite(key, snap) {
+        if (!key) return;
+        const m = petWxMapRead();
+        m[key] = snap;
+        // 超量按时间从旧到新裁:只留最近用过的几个城市
+        const keys = Object.keys(m).sort(function(a, b) { return (m[b].t || 0) - (m[a].t || 0); });
+        for (let i = PET_WX_CACHE_MAX; i < keys.length; i++) delete m[keys[i]];
+        petWxMapWrite(m);
     }
     // 缓存键:有坐标就按坐标(0.01° 精度),没坐标按城市名 —— IP 定位和手动选城不会互相串
     function petWxKey(p) {
         if (petGeoValid(p)) return petGeoNum(p.lat).toFixed(2) + ',' + petGeoNum(p.lon).toFixed(2);
         return String((p && p.name) || localStorage.getItem('navPetCity') || '广州').trim() || '广州';
     }
-    function petWeatherFromServer(city, lat, lon, placeLabel, geo, cacheKey) {
+    function petWeatherFromServer(city, lat, lon, placeLabel, geo, cacheKey, fresh) {
         if (!petGeoValid({lat: lat, lon: lon})) return Promise.reject(new Error('bad coords'));
-        const q = '?lat=' + petGeoNum(lat) + '&lon=' + petGeoNum(lon) + '&name=' + encodeURIComponent(city || '');
-        return petFetchJson(PET_AI_URLS.weather + q, 16000)
+        const key = cacheKey || petWxKey({ lat: lat, lon: lon });
+        const silent = !!(geo && geo.quiet);   // 搜索框右侧胶囊静默刷新:只落缓存不弹气泡(P21)
+        // 手动刷新(fresh)不搭在途便车:要的就是重新打一次;普通调用仍单在途防重复
+        if (!fresh && petWxInflight[key]) return petWxInflight[key];   // 同一城市单在途:重复调用不再打上游
+        const q = '?lat=' + petGeoNum(lat) + '&lon=' + petGeoNum(lon) + '&name=' + encodeURIComponent(city || '')
+            + (fresh ? '&fresh=1' : '');
+        const p = petFetchJson(PET_AI_URLS.weather + q, 16000)
             .then(function(res) {
                 const wx = res && res.weather;
                 if (!res || res.status !== 'ok' || !wx) throw new Error('no weather');
@@ -1291,16 +1503,32 @@ jQuery(function ($) {
                 const feels = (typeof wx.feels === 'number') ? Math.round(wx.feels) : NaN;
                 const windKmh = (typeof wx.windKmh === 'number') ? Math.round(wx.windKmh) : NaN;
                 const obs = String(wx.obs || '');
-                try { sessionStorage.setItem('navPetWxCache', JSON.stringify(
-                    { t: Date.now(), city: cacheKey || city || '', place: place, temp: temp, feels: feels,
-                      text: text, windKmh: windKmh, obs: obs })); } catch (e) { /* 存不了就算了 */ }
-                petWeatherShow(place, temp, feels, text, windKmh, obs, { lat: petGeoNum(lat), lon: petGeoNum(lon) });
-            });
+                const humidity = (typeof wx.humidity === 'number') ? Math.round(wx.humidity) : null;
+                const stale = !!wx.stale;   // 服务端 stale-if-error 顶上的 12 小时内旧快照
+                // 回来的路上切了城市/换了选择:旧城市结果直接丢,别覆盖当前页面
+                if (key !== petWxKey(petGeoSaved() || {})) return;
+                if (!stale) {
+                    const snap = { t: Date.now(), place: place, temp: temp, feels: feels,
+                                   humidity: humidity, text: text, windKmh: windKmh, obs: obs };
+                    if (Array.isArray(wx.days) && wx.days.length) snap.days = wx.days;   // 七日预报留给天气卡片
+                    snap.alarms = Array.isArray(wx.alarms) ? wx.alarms.slice(0, 6) : [];   // 气象预警(P3):新快照总覆盖,旧的过期不残留
+                    petWeatherCacheWrite(key, snap);
+                    // 天气卡片开着:实况刷新回来了顺手重画一次,并补拉还没拿到的预报(2026-12-18 P10)
+                    if (petWxCardModal && petWxCardModal.classList.contains('show')) petWxCardSync();
+                    petWxChipRender();   // 搜索框右侧胶囊同步(P21)
+                }
+                if (!silent) petWeatherShow(place, temp, feels, text, windKmh, obs, { lat: petGeoNum(lat), lon: petGeoNum(lon) }, stale);
+            })
+            .finally(function() { if (petWxInflight[key] === p) delete petWxInflight[key]; });
+        petWxInflight[key] = p;
+        return p;
     }
     // 地名解析链路(省市列表之外的手输城市):解析结果与输入去后缀一致就按输入显示;
     // 不一致(重名消歧)展示「输入→解析到哪」,一眼看出对不对。
     function petWeatherByCity(city) {
-        return petFetchJson(PET_AI_URLS.petGeo + '?name=' + encodeURIComponent(city))
+        const gkey = 'geo:' + city;
+        if (petWxInflight[gkey]) return petWxInflight[gkey];   // 同一地名解析也只留一个在途
+        const p = petFetchJson(PET_AI_URLS.petGeo + '?name=' + encodeURIComponent(city))
             .then(function(g) {
                 if (!g || g.status !== 'ok' || !petGeoValid(g.place)) {
                     const msg = (g && g.message) || ('没找到「' + city + '」');
@@ -1315,24 +1543,34 @@ jQuery(function ($) {
                 // 解析结果存本机:下次直接按坐标取天气,不再打一次 Nominatim(1 req/s 的配额省着用)
                 petGeoSave(city, p.lat, p.lon, 'geo');
                 return petWeatherFromServer(city, p.lat, p.lon, place,
-                                            { lat: p.lat, lon: p.lon }, city);
-            });
+                                            { lat: p.lat, lon: p.lon },
+                                            petWxKey({ lat: p.lat, lon: p.lon }));
+            })
+            .finally(function() { if (petWxInflight[gkey] === p) delete petWxInflight[gkey]; });
+        petWxInflight[gkey] = p;
+        return p;
     }
     function petWeather() {
         const saved = petGeoSaved();
         const ckey = petWxKey(saved || {});
         const cache = petWeatherCacheRead(ckey);
-        if (cache && Date.now() - cache.t < 30 * 60000) {
+        const now = Date.now();
+        // 1) 先上缓存:30 分钟内的新鲜值直接展示,不再联网
+        if (cache && now - cache.t < PET_WX_FRESH_MS) {
             petWeatherShow(cache.place, cache.temp, cache.feels, cache.text, cache.windKmh, cache.obs);
             return;
         }
-        // 服务抽风时的统一出口:12 小时内的旧数据先顶上并标「非实时」,没有才报打不开
+        if (petWxInflight[ckey]) return;   // 同城市已有在途请求:重复点「天气」不再打上游
+        // 2) 过期但还在 12 小时内的旧值:先标「非实时」顶上,随后后台刷新(拿到新值会覆盖气泡)
+        let showedOld = false;
+        if (cache && now - cache.t < PET_WX_STALE_MS) {
+            petWeatherShow(cache.place, cache.temp, cache.feels, cache.text,
+                           cache.windKmh, cache.obs, null, true);
+            showedOld = true;
+        }
+        // 服务抽风时的统一出口:旧值已经顶上了就别再盖一句「打不开」;没有旧值才报错
         const fail = function() {
-            if (cache && Date.now() - cache.t < 12 * 3600000) {
-                petWeatherShow(cache.place, cache.temp, cache.feels, cache.text,
-                               cache.windKmh, cache.obs, null, true);
-                return;
-            }
+            if (showedOld) return;
             petSay('天气服务打不开(需要联网),稍后再试吧', 3000);
         };
         if (saved) {   // 中国城市列表选的 / 上次定位留下的:经纬度直接用,不查地名
@@ -1340,7 +1578,17 @@ jQuery(function ($) {
                                  { lat: saved.lat, lon: saved.lon }, ckey).catch(fail);
             return;
         }
-        // 没存过(或旧值非法已清掉):先按出口 IP 定位 —— 这是「没选城市就写死广州」的补丁
+        // 设置里手输过城市(经纬度已被清):按名字解析,别先走 IP 定位把用户输入覆盖掉
+        const namedCity = (localStorage.getItem('navPetCity') || '').trim();
+        if (namedCity) {
+            petSay('我看看「' + namedCity + '」的天气…', 1600);
+            petWeatherByCity(namedCity).catch(function(err) {
+                if (err && err.geoFail) return;   // 地名解析已给过提示
+                fail();
+            });
+            return;
+        }
+        // 没存过(或旧值非法已清掉,也没手输城市):先按出口 IP 定位 —— 这是「没选城市就写死广州」的补丁
         petSay('我先看看你在哪…', 1600);
         petLocateByIp()
             .then(function(geo) {
@@ -1355,6 +1603,471 @@ jQuery(function ($) {
                 if (err && err.geoFail) return;   // 地名解析已给过提示
                 fail();
             });
+    }
+    // ===== 天气卡片(2026-12-18 P2):七日高低温带 / 未来 24 小时 / 日出日落弧线 =====
+    // 实况读 navPetWxCacheV2，预报读 /api/nav/pet-forecast/（服务端缓存 30 分钟）；图标全部内联 SVG + --nav-wx-* 变量。
+    const PET_WX_FC_LS = 'navPetWxFcCacheV1';
+    const PET_WX_FC_TTL = 30 * 60000;
+    let petWxCardModal = null;
+    let petWxCardView = 'daily';   // daily | hourly | sun
+    let petWxCardFc = null;        // 当前城市预报(本机缓存或接口返回)
+    let petWxCardFcKey = '';
+    let petWxCardFcLoading = false;
+    let petWxBrief = null;         // 最近一次 brief(空气/预警),由 petWeatherBrief 写入,卡片按城市键取用
+    let petWxCardErr = '';         // 卡片空态时的失败提示(没有本机快照且预报也拉不到)
+    const PET_WX_VIEW_LS = 'navPetWxViewV1';   // 记住上次看的页签(P8),下次打开直接落在那一页
+    function petWxEsc(s) {
+        return String(s == null ? '' : s).replace(/[&<>"']/g, function(c) {
+            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+        });
+    }
+    function petWxFcMapRead() {
+        try {
+            const m = JSON.parse(localStorage.getItem(PET_WX_FC_LS) || 'null');
+            return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+        } catch (e) { return {}; }
+    }
+    function petWxFcRead(key) {
+        const c = petWxFcMapRead()[key];
+        if (!c || typeof c !== 'object' || typeof c.t !== 'number') return null;
+        return (Date.now() - c.t < PET_WX_FC_TTL) ? c.fc : null;
+    }
+    function petWxFcWrite(key, fc) {
+        if (!key || !fc) return;
+        const m = petWxFcMapRead();
+        m[key] = { t: Date.now(), fc: fc };
+        const keys = Object.keys(m).sort(function(a, b) { return (m[b].t || 0) - (m[a].t || 0); });
+        for (let i = PET_WX_CACHE_MAX; i < keys.length; i++) delete m[keys[i]];
+        try { localStorage.setItem(PET_WX_FC_LS, JSON.stringify(m)); } catch (e) { /* 存不了就算了 */ }
+    }
+    // 天气文字 → 图标种类(按文字分,不按来源码表:cma 的 dayCode 和 open-meteo 的 WMO 码不是同一张表)
+    function petWxKind(text, isDay) {
+        const s = String(text || '');
+        if (s.indexOf('雷') >= 0 || s.indexOf('冰雹') >= 0) return 'thunder';
+        if (s.indexOf('雪') >= 0 || s.indexOf('粒') >= 0) return 'snow';
+        if (s.indexOf('雨') >= 0) return 'rain';
+        if (s.indexOf('雾') >= 0 || s.indexOf('霾') >= 0) return 'fog';
+        if (s.indexOf('云') >= 0 || s.indexOf('阴') >= 0) return 'cloud';
+        return isDay === false ? 'moon' : 'sun';
+    }
+    function petWxIcon(kind, cls) {
+        const inner = ({
+            sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/>',
+            moon: '<path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z"/>',
+            cloud: '<path d="M7 18h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6 11.2 3.5 3.5 0 0 0 7 18z"/>',
+            rain: '<path d="M7 15h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6 8.2 3.5 3.5 0 0 0 7 15z"/><path d="M8 18v2M12 18v3M16 18v2"/>',
+            snow: '<path d="M7 14h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6 7.2 3.5 3.5 0 0 0 7 14z"/><circle cx="8" cy="19" r="1"/><circle cx="12" cy="20" r="1"/><circle cx="16" cy="19" r="1"/>',
+            thunder: '<path d="M7 14h10a4 4 0 0 0 .6-7.96A6 6 0 0 0 6 7.2 3.5 3.5 0 0 0 7 14z"/><path d="M13 15l-2 4h3l-2 4"/>',
+            fog: '<path d="M4 8h16M3 12h18M5 16h14M8 20h8"/>'
+        })[kind] || '';
+        return '<svg class="nav-wx-ico nav-wx-ico--' + kind + (cls ? ' ' + cls : '') +
+            '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"' +
+            ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + inner + '</svg>';
+    }
+    function petWxCardCtx() {
+        const saved = petGeoSaved();
+        const key = petWxKey(saved || {});
+        return { saved: saved, key: key, snap: petWeatherCacheRead(key) };
+    }
+    function petWxCardBuild() {
+        petWxCardModal = document.createElement('div');
+        petWxCardModal.id = 'navPetWeatherModal';
+        petWxCardModal.className = 'modal';
+        // 2026-12-18 P19:补上 dialog 语义(兼容层不给弹窗加 role),读屏能报出「对话框」并用标题当名字
+        petWxCardModal.setAttribute('role', 'dialog');
+        petWxCardModal.setAttribute('aria-modal', 'true');
+        petWxCardModal.setAttribute('aria-labelledby', 'navWxTitle');
+        // 带 data-keep-max-width：bootstrap-shim 会在弹窗隐藏时把 min()/clamp() 的 max-width 量成 100px 并写死内联宽度，
+        // 导致桌面卡片被压窄；标记后宽度/最大宽度全交给 CSS。
+        petWxCardModal.setAttribute('data-keep-max-width', '1');
+        petWxCardModal.tabIndex = -1;
+        petWxCardModal.innerHTML =
+            '<div class="modal-dialog modal-dialog-centered nav-wx-dlg"><div class="modal-content">' +
+            '<div class="modal-header"><h6 class="modal-title" id="navWxTitle">🌤 天气<span id="navWxPlace" class="nav-wx-place"></span><span id="navWxStamp" class="nav-wx-stamp"></span></h6>' +
+            '<button type="button" class="nav-wx-refresh" id="navWxRefresh" title="刷新天气" aria-label="刷新天气">' +
+            '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+            '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg></button>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+            '<div class="modal-body nav-wx-bodywrap">' +
+            '<div id="navWxAlarms" class="nav-wx-alarms"></div>' +
+            '<div id="navWxHero" class="nav-wx-hero"></div>' +
+            '<div class="nav-wx-tabs" id="navWxTabs" role="tablist">' +
+            '<button type="button" class="nav-wx-tab" data-wx-view="daily" role="tab" aria-controls="navWxBody">七日预报</button>' +
+            '<button type="button" class="nav-wx-tab" data-wx-view="hourly" role="tab" aria-controls="navWxBody">未来 24 小时</button>' +
+            '<button type="button" class="nav-wx-tab" data-wx-view="sun" role="tab" aria-controls="navWxBody">日出日落</button>' +
+            '</div>' +
+            '<div id="navWxBody" class="nav-wx-body" role="tabpanel" aria-live="polite"></div>' +
+            '</div></div></div>';
+        document.body.appendChild(petWxCardModal);
+        petWxCardModal.querySelector('#navWxTabs').addEventListener('click', function(e) {
+            const b = e.target.closest('[data-wx-view]');
+            if (!b) return;
+            petWxCardSetView(b.getAttribute('data-wx-view'));
+        });
+        petWxCardModal.querySelector('#navWxRefresh').addEventListener('click', petWxCardRefresh);
+        // 键盘 ←/→ 在三页签之间切换(role=tab 的可访问性标配)
+        petWxCardModal.querySelector('#navWxTabs').addEventListener('keydown', function(e) {
+            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+            const order = ['daily', 'hourly', 'sun'];
+            let i = order.indexOf(petWxCardView);
+            i = (i + (e.key === 'ArrowRight' ? 1 : order.length - 1)) % order.length;
+            e.preventDefault();
+            petWxCardSetView(order[i]);
+            const btns = petWxCardModal.querySelectorAll('[data-wx-view]');
+            for (let k = 0; k < btns.length; k++) {
+                if (btns[k].getAttribute('data-wx-view') === petWxCardView && btns[k].focus) btns[k].focus();
+            }
+        });
+    }
+    // 逐小时条鼠标拖拽横滚(触屏走原生惯性滚动,不抢):手机上手指滑,桌面上按住拖
+    function petWxScrollDrag(el) {
+        if (!el || el._wxDrag) return;
+        el._wxDrag = true;
+        el.addEventListener('pointerdown', function(e) {
+            if (e.pointerType === 'touch' || e.button > 0) return;
+            el._wxDragAt = { x: e.clientX, left: el.scrollLeft };
+            el.classList.add('is-drag');
+            try { el.setPointerCapture(e.pointerId); } catch (err) { /* 老内核没有指针捕获,照样能拖 */ }
+        });
+        el.addEventListener('pointermove', function(e) {
+            const d = el._wxDragAt;
+            if (!d) return;
+            el.scrollLeft = d.left - (e.clientX - d.x);
+        });
+        function end() { el._wxDragAt = null; el.classList.remove('is-drag'); }
+        el.addEventListener('pointerup', end);
+        el.addEventListener('pointercancel', end);
+    }
+    function petWeatherCardOpen() {
+        if (!petWxCardModal) petWxCardBuild();
+        try {   // 还原上次看的页签;脏值/没存过就保持「七日预报」
+            const lastView = localStorage.getItem(PET_WX_VIEW_LS);
+            if (lastView === 'daily' || lastView === 'hourly' || lastView === 'sun') petWxCardView = lastView;
+        } catch (e) {}
+        bootstrap.Modal.getOrCreateInstance(petWxCardModal).show();
+        const ctx = petWxCardCtx();
+        petWxCardFcKey = ctx.key;
+        petWxCardFc = petWxFcRead(ctx.key);
+        petWxCardErr = '';
+        petWxCardRender();
+        if (!petWxCardFc) petWxCardFetch(ctx);   // 本机 30 分钟内有预报就不重复打
+    }
+    function petWxCardSetView(v) {
+        if (['daily', 'hourly', 'sun'].indexOf(v) < 0) v = 'daily';   // 白名单:localStorage 里的脏值不认
+        petWxCardView = v;
+        try { localStorage.setItem(PET_WX_VIEW_LS, v); } catch (e) { /* 存不了只影响下次默认页 */ }
+        petWxCardRender();
+    }
+    // 实况落盘/城市变化后对一遍卡片(2026-12-18 P10):卡片开着时重画 + 该城市还没有预报就补拉。
+    // 场景:首次用 IP 定位(打开卡片时 ctx.saved 还是空)或命令面板/气泡链路先到实况,预报之后才跟上。
+    function petWxCardSync() {
+        if (!petWxCardModal || !petWxCardModal.classList.contains('show')) return;
+        const ctx = petWxCardCtx();
+        if (ctx.key !== petWxCardFcKey) { petWxCardFcKey = ctx.key; petWxCardFc = petWxFcRead(ctx.key); }
+        petWxCardRender();
+        if (!petWxCardFc) petWxCardFetch(ctx);
+    }
+    function petWxCardSetLoading(on) {
+        if (!petWxCardModal) return;
+        const btn = petWxCardModal.querySelector('#navWxRefresh');
+        if (btn && btn.classList) btn.classList.toggle('is-spin', !!on);
+    }
+    function petWxCardFetch(ctx, fresh) {
+        if (!ctx.saved || petWxCardFcLoading || !PET_AI_URLS.forecast) return;
+        petWxCardFcLoading = true;
+        petWxCardErr = '';
+        petWxCardSetLoading(true);
+        const lat = petGeoNum(ctx.saved.lat), lon = petGeoNum(ctx.saved.lon);
+        // 带 name:境外预报源挂掉时,后端降级预报靠它命中实况同源的 CMA 缓存(2026-12-18 P4)
+        // fresh=1:手动刷新,后端跳过 30 分钟缓存重取(2026-12-18 P6)
+        const nm = String(ctx.saved.name || '').trim();
+        // 2026-12-18 P19:预算从 12s 放到 16s —— 后端最坏路径是 Open-Meteo 两次 4s 超时 + 气象局降级兜底
+        // (冷缓存还要拉一次站点表),12s 会在降级预报回来前先把浏览器侧掐断,用户只看到「暂时取不到」
+        petFetchJson(PET_AI_URLS.forecast + '?lat=' + lat + '&lon=' + lon + '&name=' + encodeURIComponent(nm) + (fresh ? '&fresh=1' : ''), 16000)
+            .then(function(res) {
+                if (!res || res.status !== 'ok' || !res.forecast) throw new Error('no forecast');
+                if (ctx.key !== petWxCardFcKey) return;   // 期间切了城市:丢弃
+                petWxCardFc = res.forecast;
+                // 服务端 stale-if-error 顶上的旧预报(标了 stale)照常展示,但不落本机新鲜缓存(2026-12-18 P10)
+                if (!res.forecast.stale) petWxFcWrite(ctx.key, res.forecast);
+                petWxCardRender();
+            })
+            .catch(function() {
+                /* 预报缺了:实况与本地快照照常看,不打断;连快照都没有时才落一条失败提示(P11) */
+                if (!petWxCardCtx().snap) {
+                    petWxCardErr = '天气暂时取不到,检查网络后点右上角 ↻ 再试一次。';
+                    petWxCardRender();
+                }
+            })
+            .finally(function() {
+                petWxCardFcLoading = false;
+                petWxCardSetLoading(false);
+                // 成功时上面已重画过;失败(或城市刚切走)且卡片还开着、依旧没有预报,补一次重画,
+                // 把「正在获取预报…」换成「暂时取不到」,不会一直停在加载文案上(P13)
+                if (!petWxCardFc && petWxCardModal && petWxCardModal.classList.contains('show')) petWxCardRender();
+            });
+    }
+    // 手动刷新(2026-12-18 P6):预报 + 实况一起重拉,分别绕过本机缓存/服务端缓存;失败都保留旧值不清屏
+    function petWxCardRefresh() {
+        const ctx = petWxCardCtx();
+        if (!ctx.saved) { petWeather(); return; }   // 还没定位到城市:走原来的定位 + 取天气链路
+        // 手动刷新不预先清缓存：旧预报留在屏上，新预报回来才覆盖，失败则原样保留。
+        petWxCardFcKey = ctx.key;
+        petWxCardFetch(ctx, true);
+        petWeatherFromServer(ctx.saved.name, ctx.saved.lat, ctx.saved.lon, null,
+                             { lat: ctx.saved.lat, lon: ctx.saved.lon }, ctx.key, true)
+            .catch(function() { /* 刷新失败:旧的照常显示,不清屏 */ });
+        petWeatherBrief(ctx.saved, '', true, true);   // 空气/预警也一起刷(P8),静默不弹第二行气泡
+    }
+    function petWxCardRender() {
+        if (!petWxCardModal) return;
+        const ctx = petWxCardCtx();
+        const snap = ctx.snap;
+        const fc = petWxCardFc;
+        const placeEl = petWxCardModal.querySelector('#navWxPlace');
+        const stampEl = petWxCardModal.querySelector('#navWxStamp');
+        const alarmsEl = petWxCardModal.querySelector('#navWxAlarms');
+        const heroEl = petWxCardModal.querySelector('#navWxHero');
+        const bodyEl = petWxCardModal.querySelector('#navWxBody');
+        // 预警条取快照与巡检 petWxBrief 中较新的一份（各带写入时间 t），过期/新预警能及时反映。
+        const bfAlarm = (petWxBrief && petWxBrief.key === ctx.key) ? petWxBrief : null;
+        const alarmsShow = (bfAlarm && Array.isArray(bfAlarm.alarms) && (bfAlarm.t || 0) >= (snap.t || 0))
+            ? bfAlarm.alarms : (snap && snap.alarms);
+        alarmsEl.innerHTML = petWxAlarmStrip(alarmsShow);
+        placeEl.textContent = (snap && snap.place) || (ctx.saved && ctx.saved.name) || '';
+        const stamps = [];
+        if (snap && snap.obs) stamps.push(snap.obs + ' 观测');
+        if (snap && typeof snap.t === 'number') {
+            const d = new Date(snap.t);
+            stamps.push('更新 ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2));
+            if (Date.now() - snap.t >= PET_WX_FRESH_MS) stamps.push('非实时(缓存)');
+        }
+        if (fc && fc.stale) stamps.push('预报为缓存');   // 预报是服务端 stale 旧值(2026-12-18 P10)
+        stampEl.textContent = stamps.join(' · ');
+        Array.prototype.forEach.call(petWxCardModal.querySelectorAll('[data-wx-view]'), function(b) {
+            const on = b.getAttribute('data-wx-view') === petWxCardView;
+            b.classList.toggle('is-on', on);
+            b.setAttribute('aria-selected', on ? 'true' : 'false');
+            b.tabIndex = on ? 0 : -1;   // 漫游 tabindex:Tab 键只停在当前页签上,←/→ 切
+        });
+        if (!snap) {
+            heroEl.innerHTML = '<div class="nav-wx-empty">' + (petWxCardErr || (ctx.saved || localStorage.getItem('navPetCity')
+                ? '正在获取天气…' : '还没定位到城市:去桌宠设置里选个城市,或让桌宠问问天气。')) + '</div>';
+            bodyEl.innerHTML = '';
+            return;
+        }
+        const days = (fc && fc.days && fc.days.length) ? fc.days : (snap.days || []);
+        const today = days[0] || {};
+        const hi = (typeof today.tmax === 'number') ? today.tmax : null;
+        const lo = (typeof today.tmin === 'number') ? today.tmin : null;
+        const brief = (petWxBrief && petWxBrief.key === ctx.key) ? petWxBrief : null;
+        const aqi = (brief && brief.aqi && typeof brief.aqi.value === 'number') ? brief.aqi : null;
+        // 空气指标按国标档位上色(优/良/轻度·中度/重度及以上),悬浮提示补 PM2.5(2026-12-18 P9)
+        const aqiLabel = aqi ? String(aqi.label || '') : '';
+        const aqiCls = !aqi ? '' : aqiLabel.indexOf('优') >= 0 ? 'nav-wx-mval--good'
+            : aqiLabel.indexOf('良') >= 0 ? 'nav-wx-mval--ok'
+            : (aqiLabel.indexOf('轻度') >= 0 || aqiLabel.indexOf('中度') >= 0) ? 'nav-wx-mval--bad' : 'nav-wx-mval--very';
+        const aqiTip = !aqi ? '' : ((typeof aqi.pm25 === 'number' ? 'PM2.5 ' + aqi.pm25 + ' µg/m³' : '空气质量 ' + aqiLabel));
+        heroEl.innerHTML =
+            '<div class="nav-wx-hero-main">' +
+            '<div class="nav-wx-hero-temp">' + Math.round(snap.temp) + '<span class="nav-wx-deg">°</span></div>' +
+            '<div class="nav-wx-hero-info"><div class="nav-wx-hero-text">' + petWxEsc(snap.text || '') + '</div>' +
+            ((hi !== null && lo !== null) ? '<div class="nav-wx-hero-hilo">' + lo + '° ~ ' + hi + '°</div>' : '') +
+            '</div></div>' +
+            '<div class="nav-wx-hero-ico">' + petWxIcon(petWxKind(snap.text, true), 'nav-wx-ico--xl') + '</div>' +
+            '<div class="nav-wx-metrics">' +
+            petWxMetric('体感', (typeof snap.feels === 'number' && !isNaN(snap.feels)) ? snap.feels + '°' : '—') +
+            petWxMetric('湿度', (typeof snap.humidity === 'number') ? snap.humidity + '%' : '—') +
+            petWxMetric('风', (typeof snap.windKmh === 'number' && !isNaN(snap.windKmh)) ? petWindBeaufort(snap.windKmh) + ' 级' : '—') +
+            (aqi ? petWxMetric('空气', aqiLabel + ' ' + aqi.value, aqiTip, aqiCls)
+                 : petWxMetric('观测', snap.obs || '—')) +   // 观测时间标题栏已有,有空气质量时这格给它
+            '</div>';
+        const fcWait = !fc && petWxCardFcLoading;   // 预报请求在途且本机没缓存(P13)
+        if (petWxCardView === 'hourly') bodyEl.innerHTML = petWxCardHourly(fc, fcWait);
+        else if (petWxCardView === 'sun') bodyEl.innerHTML = petWxCardSun(fc, fcWait);
+        else bodyEl.innerHTML = petWxCardDaily(days, fcWait);
+        // 切页轻入场(0.24s,scale .96→1);先摘类再强制重排,连续切页每次都重播
+        bodyEl.classList.remove('is-enter');
+        void bodyEl.offsetWidth;
+        bodyEl.classList.add('is-enter');
+        if (petWxCardView === 'hourly') petWxScrollDrag(bodyEl.querySelector('.nav-wx-hours'));
+    }
+    // 气象预警条(2026-12-18 P3):中国气象局 view.alarm(县/市/省台的多条预警全列出来,按严重程度排好)。
+    // severity 只认 red/orange/yellow/blue 四个白名单值,其他一律按蓝色画,防脏数据拼坏 class。
+    function petWxAlarmStrip(alarms) {
+        if (!Array.isArray(alarms) || !alarms.length) return '';
+        return alarms.slice(0, 4).map(function(a) {
+            if (!a || typeof a !== 'object') return '';
+            const sev = ['red', 'orange', 'yellow', 'blue'].indexOf(a.severity) >= 0 ? a.severity : 'blue';
+            return '<div class="nav-wx-alarm nav-wx-alarm--' + sev + '">' +
+                '<svg class="nav-wx-alarm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
+                '<path d="M12 3.5L22 20H2z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>' +
+                '<div class="nav-wx-alarm-txt"><div class="nav-wx-alarm-title">' + petWxEsc(a.title || '气象预警') + '</div>' +
+                (a.effective ? '<div class="nav-wx-alarm-time">' + petWxEsc(a.effective) + ' 发布</div>' : '') +
+                '</div></div>';
+        }).join('');
+    }
+    function petWxMetric(label, val, tip, cls) {
+        return '<div class="nav-wx-metric"' + (tip ? ' title="' + petWxEsc(tip) + '"' : '') + '>' +
+            '<span class="nav-wx-mlabel">' + label + '</span>' +
+            '<span class="nav-wx-mval' + (cls ? ' ' + cls : '') + '">' + petWxEsc(val) + '</span></div>';
+    }
+    function petWxDayLabel(i, date) {
+        if (i === 0) return '今天';
+        if (i === 1) return '明天';
+        const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));
+        if (!m) return '';
+        const d = new Date(+m[1], +m[2] - 1, +m[3]);
+        return isNaN(d.getTime()) ? '' : '周' + '日一二三四五六'.charAt(d.getDay());
+    }
+    function petWxCardDaily(days, loading) {
+        if (!days || !days.length) {
+            if (loading) return petWxCardPending();
+            return '<div class="nav-wx-empty">七日预报暂时取不到,稍后再试。</div>';
+        }
+        let lo = Infinity, hi = -Infinity;
+        days.forEach(function(d) {
+            if (typeof d.tmin === 'number' && d.tmin < lo) lo = d.tmin;
+            if (typeof d.tmax === 'number' && d.tmax > hi) hi = d.tmax;
+        });
+        if (!isFinite(lo) || !isFinite(hi)) return '<div class="nav-wx-empty">七日预报暂时取不到,稍后再试。</div>';
+        const span = Math.max(1, hi - lo);
+        return '<div class="nav-wx-days">' + days.map(function(d, i) {
+            const tmin = typeof d.tmin === 'number' ? d.tmin : null;
+            const tmax = typeof d.tmax === 'number' ? d.tmax : null;
+            let band = '';
+            if (tmin !== null && tmax !== null) {
+                const left = Math.max(0, Math.min(100, Math.round((tmin - lo) / span * 100)));
+                const width = Math.max(6, Math.min(100 - left, Math.round((tmax - tmin) / span * 100)));
+                band = '<span class="nav-wx-band" style="left:' + left + '%;width:' + width + '%"></span>';
+            }
+            const rainPct = (typeof d.rain === 'number' && d.rain >= 20) ? d.rain : null;
+            const rain = rainPct !== null
+                ? '<span class="nav-wx-dayrain">' + rainPct + '%</span>' : '';
+            // 悬浮提示:白天/夜间转场、温差区间、降水 —— 手机上没有 hover 也不影响布局
+            const tip = [petWxDayLabel(i, d.date),
+                (d.text || '') + ((d.nightText && d.nightText !== d.text) ? '转' + d.nightText : ''),
+                (tmin !== null && tmax !== null) ? (tmin + '~' + tmax + '°') : '',
+                rainPct !== null ? ('降水 ' + rainPct + '%') : ''].filter(Boolean).join(' · ');
+            return '<div class="nav-wx-day" title="' + petWxEsc(tip) + '">' +
+                '<span class="nav-wx-daylab">' + petWxEsc(petWxDayLabel(i, d.date)) + '</span>' +
+                '<span class="nav-wx-dayico">' + (d.text ? petWxIcon(petWxKind(d.text, true), 'nav-wx-ico--sm') : '') + '</span>' +
+                '<span class="nav-wx-daytxt">' + petWxEsc(d.text || '') + '</span>' +
+                '<span class="nav-wx-lo">' + (tmin === null ? '—' : tmin + '°') + '</span>' +
+                '<span class="nav-wx-track">' + band + '</span>' +
+                '<span class="nav-wx-hi">' + (tmax === null ? '—' : tmax + '°') + '</span>' +
+                '<span class="nav-wx-dayrain-slot">' + rain + '</span></div>';
+        }).join('') + '</div>' +
+        '<div class="nav-wx-note">高低温带按七天统一刻度;降水概率低于 20% 不显示。</div>';
+    }
+    // 预报还在路上的占位(P13):此前加载中直接落到「暂时取不到」,点快一点会先看到一句吓人的报错
+    function petWxCardPending() {
+        return '<div class="nav-wx-empty nav-wx-loading" role="status">正在获取预报…</div>';
+    }
+    function petWxCardHourly(fc, loading) {
+        const hs = (fc && fc.hourly) || [];
+        if (!hs.length) {
+            if (!fc && loading) return petWxCardPending();
+            return '<div class="nav-wx-empty">' + (fc && fc.source === 'cma-fallback'
+                ? '逐小时预报源暂时连不上;七日高低温带和日出日落已用本地推算顶上,稍后会自动重试。'
+                : '逐小时预报暂时取不到,稍后再试。') + '</div>';
+        }
+        // 「现在」列按 tzOffset + 本机时钟算出当地当前整点去匹配 hourly[].time；缺 tzOffset 退回第一列，找不到匹配不硬贴。
+        const curH = petWxNowHour(fc);
+        let nowIdx = 0;
+        if (curH) {
+            nowIdx = -1;
+            for (let k = 0; k < hs.length; k++) {
+                if (String(hs[k].time || '').slice(0, 5) === curH) { nowIdx = k; break; }
+            }
+        }
+        return '<div class="nav-wx-hours">' + hs.map(function(h, i) {
+            const isNow = i === nowIdx;
+            const rainPct = (typeof h.rain === 'number' && h.rain >= 20) ? h.rain : null;
+            const rain = rainPct !== null
+                ? '<span class="nav-wx-hr-rain">' + rainPct + '%</span>' : '<span class="nav-wx-hr-rain"></span>';
+            const tip = [isNow ? '现在' : (h.time || ''), h.text || '',
+                typeof h.temp === 'number' ? h.temp + '°' : '',
+                rainPct !== null ? ('降水 ' + rainPct + '%') : '',
+                (typeof h.windKmh === 'number' && !isNaN(h.windKmh)) ? (petWindBeaufort(h.windKmh) + ' 级风') : ''
+            ].filter(Boolean).join(' · ');
+            return '<div class="nav-wx-hr' + (isNow ? ' is-now' : '') + '" title="' + petWxEsc(tip) + '">' +
+                '<span class="nav-wx-hr-t">' + (isNow ? '现在' : petWxEsc(h.time || '')) + '</span>' +
+                '<span class="nav-wx-hr-ico">' + petWxIcon(petWxKind(h.text, h.isDay !== false), '') + '</span>' +
+                '<span class="nav-wx-hr-temp">' + (typeof h.temp === 'number' ? h.temp + '°' : '—') + '</span>' + rain + '</div>';
+        }).join('') + '</div><div class="nav-wx-note">从当前小时起未来 24 小时(当地时间)。</div>';
+    }
+    function petWxToMin(hm) {
+        const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || ''));
+        return m ? (+m[1]) * 60 + (+m[2]) : null;
+    }
+    function petWxDur(min) {
+        if (min == null || min < 0) return '';
+        const h = Math.floor(min / 60), m = Math.round(min % 60);
+        if (h && m) return h + ' 小时 ' + m + ' 分';
+        if (h) return h + ' 小时';
+        return Math.max(1, m) + ' 分钟';
+    }
+    // 太阳位置与倒计时用 tzOffset + 本机当前时钟换算当地墙上时间（不要用预报生成时刻 fc.now.time）；
+    // 老数据缺 tzOffset 才退回 fc.now.time。petWxNowHour 返回当地当前整点 HH:00。
+    function petWxNowHour(fc) {
+        if (fc && typeof fc.tzOffset === 'number' && isFinite(fc.tzOffset)) {
+            const d = new Date(Date.now() + fc.tzOffset * 1000);
+            return ('0' + d.getUTCHours()).slice(-2) + ':00';
+        }
+        return '';
+    }
+    function petWxNowMins(fc) {
+        if (fc && typeof fc.tzOffset === 'number' && isFinite(fc.tzOffset)) {
+            const d = new Date(Date.now() + fc.tzOffset * 1000);
+            return d.getUTCHours() * 60 + d.getUTCMinutes();
+        }
+        return petWxToMin((fc && fc.now && fc.now.time) || '');
+    }
+    function petWxCardSun(fc, loading) {
+        if (!fc || !fc.sunrise || !fc.sunset) {
+            if (!fc && loading) return petWxCardPending();
+            return '<div class="nav-wx-empty">日出日落依赖预报数据,暂时取不到。</div>';
+        }
+        const rise = petWxToMin(fc.sunrise), set = petWxToMin(fc.sunset);
+        if (rise == null || set == null || set <= rise) return '<div class="nav-wx-empty">日出日落数据不完整。</div>';
+        const nowM = petWxNowMins(fc);
+        const nextRise = petWxToMin(fc.nextSunrise || '');
+        let head = '今日白昼 ' + petWxDur(set - rise);
+        let p = null;
+        if (nowM != null) {
+            if (nowM >= rise && nowM <= set) {
+                p = (nowM - rise) / (set - rise);
+                head = '距日落 ' + petWxDur(set - nowM);
+            } else if (nowM < rise) {
+                head = '距日出 ' + petWxDur(rise - nowM);
+            } else {
+                const left = (24 * 60 - nowM) + (nextRise != null ? nextRise : rise);
+                head = '已日落' + ((nextRise != null || rise != null) ? ' · 距明日日出 ' + petWxDur(left) : '');
+            }
+        }
+        let marker = '';
+        if (p !== null) {
+            p = Math.max(0, Math.min(1, p));
+            const x = (1 - p) * (1 - p) * 10 + 2 * (1 - p) * p * 100 + p * p * 190;
+            const y = (1 - p) * (1 - p) * 80 + 2 * (1 - p) * p * (-56) + p * p * 80;
+            marker = '<circle class="nav-wx-sun-halo" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="11"/>' +
+                '<circle class="nav-wx-sun-dot" cx="' + x.toFixed(1) + '" cy="' + y.toFixed(1) + '" r="5"/>';
+        }
+        const rp = Math.max(0, Math.min(100, (rise / 1440) * 100)).toFixed(1);
+        const sp = Math.max(0, Math.min(100, (set / 1440) * 100)).toFixed(1);
+        const nowP = nowM != null ? Math.max(0, Math.min(100, (nowM / 1440) * 100)).toFixed(1) : null;
+        return '<div class="nav-wx-sun">' +
+            '<svg class="nav-wx-sun-svg" viewBox="0 0 200 92" aria-hidden="true">' +
+            '<path class="nav-wx-sun-arc" d="M10 80 Q100 -56 190 80"/>' +
+            '<line class="nav-wx-sun-horizon" x1="4" y1="80" x2="196" y2="80"/>' + marker + '</svg>' +
+            '<div class="nav-wx-sun-times"><span>' + petWxEsc(fc.sunrise) + ' 日出</span><span>' + petWxEsc(fc.sunset) + ' 日落</span></div>' +
+            '<div class="nav-wx-sun-head">' + petWxEsc(head) + '</div>' +
+            '<div class="nav-wx-daybar" title="24 小时昼夜条">' +
+            '<span class="nav-wx-daybar-day" style="left:' + rp + '%;width:' + (sp - rp) + '%"></span>' +
+            (nowP !== null ? '<span class="nav-wx-daybar-now" style="left:' + nowP + '%"></span>' : '') +
+            '</div>' +
+            '<div class="nav-wx-sun-foot"><span>00:00</span><span>24:00</span></div></div>';
     }
     // ===== 页面状态联动:离开/回归 + 闲置自动打盹 + 拖卡片到宠物=一键星标 =====
     let petHideAt = null, petLastActive = Date.now();
@@ -1378,6 +2091,7 @@ jQuery(function ($) {
         if (document.hidden) { petHideAt = Date.now(); return; }
         const away = petHideAt ? Date.now() - petHideAt : 0;
         petHideAt = null;
+        petWxAlarmWatch();   // 切回标签页顺手看一眼有没有新预警(P14,20 分钟节流)
         if (away > 60000 && document.getElementById('navPet')) {
             petSay('回来啦!我等了 ' + Math.min(99, Math.round(away / 60000)) + ' 分钟~', 2800);
             window.navPetState('happy');
@@ -1392,6 +2106,8 @@ jQuery(function ($) {
         if (!petDragHover) { petDragHover = true; petSay('松手我就帮你星标!', 1800); }
     });
     document.addEventListener('dragleave', function(e) {
+        const to = e.relatedTarget;
+        if (to && to.closest && to.closest('#navPet')) return;   // 宠物子节点之间移动不算离开
         if (e.target.closest && e.target.closest('#navPet')) petDragHover = false;
     });
     document.addEventListener('drop', function(e) {
@@ -1430,9 +2146,7 @@ jQuery(function ($) {
         if (h >= 18 && h < 23) return '晚上好,夜逛模式开启';
         return '夜深了,逛完早点休息';
     }
-    // ===== 养成层:心情/精力/无聊(参考同类桌宠:时间衰减,互动回血) =====
-    // 本地日期串(YYYY-MM-DD):toISOString 取的是 UTC 日期,东八区 0~8 点算"昨天",
-    // 签到/每日一签/节日/家底速报会整体偏移 8 小时(2026-10-06 修复)
+    // ===== 养成层：心情/精力/无聊按时间衰减、互动回血；本地日期串用 getFullYear/getMonth/getDate，避免 toISOString 的 UTC 偏移 =====
     function navLocalDateStr(d) {
         d = d || new Date();
         return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2);
@@ -1485,6 +2199,8 @@ jQuery(function ($) {
                 const unlockText = unlocked.length ? ',解锁了「' + unlocked.map(function(k) { return poolNames[k] || k; }).join('」「') + '」闲置动作' : '';
                 petSay('✨ 进化!我现在是「' + PET_TIERS[newTier].name + '」啦(Lv.' + newLv + ')' + unlockText, 5200);
                 petBeep('ding');
+                const el = document.getElementById('navPet');
+                if (el && el._petApplyLook) el._petApplyLook();   // 没手动改过体型时立刻长成新形态尺寸
             } else {
                 window.navPetState('happy');
                 petSay('🎉 升级!我现在是 Lv.' + newLv + ' 啦!', 3200);
@@ -1542,6 +2258,9 @@ jQuery(function ($) {
         const b = pet && pet.querySelector('.nav-pet-bubble');
         if (!b) return;
         const v = petVitals();
+        clearInterval(petTypeT); petTypeT = null;
+        petBubblePrio = 0; petBubbleUntil = 0;
+        clearTimeout(petBubbleT);
         b.textContent = '';
         b.classList.remove('d-none');
         b.classList.add('nav-pet-bubble-card');
@@ -1668,6 +2387,9 @@ jQuery(function ($) {
         if (!pet || !pet._petPlayName) return;
         delete pet.dataset.sleeping;      // 任务演出把打盹的也叫醒
         delete pet.dataset.manualSleep;
+        delete pet.dataset.sleepPhase;    // 残留的「睡下/起身」阶段会把下一条动画的 ended 又拐回睡循环
+        delete pet.dataset.seqPlaying;
+        petSeq = null;
         if (state === 'work') pet._petPlay('work');
         else if (state === 'happy') pet._petPlay('happy');
         else if (state === 'fail') pet._petPlayName('工作状态-垂头叹气冒汗');   // 任务失败演出
@@ -1853,9 +2575,7 @@ jQuery(function ($) {
         } else if (action === 'actions') {
             bootstrap.Modal.getOrCreateInstance(petActModal).show();
         } else if (action === 'settings') {
-            petSettingsSync();
-            petSetTabRestore();   // 回到上次看的页签(2026-11-18)
-            bootstrap.Modal.getOrCreateInstance(petSetModal).show();
+            if (window.petOpenSettings) window.petOpenSettings();
         } else if (action === 'walk') {
             petWalk();
         } else if (action === 'sleep') {
@@ -1880,6 +2600,7 @@ jQuery(function ($) {
             petSay('翻开星标:「' + info.name + '」!', 2200);
         } else if (action === 'blindbox') {
             const cards = [...document.querySelectorAll('.nav-hub [data-site-item][data-url]')];
+            if (!cards.length) { petSay('页面上没有站点卡片可开盲盒~', 2400); return; }
             const recentUrls = {};
             navLsGet('navRecent').slice(0, 5).forEach(function(x) { recentUrls[x.url] = 1; });
             const pool = cards.filter(function(c) { return !recentUrls[String(c.getAttribute('data-url'))]; });
@@ -1897,13 +2618,13 @@ jQuery(function ($) {
         } else if (action === 'noise-wave' || action === 'noise-rain') {
             const kind = action === 'noise-wave' ? 'wave' : 'rain';
             if (petNoiseKind === kind) { petNoiseStop(); petSay('白噪音停了,安静会儿', 2000); }
-            else { petNoiseStart(kind); petSay(kind === 'wave' ? '🌊 海浪声响起,陪你干活' : '🌧 雨声淅沥,陪你干活', 2600); }
+            else if (petNoiseStart(kind)) { petSay(kind === 'wave' ? '🌊 海浪声响起,陪你干活' : '🌧 雨声淅沥,陪你干活', 2600); }
             petMenuShowRefreshNoise();
         } else if (action === 'fish') {
             petFish();
-            if (window.navBasketOpen) window.navBasketOpen('basket');
         } else if (action === 'weather') {
             petWeather();
+            petWeatherCardOpen();   // 气泡照常说,同时开天气卡片(七日高低温带 / 24 小时 / 日出日落)
         } else if (action === 'dailyen') {
             petDailyEn();
         } else if (action === 'say') {
@@ -1944,9 +2665,7 @@ jQuery(function ($) {
             if (cb) { cb.checked = false; cb.dispatchEvent(new Event('change', { bubbles: true })); }
         }
     }
-    // ===== 积分商店(2026-10-25 brainstorm 落地):攒的积分能花了;纯本机,零 AI =====
-    // navPetShop = {spent: 已花积分, gold: 金色体色, hats: [已购帽子], rare: 稀有动作包}
-    // 等级用累计积分(sign.score),消费不减等级——可用积分 = score - spent
+    // ===== 积分商店：纯本机零 AI；navPetShop = {spent, gold, hats, rare}，可用积分 = 累计 score - spent，消费不减等级 =====
     const PET_SHOP_ITEMS = [
         {key: 'gold', kind: 'toggle', name: '✨ 金色体色', price: 300, desc: '给小鲸鱼镀一层金(纯滤镜,不换素材)'},
         {key: 'hat:🧢', kind: 'hat', name: '🧢 棒球帽', price: 150, desc: '休闲风'},
@@ -2114,10 +2833,8 @@ jQuery(function ($) {
         '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
         '<div class="modal-header"><h6 class="modal-title"><i class="fas fa-gear me-1"></i>宠物设置</h6>' +
         '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
-        // 单页长列表(要滚一屏半、找一项得翻半天)按用途拆页签(2026-11-18);
-        // 2026-12-04 阶段四把 6 个页签合并成 3 组,组内仍保留 6 个原子 pane ID 与全部控件。
-        // 切换交给垫片的 data-bs-toggle="tab" 委托(active / show 由它维护),这里不 new Tab 实例;
-        // 页签不加 fade —— 兼容层的 .tab-content>.fade 是 opacity:0,漏个 show 就整页空白。
+        // 设置弹窗按用途分 3 组页签，保留 6 个原子 pane ID；切换走垫片 data-bs-toggle="tab" 委托，
+        // 不 new Tab 实例；页签不加 fade（兼容层 .tab-content>.fade 默认 opacity:0，漏 show 会整页空白）。
         '<div class="modal-body">' +
         '<div class="nav-pet-set-tabs" role="tablist">' +
         '<button type="button" class="btn btn-sm btn-outline-secondary active" data-bs-toggle="tab" data-bs-target="#petPaneStyle" role="tab" aria-selected="true"><i class="fas fa-palette me-1"></i>外观与互动</button>' +
@@ -2174,15 +2891,12 @@ jQuery(function ($) {
         '<input class="form-check-input" type="checkbox" id="navPetCalmCk">' +
         '<label class="form-check-label" for="navPetCalmCk"><i class="fas fa-feather me-1"></i>减少动态(关掉浮动/挤压动画)</label></div>' +
         '</div>' +
-        // ③ 聊天:人设 / 记忆轮数 / 碎碎念走 AI(2026-11-19 从 AI 接口弹窗搬来)+ 聊天窗渲染开关
-        //   人设与记忆存服务端(和接口配置同一张表),所以要一个明确的小保存按钮;
-        //   碎碎念开关只是本机行为,勾选即生效。
+        // ③ 聊天：人设与记忆轮数存服务端（需点保存），碎碎念开关和聊天窗渲染是本机行为、勾选即生效。
         '</div>' +
         '<div class="tab-pane nav-pet-set-pane" id="petPaneChatAll" role="tabpanel">' +
         '<div class="nav-pet-set-sub"><i class="fas fa-comment-dots me-1"></i>聊天</div>' +
         '<div id="petPaneChat">' +
-        '<div class="p-2 border rounded bg-light-subtle mb-3">' +
-        '<div class="small fw-semibold text-secondary mb-2"><i class="fas fa-cloud me-1"></i>AI 设定（写入服务端）</div>' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-cloud me-1"></i>AI 设定（写入服务端）</div>' +
         '<label class="form-label" for="petAiPersona"><i class="fas fa-brain me-1"></i>桌宠人设</label>' +
         '<textarea id="petAiPersona" class="form-control form-control-sm" rows="3" maxlength="2000" placeholder="例：你是一个爱吐槽的程序员鲸鱼，说话简短毒舌但心软。"></textarea>' +
         '<div class="form-text">只影响小鲸鱼说话的风格；空 = 默认女仆小鲸鱼。</div>' +
@@ -2202,9 +2916,7 @@ jQuery(function ($) {
         '<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">' +
         '<button type="button" class="btn btn-sm btn-outline-secondary" id="navPetPersonaSave">保存桌宠设置</button>' +
         '<span class="small text-muted" id="navPetPersonaHint" aria-live="polite"></span></div>' +
-        '</div>' +
-        '<div class="p-2 border rounded bg-light-subtle mb-2">' +
-        '<div class="small fw-semibold text-secondary mb-2"><i class="fas fa-desktop me-1"></i>界面选项（本机即时生效）</div>' +
+        '<div class="nav-pet-set-sub"><i class="fas fa-desktop me-1"></i>界面选项（本机即时生效）</div>' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetChatReasoningCk">' +
         '<label class="form-check-label" for="navPetChatReasoningCk"><i class="fas fa-lightbulb me-1"></i>显示「思考详情」</label></div>' +
@@ -2213,7 +2925,6 @@ jQuery(function ($) {
         '<input class="form-check-input" type="checkbox" id="navPetChatCopyCk">' +
         '<label class="form-check-label" for="navPetChatCopyCk"><i class="far fa-copy me-1"></i>回复下方显示「复制」按钮</label></div>' +
         '<div class="form-text">默认不显示;打开后每条回复(以及思考块)下方多一个复制按钮。</div>' +
-        '</div>' +
         '<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">' +
         '<button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none" id="navPetChatClearInSet">清空聊天记录（本机）</button>' +
         '<span class="small text-muted" id="navPetChatClearHint" aria-live="polite"></span></div>' +
@@ -2323,9 +3034,7 @@ jQuery(function ($) {
             document.addEventListener('pointerup', up, {once: true});
         });
     })();
-    // 页签记忆(2026-11-18):上次停在哪一页,下次打开原地回来。
-    // 用 dispatch click 而不是直接改 class —— 切换逻辑(含 pane 的 active/show)只有垫片那一条路径,
-    // 不另造第二套;aria-selected 垫片不维护,这里补。
+    // 页签记忆：恢复到上次所在页；用 dispatch click 走垫片切换逻辑，并补 aria-selected。
     function petSetTabRestore() {
         let want = '';
         try { want = localStorage.getItem('navPetSetTab') || ''; } catch (e) { want = ''; }
@@ -2339,8 +3048,15 @@ jQuery(function ($) {
             b.setAttribute('aria-selected', b === e.target ? 'true' : 'false');
         });
     });
-    // 每次打开都回填一遍:从聊天齿轮「宠物设置…」进来时也能看到真实的开关状态(2026-11-19)
+    // 每次打开都回填一遍:从聊天齿轮/设置抽屉「宠物设置…」进来时也能看到真实的开关状态(2026-11-19)
     petSetModal.addEventListener('show.bs.modal', function() { petSettingsSync(); petPersonaLoad(); });
+    // 公开入口:设置抽屉「动效与桌宠 → 宠物设置…」及桌宠菜单共用
+    window.petOpenSettings = function() {
+        if (!document.body.contains(petSetModal)) document.body.appendChild(petSetModal);
+        petSettingsSync();
+        petSetTabRestore();   // 回到上次看的页签(2026-11-18)
+        bootstrap.Modal.getOrCreateInstance(petSetModal).show();
+    };
     const petSizeR = petSetModal.querySelector('#navPetSizeR');
     const petSizeV = petSetModal.querySelector('#navPetSizeV');
     const petOpR = petSetModal.querySelector('#navPetOpacityR');
@@ -2369,7 +3085,9 @@ jQuery(function ($) {
     petUiScaleSel.addEventListener('change', function() {
         localStorage.setItem('navPetUiScale', petUiScaleSel.value);
         petUiScaleSync();
-        if (pet && pet._petApplyLook) pet._petApplyLook();
+        petApplyUiScale();   // 没挂载也要把 CSS 变量对齐(下次挂载直接用)
+        const petNow = document.getElementById('navPet');
+        if (petNow && petNow._petApplyLook) petNow._petApplyLook();
     });
     petUiScaleSync();
     const petCityIn = petSetModal.querySelector('#navPetCityIn');
@@ -2466,6 +3184,7 @@ jQuery(function ($) {
         if (petWhisperOn) petWhisperOn.checked = localStorage.getItem('navPetAiWhisper') === '1';
         petCityIn.value = localStorage.getItem('navPetCity') || '广州';
         if (window.PET_CN_CITIES) petCitySelSync();
+        petUiScaleSync();
         const spd = Math.round((parseFloat(localStorage.getItem('navPetSpeed')) || 1) * 100);
         petSpeedR.value = spd; petSpeedV.textContent = (spd / 100).toFixed(1) + 'x';
         petToneSel.value = localStorage.getItem('navPetTone') || 'std';
@@ -2675,9 +3394,11 @@ jQuery(function ($) {
     });
     petSetModal.querySelector('#navPetLookReset').addEventListener('click', function() {
         ['navPetSize', 'navPetOpacity', 'navPetBubbleScale', 'navPetSound', 'navPetSoundVol', 'navPetGreet', 'navPetCity', 'navPetSuggestDay',
-         'navPetSpeed', 'navPetTone', 'navPetCalm', 'navPetAutoWalk', 'navPetIdleMin', 'navPetIdlePools', 'navPetVitals', 'navPetFestDay', 'navPetChime', 'navPetNotify', 'navPetSpeak', 'navPetHat', 'navPetShop', 'navPetUiSound', 'navPetCityLat', 'navPetCityLon', 'navPetChatReasoning', 'navPetChatCopy'].forEach(function(k) {
+         'navPetSpeed', 'navPetTone', 'navPetCalm', 'navPetAutoWalk', 'navPetIdleMin', 'navPetIdlePools', 'navPetVitals', 'navPetFestDay', 'navPetChime', 'navPetNotify', 'navPetSpeak', 'navPetHat', 'navPetShop', 'navPetUiSound', 'navPetCityLat', 'navPetCityLon', 'navPetChatReasoning', 'navPetChatCopy',
+         'navPetUiScale', 'navPetWhisper', 'navPetWhisperMin', 'navPetIdleSleepMs', 'navPetHaptic', 'navPetTilt', 'navPetAiWhisper', 'navPetCitySrc', 'navPetGeoAt'].forEach(function(k) {
             localStorage.removeItem(k);
         });
+        petApplyUiScale();
         const pet = document.getElementById('navPet');
         if (pet && pet._petApplyLook) pet._petApplyLook();
         petSettingsSync();
@@ -2728,6 +3449,7 @@ jQuery(function ($) {
         const petAsleepNow = document.getElementById('navPet');
         if (petAsleepNow && petAsleepNow.dataset.sleeping === '1') return;
         if (window.petBaifanBusy) return;   // 吃白饭演出中:心跳别来点播打断
+        petWxAlarmWatch();   // 气象预警主动巡检(内部 20 分钟节流;睡着/关桌宠/后台页自己会跳过)(P14)
         petTickMins += 1;
         // 整点报时(开关控制;语气安静不报)
         const nowH = new Date().getHours();
@@ -2744,6 +3466,7 @@ jQuery(function ($) {
         // 闲置自动打盹(5 分钟无操作;任何活动/点它会醒)
         if (idlePet && !idlePet.dataset.sleeping && !idlePet.dataset.manualSleep && Date.now() - petLastActive > petIdleSleepMs()) {
             petSleep(true);   // 自动打盹也走三段(睡下 → 循环),不动手动标记,一动就醒
+            return;           // 本分钟到此为止:后面的闲置点播/散步会立刻把它叫醒,打盹白打
         }
         const idleGap = Math.max(1, Math.round((parseInt(localStorage.getItem('navPetIdleMin'), 10) || 3) * petToneMult()));
         if (petTickMins % idleGap === 0) {
@@ -2786,7 +3509,8 @@ jQuery(function ($) {
     let petAiReady = null;          // null=未探测;true/false=接口是否已配置
     // 访客态不探测主人 AI 配置:只看本机自带 Key 的配置(模块加载后广播事件)。
     if (window.NAV_GUEST_MODE) {
-        petAiReady = false;
+        // 本机 AI 模块先于 pet.js 加载时,配置广播可能已经播完:先同步读一次当前配置
+        petAiReady = !!(window.navGuestAi && window.navGuestAi.configured());
         window.addEventListener('nav-guest-ai-config', function() {
             petAiReady = !!(window.navGuestAi && window.navGuestAi.configured());
         });
@@ -2820,6 +3544,17 @@ jQuery(function ($) {
         if (configured) {
             const b = String(base || petAiBaseNow() || '').trim().replace(/\/+$/, '');
             if (b) petAiSavedBase = b;
+        }
+        // 主人端同步 AI 入口状态(2026-12-18):配置保存后无需刷新,
+        // 菜单徽章立即消失,搜索 AI 找站/单站 AI 推荐恢复可用
+        if (!window.NAV_GUEST_MODE) {
+            try {
+                if (typeof NAV_SITE_URLS !== 'undefined') NAV_SITE_URLS.aiConfigured = !!configured;
+                document.querySelectorAll('[data-ai-badge]').forEach(function (el) {
+                    el.textContent = configured ? '' : '未配置';
+                    el.classList.remove('is-warn');
+                });
+            } catch (e) {}
         }
         const badge = document.getElementById('petAiStatus');
         if (badge) {
@@ -2939,9 +3674,7 @@ jQuery(function ($) {
         const el = document.getElementById('petAiBase');
         return ((el && el.value) || '').trim().replace(/\/+$/, '');
     }
-    // ===== 已保存的接口档案(2026-12-02) =====
-    // 填成功过的接口地址/Key/模型留一份,下次从「接口地址 ▾」直接选。Key 只在
-    // 服务端存档里,这里只拿末四位提示,不回明文。
+    // ===== 已保存的接口档案：选择接口地址/Key/模型；Key 只在服务端存档，前端只显示末四位 =====
     let petAiEndpoints = [];
     let petAiEndpointId = 0;
     let petAiCfgKeyHint = '';
@@ -3135,10 +3868,7 @@ jQuery(function ($) {
         const p = function(n) { return n < 10 ? '0' + n : String(n); };
         return (d.getMonth() + 1) + '-' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
     }
-    // 2026-11-19:诊断行/调用记录用的是 petAiFmtAt,但这个函数从来没定义过 ——
-    // 保存成功后 petAiRenderDiag() 抛 ReferenceError,被外层 .catch 接住,
-    // 于是「模型明明可用、配置也写进去了」却显示「测试或保存请求失败,未保存」。
-    // 时间解不出来就返回空串,不显示 NaN。
+    // 诊断时间格式化：解不出来返回空串，不显示 NaN（曾因未定义抛 ReferenceError 导致保存误报失败）。
     function petAiFmtAt(ts) {
         return (typeof ts === 'number' && isFinite(ts)) ? petAiFmtTime(ts) : '';
     }
@@ -3186,10 +3916,7 @@ jQuery(function ($) {
         b.textContent = '可用 ' + ok + '/' + total;
         b.classList.add(ok > 0 ? 'bg-success' : 'bg-danger');
     }
-    // 2026-11-19(用户要求):分类模型/桌宠模型原来只能手打模型名。改成
-    // 「输入框 + ▾ 下拉」,下拉里默认项只留一个「默认（跟随主模型）」,
-    // 模型列表里叫 default / 默认 的条目直接剔掉 —— 它们就是默认本身,
-    // 再列一遍等于让用户选两次同一个东西。手打自定义模型名仍然保留。
+    // 模型选择采用「输入框 + ▾ 下拉」，默认项只留「默认（跟随主模型）」，剔除 default/默认 条目，仍可手打自定义模型名。
     function petAiIsDefaultModelId(id) {
         return /^(default|默认)$/i.test(String(id || '').trim());
     }
@@ -3225,7 +3952,7 @@ jQuery(function ($) {
                     const item = ev.target && ev.target.closest ? ev.target.closest('[data-model]') : null;
                     if (!item || item.disabled) return;
                     input.value = item.getAttribute('data-model') || '';
-                    // 让「使用处」的保存逻辑接住:AI 找网站的分类模型选择即保存
+                    // 让「使用处」的保存逻辑接住:AI 接口弹窗里的分类模型选择即保存
                     input.dispatchEvent(new Event('change', {bubbles: true}));
                     if (window.bootstrap && bootstrap.Dropdown && btn) {
                         bootstrap.Dropdown.getOrCreateInstance(btn).hide();
@@ -3270,7 +3997,7 @@ jQuery(function ($) {
             });
         });
     }
-    // 使用处(AI 找网站 / 宠物设置)刷新模型下拉:先重绘菜单,再按已存地址补模型列表
+    // 使用处(AI 接口 / 宠物设置)刷新模型下拉:先重绘菜单,再按已存地址补模型列表
     window.petAiTaskModelRefresh = function(base) {
         petAiRenderTaskModelMenus();
         petAiPrefetchModels(base);
@@ -3621,6 +4348,46 @@ jQuery(function ($) {
             petAiModelsHint('检测失败，检查接口是否在运行', 'text-danger');
         });
     }
+    function petAiIsEn() {
+        try { return !!(window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en'); }
+        catch (e) { return false; }
+    }
+    function petAiT(zh, en) { return petAiIsEn() ? en : zh; }
+    function petAiClassifySay(text, cls) {
+        const el = document.getElementById('navAiClassifyHint');
+        if (!el) return;
+        el.textContent = text;
+        el.className = 'small ' + (cls || 'text-muted');
+    }
+    function petAiClassifyHintPaint(model) {
+        const v = String(model || '').trim();
+        petAiClassifySay(v
+            ? petAiT('当前：分类用 ' + v, 'Current: classify with ' + v)
+            : petAiT('只影响 AI 分类与单站推荐，留空 = 跟随默认模型；建议选低温、稳定的模型。',
+                     'Only affects AI classification and single-site suggestions; blank = follow the default model. A stable low-temperature model works best.'));
+    }
+    (function bindPetAiClassifyModel() {
+        const mc = document.getElementById('petAiModelClassify');
+        if (!mc || mc.dataset.classifyBound) return;
+        mc.dataset.classifyBound = '1';
+        mc.addEventListener('change', function () {
+            const input = this;
+            const value = String(input.value || '').trim();
+            petAiClassifySay(petAiT('正在保存分类模型…', 'Saving classification model…'));
+            petAiPost(PET_AI_URLS.config, {model_classify: value}).then(function(d) {
+                if (!d || d.status !== 'ok') throw new Error((d && d.message) || petAiT('保存失败', 'Save failed'));
+                petAiClassifySay(value
+                    ? petAiT('✓ 已保存：分类用 ' + value, '✓ Saved: classify with ' + value)
+                    : petAiT('✓ 已保存：分类跟随默认模型', '✓ Saved: classify follows the default model'), 'text-success');
+                if (showToast) showToast(value
+                    ? petAiT('分类模型已保存：' + value, 'Classification model saved: ' + value)
+                    : petAiT('分类模型已恢复为默认', 'Classification model reset to default'));
+            }).catch(function(err) {
+                petAiClassifySay(petAiT('✗ 分类模型没保存：', '✗ Failed to save classification model: ')
+                    + ((err && err.message) || petAiT('网络错误', 'Network error')), 'text-danger');
+            });
+        });
+    })();
     window.petAiOpen = function() {
         const m = document.getElementById('petAiModal');
         bootstrap.Modal.getOrCreateInstance(m).show();
@@ -3632,6 +4399,7 @@ jQuery(function ($) {
             if (keyEl) keyEl.value = '';
             const mc = document.getElementById('petAiModelClassify');
             if (mc) mc.value = d.model_classify || '';
+            petAiClassifyHintPaint(d.model_classify);
             const mp = document.getElementById('petAiModelPet');
             if (mp) mp.value = d.model_pet || '';
             petAiRenderTaskModelMenus();
@@ -3800,6 +4568,7 @@ jQuery(function ($) {
             box.appendChild(input); box.appendChild(send); box.appendChild(expand);
             document.body.appendChild(box);
             box.addEventListener('keydown', function(ev) {
+                if (ev.isComposing || ev.keyCode === 229) return;   // 输入法选字回车别抢发送
                 if (ev.key === 'Enter') { ev.preventDefault(); petAiChatSend(); }
                 else if (ev.key === 'Escape') { petAiChatClose(); }
             });
@@ -4127,13 +4896,15 @@ jQuery(function ($) {
             const b = ev.target.closest('[data-quick]');
             if (!b) return;
             const id = b.dataset.quick;
+            const chatInp = document.getElementById('navPetChatText');
             if (id === 'search') {
                 petChatPendingAction = 'search';
-                const inp = document.getElementById('navPetChatText');
-                inp.placeholder = '输入要搜的站点关键词，回车搜索…';
-                inp.focus();
+                chatInp.placeholder = '输入要搜的站点关键词，回车搜索…';
+                chatInp.focus();
                 return;
             }
+            petChatPendingAction = '';   // 点别的快捷项要离开「搜站输入」态,别让下一句被当关键词搜掉
+            chatInp.placeholder = '跟小鲸鱼聊聊，或点上面的快捷操作…';
             if (id === 'ai-find') {
                 petChatAppend('system', '已打开「AI 找网站」', [], true);
                 petChatWindowClose();
@@ -4154,6 +4925,7 @@ jQuery(function ($) {
         const inp = document.getElementById('navPetChatText');
         send.addEventListener('click', petChatWindowSend);
         inp.addEventListener('keydown', function(ev) {
+            if (ev.isComposing || ev.keyCode === 229) return;   // 中文输入法选字回车不要提前发送
             if (ev.key === 'Enter' && !ev.shiftKey) { ev.preventDefault(); petChatWindowSend(); }
         });
         // 标题栏拖动
@@ -4241,6 +5013,9 @@ jQuery(function ($) {
         if (win) win.classList.remove('show');
         const pop = document.getElementById('navPetChatSetPop');
         if (pop) pop.classList.remove('show');
+        petChatPendingAction = '';   // 关闭时丢掉「搜站」待输入态,重开不沿用旧占位文案
+        const inp = document.getElementById('navPetChatText');
+        if (inp) inp.placeholder = '跟小鲸鱼聊聊，或点上面的快捷操作…';
     }
     // 弹窗让位:只把聊天窗暂时收起,记一笔;等弹窗全关掉再自己回来。
     // 2026-11-19 用户反馈「点其他设置返回,聊天窗就自动隐藏」——之前是永久 close,收不回来。
@@ -4256,6 +5031,7 @@ jQuery(function ($) {
         if (pop) pop.classList.remove('show');
     }
     function petChatQuickSend(action, query) {
+        if (petChatWinBusy) return;   // 上一条还在路上:别叠请求/把输入态弄乱
         const labels = {random: '随机来一个站点', stats: '看看站点统计'};
         if (action !== 'search') petChatAppend('user', labels[action] || action);
         petChatWinBusy = true;
@@ -4399,9 +5175,7 @@ jQuery(function ($) {
          }).catch(function() { petSay('余额查询失败了,网络可能不太好', 3200); });
      };
 
-    // ===== 吃白饭:完整玩法(移植 dsh-pet src/client/baifan 的 scene + show + lock) =====
-    // 上游是五相位机(walk → expect → chase → eat → 收场),靠「动画播完」推进,不用定时器估时长;
-    // 网页版把「宿主占用锁」换成本地忙标志(没有第三方抢宠物),走路用 rAF 插值到目标像素。
+    // ===== 吃白饭：五相位机（walk → expect → chase → eat → 收场）按动画播完推进，网页版用本地忙标志和 rAF 插值 =====
     const BAIFAN = {
         travelMs: 2600, spawnMs: 2200, maxRice: 2, eatPx: 44,
         bowlRatio: 0.38, ballRatio: 0.22, budgetMs: 30000,
@@ -4417,6 +5191,7 @@ jQuery(function ($) {
     };
     let bfHold = false;   // 演出期间由玩法自己推进动画,中央 ended 处理别抢
     let bfRun = null;     // 当前这一场(非 null = 忙)
+    let bfGen = 0;        // 场次代号:打断后旧异步尾巴别再跑进新一场
 
     function bfSleep(ms) { return new Promise(function(res) { setTimeout(res, ms); }); }
     function bfPick(pool) { return pool[Math.floor(Math.random() * pool.length)]; }
@@ -4451,7 +5226,7 @@ jQuery(function ($) {
         };
     }
     // 走到指定像素(rAF 插值;演出期间关掉 CSS 过渡,收场恢复)
-    function bfGlideTo(x, y, ms) {
+    function bfGlideTo(x, y, ms, gen) {
         return new Promise(function(resolve) {
             const pet = document.getElementById('navPet');
             if (!pet) { resolve(); return; }
@@ -4461,6 +5236,7 @@ jQuery(function ($) {
             pet.style.transition = 'none';
             const t0 = performance.now();
             (function step() {
+                if (gen != null && bfGen !== gen) { pet.style.transition = prev; resolve(); return; }
                 const k = Math.min(1, (performance.now() - t0) / Math.max(1, ms));
                 const e = k < 0.5 ? 2 * k * k : 1 - Math.pow(-2 * k + 2, 2) / 2;
                 pet.style.left = Math.round(x0 + (x - x0) * e) + 'px';
@@ -4474,20 +5250,22 @@ jQuery(function ($) {
     function bfAnimOnce(name, timeoutMs) {
         return new Promise(function(resolve) {
             const pet = document.getElementById('navPet');
-            const v = pet && pet.querySelector('.nav-pet-video');
-            if (!pet || !v) { resolve(); return; }
-            let done = false;
+            if (!pet) { resolve(); return; }
+            let v = null, done = false, timer = null;
+            const gen = bfGen;
             const finish = function() {
                 if (done) return;
                 done = true;
-                v.removeEventListener('ended', finish);
-                bfHold = false;
+                if (v) v.removeEventListener('ended', finish);
+                clearTimeout(timer);
+                if (bfGen === gen) bfHold = false;
                 resolve();
             };
             bfHold = true;
-            v.addEventListener('ended', finish);
-            petPlayByName(name);
-            setTimeout(finish, timeoutMs || 9000);
+            petPlayByName(name);   // 换源会生成新的 active video,监听必须挂在新元素上
+            v = pet.querySelector('.nav-pet-video');
+            if (v) v.addEventListener('ended', finish);
+            timer = setTimeout(finish, timeoutMs || 9000);
         });
     }
     // 掉一份饭:碗或饭团,自由落体 + 自转,落地停住(只在有东西还在天上时才跑 rAF)
@@ -4534,14 +5312,14 @@ jQuery(function ($) {
         };
         bfRun.raf = requestAnimationFrame(step);
     }
-    async function bfEat(item) {
-        if (!bfRun) return;
+    async function bfEat(item, gen) {
+        if (!bfRun || bfGen !== gen) return;
         item.el.remove();
         bfRun.items = bfRun.items.filter(function(x) { return x !== item; });
         bfRun.eaten += 1;
         const isBowl = item.type === 'bowl';
         await bfAnimOnce(isBowl ? '吃饭·碗饭' : '吃饭团');
-        if (!bfRun) return;
+        if (!bfRun || bfGen !== gen) return;
         const sc = document.createElement('div');
         sc.className = 'bf-score';
         sc.textContent = '+' + (isBowl ? 3 : 1);
@@ -4552,20 +5330,22 @@ jQuery(function ($) {
         petScoreAdd(isBowl ? 3 : 1);
         petSay(bfPick(isBowl ? BAIFAN_LINES.bowl : BAIFAN_LINES.ball), 1600);
         petBeep('pop');
-        // 碗吃完变空碗(留在场上 600ms 再收走,视觉上「吃干净了」)
-        const empty = document.createElement('img');
-        empty.className = 'bf-rice';
-        empty.alt = '';
-        empty.src = '/static/pet/baifan/bowl-empty.png';
-        empty.style.width = Math.round(item.w) + 'px';
-        empty.style.left = Math.round(item.x - item.w / 2) + 'px';
-        empty.style.top = Math.round(item.y) + 'px';
-        bfLayer().appendChild(empty);
-        setTimeout(function() { empty.remove(); }, 600);
+        // 碗吃完变空碗(留在场上 600ms 再收走,视觉上「吃干净了」);饭团吃完不该凭空多出碗
+        if (isBowl) {
+            const empty = document.createElement('img');
+            empty.className = 'bf-rice';
+            empty.alt = '';
+            empty.src = '/static/pet/baifan/bowl-empty.png';
+            empty.style.width = Math.round(item.w) + 'px';
+            empty.style.left = Math.round(item.x - item.w / 2) + 'px';
+            empty.style.top = Math.round(item.y) + 'px';
+            bfLayer().appendChild(empty);
+            setTimeout(function() { empty.remove(); }, 600);
+        }
     }
-    async function bfChase(deadline) {
+    async function bfChase(deadline, gen) {
         let nextSpawn = performance.now() + 500;
-        while (bfRun && performance.now() < deadline) {
+        while (bfRun && bfGen === gen && performance.now() < deadline) {
             const items = bfRun.items;
             if (items.length < BAIFAN.maxRice && performance.now() >= nextSpawn) {
                 bfSpawnRice(Math.random() < 0.6 ? 'bowl' : 'ball', bfRun.groundY);
@@ -4578,7 +5358,7 @@ jQuery(function ($) {
                 if (Math.abs(i.x - bfRun.petX) < Math.abs(target.x - bfRun.petX)) target = i;
             });
             const dx = target.x - bfRun.petX;
-            if (Math.abs(dx) <= BAIFAN.eatPx) { await bfEat(target); continue; }
+            if (Math.abs(dx) <= BAIFAN.eatPx) { await bfEat(target, gen); continue; }
             const pet = document.getElementById('navPet');
             if (!pet) return;
             const stepPx = Math.min(Math.abs(dx), Math.max(6, BAIFAN.chaseSpeed * 0.08));
@@ -4592,6 +5372,7 @@ jQuery(function ($) {
     }
     async function petBaifanEnd() {
         const pet = document.getElementById('navPet');
+        bfGen += 1;
         if (bfRun) {
             bfRun.items.forEach(function(i) { i.el.remove(); });
             if (bfRun.raf) cancelAnimationFrame(bfRun.raf);
@@ -4610,6 +5391,7 @@ jQuery(function ($) {
     // 用户抓走/中途打断:立刻收场,不报错(对应上游 Halted)
     function petBaifanHalt() {
         if (!bfRun) return;
+        bfGen += 1;
         bfRun.items.forEach(function(i) { i.el.remove(); });
         if (bfRun.raf) cancelAnimationFrame(bfRun.raf);
         bfRun = null;
@@ -4635,30 +5417,163 @@ jQuery(function ($) {
             groundY: m.y + m.h * BAIFAN.footRatio,
             deadline: performance.now() + BAIFAN.budgetMs
         };
+        const gen = ++bfGen;
         window.petBaifanBusy = true;
         bfLayer();
         bfToast('吃白饭开始~');
         petSay(bfPick(BAIFAN_LINES.down), 2000);
         petBeep('greet');
-        const v = pet.querySelector('.nav-pet-video');
         // 1) 跑到饭点
         pet._petPlayName('开心小跑');
+        let v = pet.querySelector('.nav-pet-video');
         if (v) { v.loop = true; v.style.transform = ''; }
         const targetX = Math.round(window.innerWidth * (Math.random() < 0.5 ? 0.32 : 0.62));
-        await bfGlideTo(Math.max(8, targetX - m.w / 2), bfRun.petY, BAIFAN.travelMs);
-        if (!bfRun) return;
+        await bfGlideTo(Math.max(8, targetX - m.w / 2), bfRun.petY, BAIFAN.travelMs, gen);
+        if (!bfRun || bfGen !== gen) return;
         bfRun.petX = Math.max(m.w / 2, Math.min(window.innerWidth - m.w / 2, targetX));
         // 2) 期待开饭
         petSay(bfPick(BAIFAN_LINES.expect), 2000);
         await bfAnimOnce('期待开饭', 8000);
-        if (!bfRun) return;
+        if (!bfRun || bfGen !== gen) return;
         // 3) 追着吃
         pet._petPlayName('开心小跑');
+        v = pet.querySelector('.nav-pet-video');
         if (v) { v.loop = true; v.style.transform = ''; }
-        await bfChase(bfRun.deadline);
+        await bfChase(bfRun.deadline, gen);
+        if (!bfRun || bfGen !== gen) return;
         // 4) 收场
         await petBaifanEnd();
     }
     window.petBaifanStart = petBaifanStart;
     window.petBaifanHalt = petBaifanHalt;
+    // ===== 搜索框右侧天气胶囊(2026-12-18 P21)=====
+    // 复用 navPetWxCacheV2 实况快照与天气卡片：不新增接口/输入框；开关键 navShowWeather 默认开，
+    // 空间不足 / 专注模式 / 搜索框隐藏时自动收起。
+    let petWxChipIpTried = false;
+    function petWxChipPrefOn() {
+        try {
+            return localStorage.getItem('navShowWeather') !== '0'
+                && localStorage.getItem('navShowSearch') !== '0';
+        } catch (e) { return true; }
+    }
+    function petWxChipAlarmList(snap, key) {
+        const bf = (petWxBrief && petWxBrief.key === key) ? petWxBrief : null;
+        if (bf && Array.isArray(bf.alarms) && (bf.t || 0) >= ((snap && snap.t) || 0)) return bf.alarms;
+        return (snap && Array.isArray(snap.alarms)) ? snap.alarms : [];
+    }
+    function petWxChipFit() {
+        const btn = document.getElementById('navWxChip');
+        if (!btn) return;
+        if (btn.classList.contains('is-hidden') || document.body.classList.contains('nav-hide-wxchip')
+            || document.body.classList.contains('nav-focus-mode')) return;
+        const wrap = btn.closest('.nav-search-wrap');
+        const main = btn.closest('.nav-main') || (wrap && wrap.parentElement);
+        if (!wrap || !main) return;
+        // 先露出量宽度,再看搜索框右边到内容区右缘还剩多少;放不下就收起(is-tight),不撑出横向滚动条
+        btn.classList.remove('is-tight');
+        const room = main.getBoundingClientRect().right - wrap.getBoundingClientRect().right - 12;
+        if (room < btn.offsetWidth + 4) btn.classList.add('is-tight');
+    }
+    function petWxChipRender() {
+        const form = document.querySelector('#navWebSearch');
+        if (!form) return;
+        let btn = document.getElementById('navWxChip');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.type = 'button';
+            btn.id = 'navWxChip';
+            btn.className = 'nav-wx-chip is-hidden';
+            btn.setAttribute('aria-label', '查看天气卡片');
+            btn.addEventListener('click', function() { petWeatherCardOpen(); });
+            form.appendChild(btn);
+        }
+        const saved = petGeoSaved();
+        const key = petWxKey(saved || {});
+        const snap = petWeatherCacheRead(key);
+        const temp = snap ? Math.round(Number(snap.temp)) : NaN;
+        if (!petWxChipPrefOn() || !saved || !snap || !isFinite(temp)) {
+            btn.classList.add('is-hidden');
+            return;
+        }
+        const kind = petWxKind(snap.text || '', true);
+        const placeFull = String(snap.place || saved.name || '').trim();
+        const placeShort = placeFull.split(/[·→]/)[0].slice(0, 6);
+        const alarms = petWxChipAlarmList(snap, key);
+        const alarmLead = alarms.length
+            ? (String((alarms[0].type || '') + (alarms[0].level || '')) || '气象') + '预警' : '';
+        const stale = (Date.now() - (snap.t || 0)) >= PET_WX_FRESH_MS;
+        const sig = [kind, temp, placeShort, alarms.length ? alarmLead : ''].join('|');
+        if (btn.dataset.sig !== sig) {   // 内容没变不重写 innerHTML,留住按钮焦点
+            btn.innerHTML = petWxIcon(kind, 'nav-wx-chip__ico') +
+                '<span class="nav-wx-chip__temp">' + temp + '°</span>' +
+                '<span class="nav-wx-chip__place">' + petWxEsc(placeShort) + '</span>' +
+                (alarms.length ? '<span class="nav-wx-chip__alarm" aria-hidden="true">⚠</span>' : '');
+            btn.dataset.sig = sig;
+        }
+        const tip = placeFull + ' · ' + (snap.text || '') + ' ' + temp + '°'
+            + (alarms.length ? ' · ' + alarmLead + (alarms.length > 1 ? '等 ' + alarms.length + ' 条' : '') : '')
+            + (stale ? ' · 非实时(缓存)' : '') + ' · 点击查看天气卡片';
+        btn.title = tip;
+        btn.setAttribute('aria-label', tip);
+        btn.classList.toggle('is-stale', stale);
+        btn.classList.remove('is-hidden');
+        petWxChipFit();
+    }
+    function petWxChipCheck() {
+        if (!petWxChipPrefOn() || document.body.classList.contains('nav-focus-mode')) return;
+        const saved = petGeoSaved();
+        if (!saved) {
+            // 没存过城市:静默走一次出口 IP 定位(与天气卡片同一套,成功后落本机);失败不提示不重试
+            if (petWxChipIpTried || !PET_AI_URLS.ipGeo) return;
+            petWxChipIpTried = true;
+            petLocateByIp().then(function() { petWxChipRender(); petWxChipCheck(); }).catch(function() {});
+            return;
+        }
+        const key = petWxKey(saved);
+        const cache = petWeatherCacheRead(key);
+        petWxChipRender();
+        if (cache && Date.now() - cache.t < PET_WX_FRESH_MS) return;
+        if (petWxInflight[key]) return;
+        // 静默取实况(geo.quiet 只决定不弹气泡,落盘和卡片同步照旧);失败保留旧快照
+        petWeatherFromServer(saved.name, saved.lat, saved.lon, null,
+                             { lat: saved.lat, lon: saved.lon, quiet: true }, key)
+            .then(petWxChipRender)
+            .catch(function() {});
+    }
+    function petWxChipInit() {
+        const form = document.querySelector('#navWebSearch');
+        if (!form) return;
+        petWxChipRender();
+        petWxChipCheck();
+        window.navWxChipApply = function() { petWxChipRender(); petWxChipCheck(); };
+        let fitT = 0;
+        window.addEventListener('resize', function() {
+            clearTimeout(fitT);
+            fitT = setTimeout(petWxChipFit, 120);
+        });
+        document.addEventListener('visibilitychange', function() {
+            if (!document.hidden) petWxChipCheck();
+        });
+        // 页面常开:每分钟轻量看一眼,快照超过 30 分钟就后台静默刷新,换了城市也能跟着重画
+        setInterval(function() { if (!document.hidden) petWxChipCheck(); }, 60000);
+    }
+    // ===== 命令面板注册(2026-12-18 P9):Ctrl+K 搜「天气」直接开天气卡片 =====
+    // nav-cmd.js 与 pet.js 均懒加载：navCmdPal 未就绪时每 400ms 重试，最多 12 次；桌宠关闭时 when() 隐藏该命令。
+    let petCmdTries = 0;
+    function petRegisterCommands() {
+        if (!window.navCmdPal || typeof window.navCmdPal.registerCommand !== 'function') {
+            if (petCmdTries++ < 12) setTimeout(petRegisterCommands, 400);
+            return;
+        }
+        window.navCmdPal.registerCommand({
+            id: 'pet-weather',
+            icon: 'fa-cloud-sun',
+            title: '查看天气',
+            hint: '桌宠',
+            when: function () { return localStorage.getItem('navPetOn') !== '0'; },
+            run: function () { petWeather(); petWeatherCardOpen(); }
+        });
+    }
+    petWxChipInit();
+    petRegisterCommands();
 });

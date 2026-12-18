@@ -1,14 +1,5 @@
-/* nav-webdav.js — 游客端 WebDAV 前端直连备份（2026-11-28，路线 1）
-   ----------------------------------------------------------------------------
-   边界：
-   - 只在游客页加载；配置（目录 URL / 用户名 / 密码）只写这台浏览器的
-     localStorage（navGuestWebdavV1），不经过服务器、不写服务端数据库；
-   - 备份内容直接复用 navBackup.collect()，与「整包备份」同一格式；
-     整包备份文件不含 WebDAV 凭据（nav-backup.js 已排除该键）；
-   - 恢复前走 navBackup.restoreObject()，复用同一套格式校验 + 覆盖确认 + 刷新；
-   - 浏览器直连 WebDAV 会触发 CORS 预检，服务端必须允许 PROPFIND / PUT / GET
-     与 Authorization / Depth / Content-Type 头；不支持时只能换服务器或代理。
-*/
+/* nav-webdav.js — 游客端 WebDAV 前端直连备份。只读游客页；配置存本机 localStorage(navGuestWebdavV1)，不经服务器。
+   备份/恢复复用 navBackup 同一格式；需服务端允许 PROPFIND/PUT/GET 与 Authorization/Depth/Content-Type 的 CORS 预检。 */
 (function () {
     'use strict';
 

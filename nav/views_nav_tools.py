@@ -116,12 +116,8 @@ def nav_tool_open(request, pk):
     text = content.decode('utf-8-sig', errors='replace')
     response = HttpResponse(text, content_type='text/html; charset=utf-8')
     response['Cache-Control'] = 'no-store'
-    # 托管 HTML 是"来路不明代码在本站源执行"的唯一入口(工具多半从网上下载)。
-    # 加 sandbox 后它是**不透明源**:脚本照跑,但读不到本站 cookie / localStorage,
-    # 也发不出带凭据的同源请求。⚠️ 刻意**不带** allow-same-origin —— 带了等于没隔离。
-    # 代价:工具自己存在 localStorage 的数据会失效(当前导航库里 0 个工具,无存量影响)。
-    # 真要恢复旧行为(工具间共享本站存储),删掉下面这一行即可。
-    # 只给 sandbox 指令、不加 default-src:工具常要引 CDN 上的图表库,限源会把它们一起打死。
+    # 托管 HTML 必须 sandbox 成不透明源：脚本可跑但读不到本站 cookie/localStorage、发不出带凭据的同源请求。
+    # ⚠️ 不能加 allow-same-origin；也不加 default-src（否则会拦掉工具引用的 CDN 库）。
     response['Content-Security-Policy'] = (
         'sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads'
     )

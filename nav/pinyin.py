@@ -1,10 +1,24 @@
-"""中文名称拼音首字母辅助(2026-11-19)。
-
-服务端在渲染卡片时直接算出首字母并写入 ``data-initial``,不再要求用户手动跑脚本刷新静态映射表。
-``pypinyin`` 缺失时降级为空串:原文搜索仍可用,只是不提供首字母检索。
+"""中文名称拼音首字母辅助：渲染卡片时写入 data-initial。
+CJK 基本区查预生成文本表（避免 pypinyin import 拖慢首屏），表缺失或生僻字回退 pypinyin。
 """
 
 from functools import lru_cache
+from pathlib import Path
+
+_CJK_START = 0x4E00
+_CJK_END = 0x9FFF
+_TABLE = None
+
+
+def _load_table():
+    global _TABLE
+    if _TABLE is None:
+        try:
+            text = Path(__file__).with_name('pinyin_initials.txt').read_text(encoding='utf-8').strip()
+        except OSError:
+            text = ''
+        _TABLE = text if len(text) == (_CJK_END - _CJK_START + 1) else ''
+    return _TABLE
 
 
 def _lazy_pinyin():
@@ -18,6 +32,12 @@ def _lazy_pinyin():
 @lru_cache(maxsize=4096)
 def _initial_for_char(ch: str) -> str:
     """返回单个汉字的小写首字母;无法解析时返回空串。"""
+    code = ord(ch)
+    if _CJK_START <= code <= _CJK_END:
+        table = _load_table()
+        if table:
+            letter = table[code - _CJK_START]
+            return '' if letter == '.' else letter
     lazy = _lazy_pinyin()
     if lazy is None:
         return ''

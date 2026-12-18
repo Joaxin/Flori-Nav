@@ -1,35 +1,7 @@
-/* nav/static/js/nav-widgets.js —— P2 R-21 小组件注册表。
- *
- * 职责:为背景皮肤(R-25)及后续小组件提供统一的注册 / 挂载 /
- * 卸载协议。本模块只做编排与隔离,不自带任何业务 DOM、不写库、不发网络请求;
- * 业务组件各自独立成文件(nav-skins.js …),通过 register 接入。
- *
- * ---------------------------------------------------------------------------
- * 注册表 schema(写死,集成方以本节为准)
- * ---------------------------------------------------------------------------
- * window.NavWidgets = {
- *   version: '1',
- *   register(def),      // def: {id, name?, selector?, priority?, mount(el, ctx), unmount?(el)}
- *   mountAll(root?),    // 幂等:已 mounted 的跳过;selector 选不到元素记 skipped
- *   unmount(id),
- *   get(id),
- *   list()              // 返回 [{id, name, priority, mounted, skipped, status, error}]
- * }
- *
- * def 字段约定:
- *   id        必填,非空字符串,全局唯一;重复 register 覆盖旧定义但不重复 mount。
- *   name      可选,展示名;缺省回落到 id。
- *   selector  可选,CSS 选择器;缺省时挂载到 root(无 root 时为 document.body)。
- *   priority  可选,数字,升序挂载;缺省 100;同值按注册先后稳定排序。
- *   mount(el, ctx)  必填;ctx = { root: 挂载根元素 }。
- *   unmount(el)     可选;卸载时回调,异常被注册表隔离,不影响其它组件。
- *
- * 边界约束(契约):
- *   - 零网络:无 fetch / XMLHttpRequest / sendBeacon / $.ajax / axios / 后端接口;
- *   - 零存储:本模块不读写 localStorage / sessionStorage / cookie;
- *   - 不包 IIFE,与 nav-presets.js / nav-sites.js 同风格,顶层函数后挂 window.NavWidgets;
- *   - 不依赖 jQuery / Bootstrap;组件内部可以依赖既有页面结构,注册表本身不查 DOM 业务节点。
- */
+/* nav-widgets.js — P2 R-21 小组件注册表：统一注册/挂载/卸载，注册表本身零业务 DOM、零网络、零存储。
+   API：window.NavWidgets = { version:'1', register(def), mountAll(root?), unmount(id), get(id), list() }。
+   def：{id 必填唯一, name?, selector?, priority? 默认100升序, mount(el,ctx) 必填, unmount?(el)}；重复 register 覆盖定义但不重复 mount。
+   约束：不包 IIFE；不依赖 jQuery/Bootstrap；注册表不查业务 DOM 节点。 */
 
 // --- 集中常量区:公开签名与队列键名以契约为准 ---
 

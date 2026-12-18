@@ -1,12 +1,4 @@
-/* nav-ux.js — 目录滚动高亮 / 回到顶部 / 新站标记(2026-11-12)
- *
- * 参考 Nav Hub 的几处体验细节,独立成文件避免动 nav-sites.js 的大闭包:
- *   1. 目录里的当前分类/子类跟着滚动高亮(参考它的 .sub-item.active + 左竖条)
- *   2. 右下角回到顶部(滚动 400px 后出现)
- *   3. 最近 7 天新增的站点在名字前打一个红点(参考它的 .new-dot)
- *
- * 纯 DOM,不依赖 jQuery,也不发任何请求。
- */
+/* nav-ux.js — 目录滚动高亮 / 回到顶部 / 新站红点。纯 DOM，不依赖 jQuery，不发请求。 */
 (function () {
     'use strict';
 
@@ -88,7 +80,8 @@
             if (!title || el.querySelector('.site-new-dot')) return;
             var dot = document.createElement('span');
             dot.className = 'site-new-dot';
-            dot.title = '最近 7 天新增';
+            dot.textContent = 'NEW';
+            dot.title = (window.NavI18n && window.NavI18n.t) ? window.NavI18n.t('最近 7 天新增') : '最近 7 天新增';
             title.appendChild(dot);
         });
     }

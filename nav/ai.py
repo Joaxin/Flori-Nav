@@ -276,13 +276,9 @@ def generate_site_drafts(scene, category_name, sub_name='', count=8, existing_si
                      meta_out=meta_out)
 
 
-# ===== AI 分类(给已有站点重判大类/小分类) =====
-# 与「AI 找站」相反:这个不造新站,只给库里已有的站重新归类。
-# 两条路径(接口 / 无 API 手动)共用同一份提示词构造,复制出去的效果和接口一致。
+# ===== AI 分类：只给已有站点重判分类；接口与手动模式共用同一份提示词 =====
 
-# 标签受控词表的种子(2026-11-18):只收「跨分类的属性维度」——获取成本/可达性。
-# 库里词表薄时(比如刚导入书签,一条标签都没有)模型才有得选;加新词 = 扩这份白名单,
-# 宁少勿滥 —— 每个词都必须对应一个真实的筛选场景,自由造词会让标签系统碎片化
+# 标签受控词表种子：只收跨分类属性维度（获取成本/可达性）；加词须对应真实筛选场景，宁少勿滥
 CLASSIFY_TAG_SEED = ('免费', '开源', '需代理', '免登录', '需订阅')
 
 CLASSIFY_SYSTEM_PROMPT = (
@@ -416,7 +412,10 @@ ASSIST_SYSTEM_PROMPT = (
     '4. icon_text 是纯色文字图标上显示的 1~2 个字符:中文取能代表站点的字,英文取大写字母;'
     '必须避开"已占用图标"清单里已有的内容,尽量和库里其他站点区分开,别都挤在同一个首字母;\n'
     '5. 子网页/备用网址只在被要求时给,且必须是该站真实存在的地址:你不确定就不要输出,宁缺毋滥,'
-    '绝不编造路径;子网页最多 5 条,备用最多 3 条,url 用 https:// 开头的绝对地址;\n'
+    '绝不编造路径;如果同一服务有官方国内版与国外版(或中国大陆站/国际站)两个独立入口,'
+    '优先在备用网址 alts 里各给一条,name 分别写「国内版」「国外版」(官方有固定地区名时用官方名);'
+    '主站网址若是其中一个版本,另一个版本也要放进 alts;不要拿第三方镜像冒充官方入口;'
+    '子网页最多 5 条,备用最多 3 条,url 用 https:// 开头的绝对地址;\n'
     '6. 只输出 JSON 数组,数组里只有一个对象,不要任何解释文字。'
 )
 
@@ -458,9 +457,9 @@ def build_site_assist_prompts(site, categories, subs_map=None, tags=None, icon_u
             '"new_category": false', '"reason": "新建或改动的一句话理由,复用现有可留空"',
             '"tags": ["标签1", "标签2"]', '"icon_text": "1~2 个字符"']
     if want_subs:
-        keys.append('"subs": [{"name": "子页名称", "url": "https://…"}]')
+        keys.append('"subs": [{"name": "子页名称", "url": "https://…", "tag": "自定义标签(可空)"}]')
     if want_alts:
-        keys.append('"alts": [{"name": "备用名称", "url": "https://…"}]')
+        keys.append('"alts": [{"name": "国内版/国外版/备用名称", "url": "https://…", "tag": "国内/国外/自定义标签(可空)"}]')
     user_prompt = (
         f'新增站点 —— 名称:{name} | 网址:{url} | 简介:{desc}\n\n'
         f'现有大类(优先复用):{cat_line}\n'
@@ -468,9 +467,12 @@ def build_site_assist_prompts(site, categories, subs_map=None, tags=None, icon_u
         f'标签词表(优先复用):{tag_line}\n'
         f'已占用图标(不要和这些重复):{icon_line}\n'
         f'需要你给:{",".join(asks)}；子网页={"要" if want_subs else "不要"}，'
-        f'备用网址={"要" if want_alts else "不要"}。\n\n'
-        '输出 JSON 数组(只有一个对象):'
-        '{' + ', '.join(keys[::-1][::-1]) + '}'
+        f'备用网址={"要" if want_alts else "不要"}。'
+        + ('如果该服务有官方国内版/国外版两个入口，alts 优先按「国内版」「国外版」各给一条，'
+           '并给对应条目 tag 填「国内」「国外」；没有就只给确定存在的备用网址或不给，不要编造。'
+           '子页/备用若有明确分组可填简短自定义 tag(如「文档」「工具」)，拿不准就留空。\n\n' if want_alts else '\n\n')
+        + '输出 JSON 数组(只有一个对象):'
+        + '{' + ', '.join(keys[::-1][::-1]) + '}'
     )
     return ASSIST_SYSTEM_PROMPT, user_prompt
 
@@ -491,7 +493,11 @@ def _clean_assist_links(raw, limit=5):
         if url in seen:
             continue
         seen.add(url)
-        out.append({'name': str(it.get('name') or '').strip()[:60], 'url': url})
+        entry = {'name': str(it.get('name') or '').strip()[:60], 'url': url}
+        tag = str(it.get('tag') or '').strip()[:20]
+        if tag:
+            entry['tag'] = tag
+        out.append(entry)
         if len(out) >= limit:
             break
     return out
