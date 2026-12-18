@@ -238,7 +238,7 @@
         });
         close();
         if (card && card.length) card.trigger('click');
-        else if (r.url) window.open(r.url, '_blank', 'noopener');
+        else if (r.url) { if (window.navOpenUrl) window.navOpenUrl(r.url); else window.open(r.url, '_blank', 'noopener'); }
     }
 
     function syncMirror() {

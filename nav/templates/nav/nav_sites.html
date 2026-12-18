@@ -1225,6 +1225,14 @@ document.documentElement.classList.add('nav-guest-mode');
                         </select>
                         <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="控制中间内容区最宽能到多少。百分比会随屏幕宽度自动调整；页面选得越宽，左侧目录也会跟着变大，选得越窄则越小。" aria-label="说明"></i>
                     </div>
+                    <div class="mb-1 d-flex align-items-center gap-2">
+                        <label class="form-label small mb-0 text-nowrap" for="setOpenMode">站点打开方式</label>
+                        <select class="form-select form-select-sm" id="setOpenMode" style="max-width: 170px;">
+                            <option value="blank">新标签页（newblank）</option>
+                            <option value="self">页面内打开</option>
+                        </select>
+                        <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="点站点卡片 / 子页 / 最近使用时的打开方式：新标签页（newblank）保留当前导航页；页面内打开则直接在当前标签页跳转，浏览器返回键可回到导航页。右键 / 长按菜单和快捷键打开也跟随这个设置。" aria-label="说明"></i>
+                    </div>
                     {# 2026-11-21(#5):目录显隐/形态/列表样式/二级·三级显隐由目录标题旁齿轮并入「目录与页面」分组;控件 id 保留。 #}
                     <div id="tocSettingsMenu">
                     {# 目录相关设置归到这一处:显隐 / 形态 / 展开折叠 / 数量 / 样式 / 层级(2026-11-19) #}
@@ -2668,7 +2676,9 @@ document.documentElement.classList.add('nav-guest-mode');
             box.appendChild(ck);
         }
         var a = document.createElement('a');
-        a.className = 'site-card'; a.href = it.url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+        a.className = 'site-card'; a.href = it.url;
+        a.target = (window.navOpenMode && window.navOpenMode() === 'self') ? '_self' : '_blank';
+        if (a.target === '_blank') a.rel = 'noopener noreferrer';
         if (childN || altN) {
             // 与主人 _nav_site_card.html 同契约:带子页/备用时点主卡由 stars-filter.js
             // 打开同一个 #subModal(主站/子页/备用富行),不再用访客自建小面板。
@@ -2813,6 +2823,7 @@ document.documentElement.classList.add('nav-guest-mode');
         }
 
         col.appendChild(box);
+        if (window.navSyncSubBtn) window.navSyncSubBtn(col);
         return col;
     }
     function toolCard(tl) {
@@ -3173,11 +3184,17 @@ document.documentElement.classList.add('nav-guest-mode');
             });
         });
     }
-    if (toolBtn && toolInput) {
-        toolBtn.addEventListener('click', function () { toolInput.value = ''; toolInput.click(); });
+    // 2026-12-19:访客页没有 #navGuestToolBtn(空态入口就是 #toolsEmpty),旧条件 toolBtn && toolInput 直接不绑定,
+    // 手机上点「+ 上传本机 HTML 小工具」永远没反应。改为只要有隐藏文件框就接上工具区空态。
+    if (toolInput) {
+        if (toolBtn) toolBtn.addEventListener('click', function () { toolInput.value = ''; toolInput.click(); });
         // 工具区空态点一下也进本机上传:访客不上服务端的 #addToolModal
         var toolsEmpty = document.getElementById('toolsEmpty');
-        if (toolsEmpty) toolsEmpty.addEventListener('click', function () { toolBtn.click(); });
+        if (toolsEmpty) toolsEmpty.addEventListener('click', function (e) {
+            if (e.target && e.target.closest && e.target.closest('.nav-help')) return;
+            toolInput.value = '';
+            toolInput.click();
+        });
         toolInput.addEventListener('change', function () {
             var file = toolInput.files && toolInput.files[0];
             if (!file) return;
@@ -3422,6 +3439,7 @@ document.documentElement.classList.add('nav-guest-mode');
         });
         var before = col.querySelector('.site-url');
         if (before && before.parentNode) before.parentNode.insertBefore(row, before);
+        if (window.navSyncSubBtn) window.navSyncSubBtn(col);
     }
     function rebuildSnapshotLinks(col, p) {
         var oldSubs = col.querySelector('.site-subs'); if (oldSubs) oldSubs.remove();
@@ -3448,6 +3466,7 @@ document.documentElement.classList.add('nav-guest-mode');
             if (has) { a.setAttribute('data-has-sub', '1'); a.setAttribute('data-main-url', p.url || a.getAttribute('href')); a.setAttribute('data-name', p.name || a.getAttribute('data-name') || ''); }
             else { a.removeAttribute('data-has-sub'); a.removeAttribute('data-main-url'); a.removeAttribute('data-name'); }
         }
+        if (window.navSyncSubBtn) window.navSyncSubBtn(col);
     }
     function moveSnapshotCardToCategory(col, category) {
         var root = document.getElementById('navGroups');

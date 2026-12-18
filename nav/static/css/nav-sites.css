@@ -364,6 +364,9 @@
     @media (max-width: 767.98px) {
         .nav-toc { display: flex; flex-direction: column; font-size: .92rem; }
         .nav-toc .toc-scroll { overflow-y: auto; }
+        /* .nav-hub 的 z-index:1 会把内部 fixed 的 #navToc(1045) 困在遮罩(1040)下面；
+           抽屉打开时临时取消其层叠上下文，让目录浮到 backdrop 之上而正文仍被压暗 */
+        .nav-hub:has(#navToc.show), .nav-hub:has(#navToc.showing) { z-index: auto; }
     }
     .nav-toc .toc-scroll { display: flex; flex-direction: column; gap: .1rem; overflow: auto; max-height: calc(100vh - 150px); }
     .nav-toc.hide-nums .toc-num { display: none; }
@@ -1142,7 +1145,7 @@
     /* 高分辨率自适应(2026-11-18):--pet-ui-scale 由 pet.js 按物理像素与窗口逻辑宽度共同计算，
        ≈1.13 @1800px、≈1.37 @2560px；设置里可手动锁 100%~150%。 */
     :root { --pet-ui-scale: 1; }
-    #navPet { position: fixed; z-index: 1035; width: 64px; text-align: center; cursor: grab; user-select: none; }
+    #navPet { position: fixed; z-index: 1035; width: 64px; text-align: center; cursor: grab; user-select: none; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
     #navPet:active { cursor: grabbing; }
     /* 积分商店帽子配件:挂在 #navPet 顶上,随体型(font-size 0.35 倍)缩放 */
     .nav-pet-hat { position: absolute; top: -0.32em; left: 50%; transform: translateX(-50%); font-size: 1.35em; z-index: 2; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.25)); }
@@ -1155,7 +1158,9 @@
     }
     /* max-width:none 是关键:浏览器预置的 video{max-width:100%} 会把视频钳到容器(64px)宽,
        导致设置里调多大的尺寸都静默失效(用户实测"鲸鱼太小"的根因) */
-    #navPet .nav-pet-video { width: 128px; max-width: none; display: block; aspect-ratio: 16 / 9; position: relative; z-index: 1; filter: drop-shadow(0 4px 10px rgba(0,0,0,.25)); transition: opacity .28s ease; }
+    #navPet .nav-pet-video { width: 128px; max-width: none; display: block; aspect-ratio: 16 / 9; position: relative; z-index: 1; filter: drop-shadow(0 4px 10px rgba(0,0,0,.25)); transition: opacity .28s ease; touch-action: none; -webkit-user-drag: none; }
+    /* 透明触控层:盖住完整 16:9 桌宠区域。拖动时换 video 源不会丢掉 touch 目标(否则 touchcancel 只跟一步)。 */
+    #navPet .nav-pet-hit { position: absolute; top: 0; left: 0; z-index: 3; width: 128px; height: 72px; touch-action: none; cursor: inherit; -webkit-tap-highlight-color: transparent; }
     /* 切换动画时的上一帧 canvas 鬼影:垫在新 video 下方,新首帧淡入后再撤,避免换源冷加载时整只透明 */
     #navPet .nav-pet-ghost { position: absolute; top: 0; left: 0; z-index: 0; display: block; pointer-events: none; }
     @keyframes navPetBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-7px); } }
@@ -1469,6 +1474,24 @@
         border-radius: var(--nav-r-sm);
         padding-top: .18rem; padding-bottom: .18rem;
         backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
+    }
+    /* 2026-12-19:壁纸态下极简 / 大图标 / 分栏三档本来是透明卡片,黑字直接压在花壁纸上糊成一片;
+       统一补一层跟目录/分类标题同口径的毛玻璃底,默认/列表/杂志本来就有实底,保持不动。
+       content-visibility:auto 在壁纸固定层上还会偶发个别行漏底色/白底,壁纸态改回正常绘制。 */
+    body[data-nav-wall="1"] .site-card-box { content-visibility: visible; }
+    body[data-nav-wall="1"] .nav-hub.lyr-min .site-card,
+    body[data-nav-wall="1"] .nav-hub.lyr-icon .site-card,
+    body[data-nav-wall="1"] .nav-hub.lyr-cols .site-card {
+        background: color-mix(in srgb, var(--bs-body-bg) 86%, transparent);
+        border-color: color-mix(in srgb, var(--bs-border-color) 55%, transparent);
+        -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+    }
+    body[data-nav-wall="1"] .nav-hub.lyr-min .site-card { padding: 5px 10px; border: 1px solid color-mix(in srgb, var(--bs-border-color) 55%, transparent); border-radius: var(--nav-r-md); }
+    body[data-nav-wall="1"] .nav-hub.lyr-cols .site-card { background: color-mix(in srgb, var(--bs-body-bg) 80%, transparent); }
+    body[data-nav-wall="1"] .nav-hub.lyr-min .site-card:hover,
+    body[data-nav-wall="1"] .nav-hub.lyr-icon .site-card:hover,
+    body[data-nav-wall="1"] .nav-hub.lyr-cols .site-card:hover {
+        background: color-mix(in srgb, var(--accent) 12%, color-mix(in srgb, var(--bs-body-bg) 90%, transparent));
     }
     /* 壁纸态给视图条按钮与 0 工具时的上传入口补半透明底衬 */
     body[data-nav-wall="1"] #navViewBar .nav-view-btn:not(.active):not(.btn-primary) {
@@ -2504,7 +2527,7 @@ body.bulk-mode .ms-sel {
     align-items: center;
     gap: 8px;
     flex: 0 0 auto;
-    padding: 5px 12px 5px 6px;
+    padding: 5px 6px;
     margin-left: -3px;
     color: inherit;
     font-size: 1.05em;
@@ -3603,8 +3626,12 @@ html {
 }
 
 /* 顶栏吸顶时贴住刘海;页面左右在横屏有刘海时也不压内容。 */
+:root { --nav-safe-top: 0px; }
+@media (display-mode: standalone), (display-mode: minimal-ui) {
+    :root { --nav-safe-top: env(safe-area-inset-top, 0px); }
+}
 .nav-topbar {
-    padding-top: calc(7px + env(safe-area-inset-top, 0px));
+    padding-top: calc(7px + var(--nav-safe-top, 0px));
 }
 @media (max-width: 991.98px) {
     main.nav-container {
@@ -3645,7 +3672,7 @@ main.nav-container { padding-top: .65rem !important; }
 @media (max-width: 575.98px) {
     .nav-topbar {
         min-height: 0;
-        padding: calc(5px + env(safe-area-inset-top, 0px))
+        padding: calc(5px + var(--nav-safe-top, 0px))
                  calc(10px + env(safe-area-inset-right, 0px))
                  5px
                  calc(10px + env(safe-area-inset-left, 0px));
@@ -3653,7 +3680,7 @@ main.nav-container { padding-top: .65rem !important; }
     }
     .nav-bar { gap: 4px; }
     .nav-bar-ctrl { flex: 1 1 auto; gap: 2px; flex-wrap: nowrap; padding: 0 2px; }
-    .nav-topbar .nav-brand { padding: 3px 7px 3px 4px; }
+    .nav-topbar .nav-brand { padding: 3px 2px 3px 4px; }
     .nav-bar .nav-identity-chip,
     .nav-bar .nav-view-identity {
         width: 34px; height: 34px; padding: 0; gap: 0; justify-content: center;
@@ -3681,8 +3708,34 @@ main.nav-container { padding-top: .65rem !important; }
     .nav-topbar .nav-chip--ai > .nav-chip__caret {
         display: none;
     }
-    .nav-topbar .nav-brand { padding-right: 3px; }
-    .nav-topbar .nav-brand__name { font-size: .95em; letter-spacing: .08em; }
+    /* 顶栏 AI 菜单：按钮靠左时 dropdown-menu-end 会把它推到屏外，手机改为贴视口左右留边。
+       .nav-bar-ctrl 的 backdrop-filter 会成为 fixed 的包含块（只有按钮条那么窄），打开菜单时先撤掉它 */
+    .nav-bar-ctrl:has(.nav-ai-menu.show) {
+        backdrop-filter: none !important;
+        -webkit-backdrop-filter: none !important;
+    }
+    .nav-topbar .nav-ai-menu {
+        position: fixed !important;
+        left: 8px !important;
+        right: auto !important;
+        top: calc(48px + var(--nav-safe-top, 0px)) !important;
+        width: min(320px, calc(100vw - 16px)) !important;
+        max-width: none !important;
+        transform: none !important;
+    }
+    #engineModal .modal-dialog {
+        margin: 12px auto;
+        max-height: calc(100dvh - 24px);
+    }
+    #engineModal .modal-content { max-height: calc(100dvh - 24px); }
+    #engineModal .modal-body { overflow-y: auto; min-height: 0; }
+    #engineModal .d-flex.justify-content-between {
+        flex-direction: column;
+        align-items: flex-start !important;
+        gap: 2px;
+    }
+    #engineModal #engVisibleHint { white-space: nowrap; }
+    .nav-topbar .nav-brand__name { font-size: .95em; letter-spacing: .08em; margin-right: -.08em; }
     main.nav-container { padding-top: .55rem !important; padding-bottom: 1rem !important; }
     .nav-greet { margin-bottom: 8px; }
     .nav-greet__main { gap: 6px; }
@@ -4965,6 +5018,8 @@ body.site-sort-focus .nav-hub #navGroups > .nav-cat.site-sort-on .nav-cat-sort {
 #navPetWeatherModal .nav-wx-stamp { font-size: .7rem; font-weight: 400; color: var(--nav-wx-dim); }
 #navPetWeatherModal .nav-wx-bodywrap { padding-top: .6rem; }
 #navPetWeatherModal .nav-wx-body { min-height: 172px; }
+/* 取不到预报时收缩空态高度,避免整块大白边(加载中仍保留 172px 防跳动) */
+#navPetWeatherModal .nav-wx-body:has(> .nav-wx-empty:not(.nav-wx-loading)) { min-height: 0; }
 .nav-wx-ico { width: 1.35rem; height: 1.35rem; flex: none; color: var(--nav-wx-cloud); }
 .nav-wx-ico--sm { width: 1.05rem; height: 1.05rem; }
 .nav-wx-ico--xl { width: 3rem; height: 3rem; }
@@ -5174,4 +5229,95 @@ body.nav-focus-mode #navWxChip { display: none !important; }
 }
 @media (prefers-reduced-motion: reduce) {
     #navWxChip { transition: none; }
+}
+
+
+/* ===== 点击热力(2026-12-19):色值挂在外层列 --nav-click-heat,只染卡片自身;壁纸态保持毛玻璃底不破色块 ===== */
+.nav-hub [data-site-item].has-click-heat > .site-card-box > .site-card {
+    background-color: var(--nav-click-heat);
+}
+body[data-nav-wall="1"] .nav-hub.lyr-min [data-site-item].has-click-heat > .site-card-box > .site-card,
+body[data-nav-wall="1"] .nav-hub.lyr-cols [data-site-item].has-click-heat > .site-card-box > .site-card {
+    background-color: color-mix(in srgb, var(--nav-click-heat) 86%, transparent);
+}
+
+/* 大图标布局在壁纸态同样要铺毛玻璃底(既有皮肤规则用 !important 压成 transparent,这里同权后置覆盖) */
+html[data-bs-theme] body[data-nav-wall="1"] .nav-hub.lyr-icon .site-card,
+body[data-nav-wall="1"] .nav-hub.lyr-icon .site-card {
+    background: color-mix(in srgb, var(--bs-body-bg) 86%, transparent) !important;
+    border-color: color-mix(in srgb, var(--bs-border-color) 55%, transparent) !important;
+    -webkit-backdrop-filter: blur(5px); backdrop-filter: blur(5px);
+}
+html[data-bs-theme] body[data-nav-wall="1"] .nav-hub.lyr-icon .site-card:hover,
+body[data-nav-wall="1"] .nav-hub.lyr-icon .site-card:hover {
+    background: color-mix(in srgb, var(--accent) 12%, color-mix(in srgb, var(--bs-body-bg) 90%, transparent)) !important;
+}
+
+/* ===== 子页/备用入口(2026-12-19):无标签行的排列(大图标/列表/极简/分栏/门户)用独立胶囊按钮 =====
+   默认隐藏,卡片/杂志布局仍用 .site-tags 里的「子页 N / 备用 N」标签;手机上统一放大到好点的尺寸。 */
+.site-sub-btn {
+    display: none; position: absolute; z-index: 2;
+    align-items: center; justify-content: center; gap: 4px;
+    min-height: 28px; padding: 0 9px; box-sizing: border-box;
+    border: 1px solid color-mix(in srgb, var(--accent) 38%, var(--bs-border-color));
+    border-radius: var(--nav-r-pill, 999px);
+    background: color-mix(in srgb, var(--accent) 12%, var(--bs-body-bg));
+    color: color-mix(in srgb, var(--accent) 86%, var(--bs-body-color));
+    font-size: .72rem; font-weight: 600; line-height: 1; white-space: nowrap; cursor: pointer;
+    touch-action: manipulation; -webkit-tap-highlight-color: transparent;
+}
+.site-sub-btn i { font-size: .68rem; opacity: .85; pointer-events: none; }
+.site-sub-btn:hover, .site-sub-btn:focus-visible {
+    background: color-mix(in srgb, var(--accent) 20%, var(--bs-body-bg));
+    border-color: color-mix(in srgb, var(--accent) 55%, var(--bs-border-color));
+    outline: none;
+}
+.site-sub-btn:active { transform: translateY(-50%) scale(.95); }
+.nav-hub.lyr-icon .site-sub-btn:active { transform: translateX(-50%) scale(.95); }
+body.bulk-mode .site-sub-btn { display: none !important; }
+
+.nav-hub.lyr-min .site-sub-btn,
+.nav-hub.lyr-list .site-sub-btn,
+.nav-hub.lyr-cols .site-sub-btn,
+.nav-hub.lyr-icon .site-sub-btn,
+.nav-hub.nav-preset-portal .site-sub-btn { display: inline-flex; }
+
+/* 极简行:按钮贴星标左侧,右侧留出按钮+星标空间,文字仍单行省略 */
+.nav-hub.lyr-min .site-sub-btn { right: 32px; top: 50%; transform: translateY(-50%); }
+.nav-hub.lyr-min .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 104px !important; }
+/* 媒体行(列表):按钮在星标左侧居中;桌面/手机都预留右侧空间 */
+.nav-hub.lyr-list .site-sub-btn { right: 34px; top: 50%; transform: translateY(-50%); }
+.nav-hub.lyr-list .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 108px !important; }
+/* 分栏:行内右侧;按钮撑高行并垂直居中 */
+.nav-hub.lyr-cols .site-sub-btn { right: 2px; top: 50%; transform: translateY(-50%); }
+.nav-hub.lyr-cols .site-card-box:has(.site-sub-btn) > .site-card {
+    display: flex; align-items: center; padding-right: 80px !important;
+}
+.nav-hub.lyr-cols .site-card-box:has(.site-sub-btn) > .site-card .site-name { min-width: 0; }
+/* 大图标:底部居中,给卡片底部留出按钮位,不压站名 */
+.nav-hub.lyr-icon .site-sub-btn { left: 50%; bottom: 6px; transform: translateX(-50%); }
+.nav-hub.lyr-icon .site-card-box:has(.site-sub-btn) > .site-card { padding-bottom: 44px !important; }
+/* 门户预设:行右侧;星标让位隐藏,避免悬停时叠在按钮上 */
+.nav-hub.nav-preset-portal .site-sub-btn { right: 4px; top: 50%; transform: translateY(-50%); }
+.nav-hub.nav-preset-portal .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 78px !important; }
+.nav-hub.nav-preset-portal .site-card-box:has(.site-sub-btn) .site-star { display: none !important; }
+
+/* 手机/触屏:所有子页入口(新浮动按钮 + 卡片标签 + 访客徽章)统一放大到 32px+ 好点 */
+@media (max-width: 767.98px), (pointer: coarse) {
+    .site-sub-btn { min-height: 34px; padding: 0 11px; gap: 5px; font-size: .76rem; }
+    .site-sub-btn i { font-size: .72rem; }
+    .site-tag--link {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 32px; padding: 0 11px; font-size: .74rem; line-height: 1.1; box-sizing: border-box;
+    }
+    .ng-meta-badge[data-subpages] { min-height: 32px; padding: 0 10px; font-size: .72rem; box-sizing: border-box; }
+    .nav-hub.lyr-min .site-sub-btn { right: 30px; }
+    .nav-hub.lyr-min .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 112px !important; }
+    .nav-hub.lyr-list .site-sub-btn { right: 32px; }
+    .nav-hub.lyr-list .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 114px !important; }
+    .nav-hub.lyr-cols .site-sub-btn { right: 2px; }
+    .nav-hub.lyr-cols .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 88px !important; min-height: 38px; }
+    .nav-hub.lyr-icon .site-sub-btn { bottom: 6px; }
+    .nav-hub.lyr-icon .site-card-box:has(.site-sub-btn) > .site-card { padding-bottom: 50px !important; }
+    .nav-hub.nav-preset-portal .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 90px !important; }
 }

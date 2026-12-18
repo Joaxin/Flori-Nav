@@ -329,7 +329,7 @@
     function guestAct(act, col) {
         var url = cardUrl(col);
         if (act === 'open') {
-            if (url) window.open(url, '_blank', 'noopener');
+            if (url) { if (window.navOpenUrl) window.navOpenUrl(url); else window.open(url, '_blank', 'noopener'); }
             return;
         }
         if (act === 'copy') { copyText(url); return; }
@@ -437,7 +437,7 @@
         if (GUEST) { guestAct(act, col); return; }
         if (act === 'open') {
             var url = cardUrl(col);
-            if (url) window.open(url, '_blank', 'noopener');
+            if (url) { if (window.navOpenUrl) window.navOpenUrl(url); else window.open(url, '_blank', 'noopener'); }
             return;
         }
         if (act === 'edit') { var e1 = col.querySelector('.site-edit'); if (e1) e1.click(); return; }

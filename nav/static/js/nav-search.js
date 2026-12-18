@@ -145,7 +145,7 @@
         });
         hide();
         if ($card && $card.length) $card.trigger('click');
-        else if (url) window.open(url, '_blank', 'noopener');
+        else if (url) { if (window.navOpenUrl) window.navOpenUrl(url); else window.open(url, '_blank', 'noopener'); }
     }
 
     $(function () {

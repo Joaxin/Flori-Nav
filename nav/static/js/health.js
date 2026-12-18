@@ -1023,20 +1023,22 @@ jQuery(function ($) {
     $(document).on('click', '#navHygieneTabBtn', function () { navSwitchTab('hygiene'); });
 
     // 点击热力：按 data-clicks 给卡片底色染主题色（封顶 12%）；大图标布局不铺底色，避免破坏留白。
+    // 2026-12-19:原来染在外层 [data-site-item] 栅格列上,极简/分栏等透明卡片会把整列实底色块露出来
+    // (壁纸态更明显:有的行白条、有的行透明)。改成把色值挂到列上的 --nav-click-heat,由 CSS 只染卡片自身。
     window.navApplyClickHeat = function () {
         const iconLayout = $('.nav-hub').hasClass('lyr-icon');
-        $('.nav-hub [data-site-item][data-clicks]').each(function () {
-            if (iconLayout) {
-                this.style.backgroundColor = '';
+        $('.nav-hub [data-site-item]').each(function () {
+            this.style.backgroundColor = '';
+            const clicks = parseInt(this.getAttribute('data-clicks'), 10) || 0;
+            if (iconLayout || !(clicks > 0)) {
+                this.classList.remove('has-click-heat');
+                this.style.removeProperty('--nav-click-heat');
                 return;
             }
-            const clicks = parseInt(this.getAttribute('data-clicks'), 10) || 0;
-            if (clicks > 0) {
-                const pct = Math.min(12, clicks * 2);
-                this.style.backgroundColor = 'color-mix(in srgb, var(--accent) ' + pct + '%, var(--bs-body-bg))';
-            } else {
-                this.style.backgroundColor = '';
-            }
+            const pct = Math.min(12, clicks * 2);
+            this.style.setProperty('--nav-click-heat',
+                'color-mix(in srgb, var(--accent) ' + pct + '%, var(--bs-body-bg))');
+            this.classList.add('has-click-heat');
         });
     };
 

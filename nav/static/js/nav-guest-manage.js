@@ -93,14 +93,14 @@
             '<input class="form-control form-control-sm nge-name" maxlength="100" placeholder="例如： DHL Express"></div></div>' +
             '<div class="col-5"><label class="form-label small mb-1">简介 ' +
             '<button type="button" class="btn btn-link btn-sm p-0 nge-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>' +
-            '<input class="form-control form-control-sm nge-desc" maxlength="200" placeholder="一句话说明用途"></div>' +
+            '<input class="form-control form-control-sm nge-desc" maxlength="200" placeholder="一句话说明用途">' +
+            '<div class="small text-muted mt-1 nge-status" aria-live="polite"></div></div>' +
             '</div>' +
             '<div class="d-flex align-items-center gap-2 my-2 flex-wrap nge-ai-row">' +
             '<button type="button" class="btn btn-sm btn-outline-primary nge-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从本机现有清单里挑">' +
             '<i class="fas fa-robot me-1"></i>AI 推荐</button>' +
             '<label class="form-check form-check-inline small text-muted mb-0" title="勾上才让 AI 一起给子网页、备用网址和官方国内版/国外版入口；它只给确定存在的地址，不确定就留空">' +
-            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">顺带生成子页/备用/国内外入口</span></label>' +
-            '<span class="small text-muted nge-status"></span></div>' +
+            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">顺带生成子页/备用/国内外入口</span></label></div>' +
             '<div class="row g-2 mb-2">' +
             '<div class="col-4"><label class="form-label small mb-1">大类</label>' +
             '<input class="form-control form-control-sm nge-cat" maxlength="50" list="ngeCatList" placeholder="输入新名称即新建"></div>' +
@@ -267,13 +267,23 @@
         if (!url) { status.textContent = '先填写网址'; return; }
         var btn = pane.querySelector(mode === 'desc' ? '.nge-fetch-desc' : '.nge-meta');
         var tok = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || '';
-        if (btn) btn.disabled = true;
+        if (btn) {
+            if (btn.dataset.busy === '1') return;
+            btn.dataset.busy = '1';
+            btn.disabled = true;
+            if (mode === 'desc') btn.textContent = '抓取中…';
+        }
+        // 2026-12-19:手机端点「抓取」没反应——状态文字原来放在 .nge-ai-row 里,访客未配置 AI 时整行被隐藏,
+        // 抓取中/成功/失败都看不见。状态挪到简介输入框下方常显,按钮自身也给即时文案,并加 12s 超时兜底。
         status.textContent = mode === 'desc' ? '抓取简介中…' : '识别中…';
+        var ctrl = window.AbortController ? new AbortController() : null;
+        var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
         fetch('/api/nav/fetch-meta/', {
             method: 'POST',
             credentials: 'same-origin',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': tok },
-            body: JSON.stringify({ url: url })
+            body: JSON.stringify({ url: url }),
+            signal: ctrl ? ctrl.signal : undefined
         }).then(function (r) {
             return r.json().catch(function () { return {}; })
                 .then(function (d) { return { ok: r.ok, d: d || {} }; });
@@ -296,8 +306,12 @@
                     ? '已识别,可修改' : '没解析到标题/图标/简介,可手动填写';
             }
         }).catch(function (err) {
-            status.textContent = (err && err.message) || '识别失败,可手动填写';
-        }).then(function () { if (btn) btn.disabled = false; });
+            if (err && err.name === 'AbortError') status.textContent = '抓取超时,可手动填写';
+            else status.textContent = (err && err.message) || '识别失败,可手动填写';
+        }).then(function () {
+            if (timer) clearTimeout(timer);
+            if (btn) { btn.disabled = false; btn.dataset.busy = ''; if (mode === 'desc') btn.textContent = '抓取'; }
+        });
     }
 
     function aiSuggest(pane) {

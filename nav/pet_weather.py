@@ -43,7 +43,7 @@ _FORECAST_CACHE_TTL = 1800        # 七日 + 逐小时 + 日出日落:按需加�
 _FORECAST_STALE_TTL = 12 * 3600
 
 _OM_URL = 'https://api.open-meteo.com/v1/forecast'
-_OM_TIMEOUT = 4                   # 落到境外兜底时别再各等 5 秒,两层加起来会顶穿前端预算
+_OM_TIMEOUT = 3                   # 2 次尝试最多约 6s,给降级兜底和 serverless 超时留足余量
 _OM_TRIES = 2                     # 实测第一次容易超时,第二次通常 2 秒内回来
 
 # WMO 天气码 → 中文(仅 Open-Meteo 兜底要;CMA 直接给 dayText/nightText)
@@ -467,7 +467,7 @@ def _wx_key(lat, lon, name=''):
 _FRESH_COOLDOWN = 15              # fresh=1 手动刷新的冷却(秒):公网接口,别让人拿它当上游放大器
 
 
-def weather_cached(lat, lon, name='', ttl=_WX_CACHE_TTL, fresh=False):
+def weather_cached(lat, lon, name='', ttl=_WX_CACHE_TTL, fresh=False, cached_only=False):
     """带 10 分钟缓存的 weather()。同一对坐标的多个页签/多次点播只打一次上游。
 
     失败语义(2026-12-18,stale-if-error):上游取不到时,12 小时内的旧快照
@@ -476,10 +476,22 @@ def weather_cached(lat, lon, name='', ttl=_WX_CACHE_TTL, fresh=False):
     fresh=True(2026-12-18 P6 手动刷新):跳过新鲜缓存重打一次上游;同一坐标 15 秒内
     只放行一次(冷却锁 key+':freshlock'),冷却期内按普通缓存读,防止被刷接口。
     刷新失败照样落回 12 小时旧快照(页面不至于变空)。
+    cached_only=True(P4 加速):只读现有缓存/旧快照,绝不发上游请求。用于预报降级路径 ——
+    OM 两次超时后若再等 CMA 站点表(8s)+实况,整个请求会超过 serverless 上限/前端 16s 预算。
     """
     try:
         key = _wx_key(lat, lon, name)
     except (TypeError, ValueError):
+        return None
+    if cached_only:
+        cached = cache.get(key)
+        if cached is not None:
+            return cached
+        old = cache.get(key + ':stale')
+        if old is not None:
+            out = dict(old)
+            out['stale'] = True
+            return out
         return None
     if fresh and not cache.get(key + ':freshlock'):
         cache.set(key + ':freshlock', 1, _FRESH_COOLDOWN)
@@ -690,7 +702,8 @@ def forecast(lat, lon, name=''):
         return fc
     if not in_china(lat, lon):
         return None
-    wx = weather_cached(lat, lon, name) or {}
+    # 降级路径只读现有实况缓存,不再同步等 CMA 网络;拿不到 days 时前端用实况快照里的 days 兜底
+    wx = weather_cached(lat, lon, name, cached_only=True) or {}
     days = wx.get('days') if isinstance(wx, dict) else None
     days = days if isinstance(days, list) else []
     today = _china_today()

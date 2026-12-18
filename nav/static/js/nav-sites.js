@@ -1638,6 +1638,73 @@ $(function() {
     });
     navApplyPageWidth();
 
+    // 设置:站点打开方式(2026-12-19):blank=新标签页(newblank,默认) / self=页面内打开(当前标签页)。
+    // 卡片、子页/备用行、最近使用/星标 chips、右键/长按菜单和快捷键统一走这一份偏好。
+    const NAV_OPEN_SEL = 'a.site-card, .sub-item-row, .nav-mini-row a.nav-chip, .nav-empty-rec';
+    function navOpenMode() { return navSafeGet('navOpenMode') === 'self' ? 'self' : 'blank'; }
+    function navApplyOpenMode(root) {
+        const self = navOpenMode() === 'self';
+        const scope = (root && root.querySelectorAll) ? root : document;
+        const list = [];
+        if (scope.matches && scope.matches(NAV_OPEN_SEL)) list.push(scope);
+        scope.querySelectorAll(NAV_OPEN_SEL).forEach(function (a) { list.push(a); });
+        list.forEach(function (a) {
+            a.target = self ? '_self' : '_blank';
+            if (self) a.removeAttribute('rel');
+            else a.setAttribute('rel', 'noopener noreferrer');
+        });
+    }
+    function navOpenUrl(url) {
+        if (!url) return;
+        if (navOpenMode() === 'self') window.location.href = url;
+        else window.open(url, '_blank', 'noopener');
+    }
+
+    // 子页/备用浮动按钮(2026-12-19):无标签行的排列(大图标/列表/极简/分栏/门户)用独立 .site-sub-btn 进子页弹窗;
+    // 卡片/杂志布局继续用 .site-tags 里的胶囊,此按钮由 CSS 在这些布局隐藏。动态卡/快照重建后调本函数同步数量。
+    function navSubLabel(c) {
+        const en = window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en';
+        if (c.subs) return (en ? c.subs + ' subs' : '子页 ' + c.subs);
+        return (en ? c.alts + ' alt' : '备用 ' + c.alts);
+    }
+    function navSyncSubBtn(col) {
+        if (!col || !col.querySelector) return;
+        const box = col.querySelector('.site-card-box');
+        const a = col.querySelector('a.site-card');
+        if (!box || !a) return;
+        const subs = col.querySelectorAll('.site-subs .site-sub').length;
+        const alts = col.querySelectorAll('.site-alts .site-alt').length;
+        let btn = box.querySelector(':scope > .site-sub-btn');
+        if (!subs && !alts) {
+            if (btn) btn.remove();
+            a.removeAttribute('data-has-sub'); a.removeAttribute('data-main-url'); a.removeAttribute('data-name');
+            return;
+        }
+        a.setAttribute('data-has-sub', '1');
+        if (!a.getAttribute('data-main-url')) a.setAttribute('data-main-url', a.getAttribute('href') || '');
+        if (!a.getAttribute('data-name')) a.setAttribute('data-name', col.getAttribute('data-name') || a.getAttribute('data-name') || '');
+        if (!btn) {
+            btn = document.createElement('button');
+            btn.type = 'button'; btn.className = 'site-sub-btn'; btn.setAttribute('data-subpages', '1');
+            box.appendChild(btn);
+        }
+        const en = window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en';
+        const tip = en ? 'View sub-pages and mirrors (does not open the main site)' : '查看子页与备用（不打开主站）';
+        btn.title = tip; btn.setAttribute('aria-label', tip);
+        btn.innerHTML = '<i class="fas fa-layer-group" aria-hidden="true"></i><span></span>';
+        btn.querySelector('span').textContent = navSubLabel({ subs: subs, alts: alts });
+    }
+    window.navSyncSubBtn = navSyncSubBtn;
+    document.querySelectorAll('.nav-hub [data-site-item]').forEach(function (col) { navSyncSubBtn(col); });
+    window.navOpenMode = navOpenMode;
+    window.navApplyOpenMode = navApplyOpenMode;
+    window.navOpenUrl = navOpenUrl;
+    $('#setOpenMode').val(navOpenMode()).on('change', function() {
+        localStorage.setItem('navOpenMode', this.value === 'self' ? 'self' : 'blank');
+        navApplyOpenMode(document);
+    });
+    navApplyOpenMode(document);
+
     // ===== 通知三通道：桌面通知 + 语音朗读（受 navPetSpeak 控制）+ 宠物气泡（工作档不被碎碎念顶掉）；任一不可用不影响其余 =====
     function petNotify(title, body, opts) {
         const o = opts || {};
@@ -3532,6 +3599,7 @@ $(function() {
                 if (row) { row.appendChild(node); placed = true; }
             }
             if (placed && $old.length && movedCat) $old.remove();
+            window.navApplyOpenMode && window.navApplyOpenMode(node);
             if (!placed) {
                 // 目标分类此刻不在页面上(隐藏 / 懒加载还没展开):退回刷新,别把卡片插丢
                 if (!o.noReloadFallback) location.reload();
@@ -3814,6 +3882,18 @@ $(function() {
         reader.readAsText(file);
     });
 
+    // 工具区空态「+ 上传本机 HTML 小工具」:主人端点开 #addToolModal(访客态由页面内联脚本直接走本机上传)
+    (function initOwnerToolsEmptyUpload() {
+        const empty = document.getElementById('toolsEmpty');
+        if (!empty || window.NAV_GUEST_MODE) return;
+        empty.addEventListener('click', function(e) {
+            if (e.target && e.target.closest && e.target.closest('.nav-help')) return;
+            const modalEl = document.getElementById('addToolModal');
+            if (!modalEl || !window.bootstrap) return;
+            $('#toolFormError').text('');
+            bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        });
+    })();
     // 上传 HTML 工具
     $('#addToolSubmit').on('click', function() {
         const fileInput = $('#toolFile')[0];

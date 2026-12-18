@@ -58,6 +58,7 @@ jQuery(function ($) {
             frag.appendChild($a[0]);
         });
         $row.append(frag);
+        if (window.navApplyOpenMode) window.navApplyOpenMode($row[0]);
         navMarkMiniOverflow($row);
     }
     function navMarkMiniOverflow($row) {
@@ -593,6 +594,7 @@ jQuery(function ($) {
             a.rel = 'noopener noreferrer';
             a.textContent = it.name || url;
             a.dataset.url = url;
+            if (window.navOpenMode && window.navOpenMode() === 'self') { a.target = '_self'; a.removeAttribute('rel'); }
             box.appendChild(a);
         });
         box.classList.toggle('d-none', !box.children.length);
@@ -1073,6 +1075,7 @@ jQuery(function ($) {
                 apply('');
             }
         }
+        if (window.navApplyOpenMode) window.navApplyOpenMode($body[0]);
         bootstrap.Modal.getOrCreateInstance($('#subModal')[0]).show();
     }
     $('.nav-hub').on('click', '.site-card[data-has-sub]', function(e) {
@@ -1085,6 +1088,22 @@ jQuery(function ($) {
         e.preventDefault();
         e.stopPropagation();
         openSubModal($(this).closest('.site-card'));
+    });
+    // 无标签行排列里的浮动子页按钮(兄弟节点,不在 <a> 内):阻止冒泡,避免触到卡片/长按菜单
+    $('.nav-hub').on('click', '.site-sub-btn', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        var $col = $(this).closest('[data-site-item]');
+        var $card = $col.find('a.site-card').first();
+        if ($card.length) openSubModal($card);
+    });
+    $('.nav-hub').on('keydown', '.site-sub-btn', function(e) {
+        if (e.key !== 'Enter' && e.key !== ' ') return;
+        e.preventDefault();
+        e.stopPropagation();
+        var $col = $(this).closest('[data-site-item]');
+        var $card = $col.find('a.site-card').first();
+        if ($card.length) openSubModal($card);
     });
 
     // ===== 快捷键直达:Alt+1~9 打开前九个常用站(读 navRecent;2026-10-25 brainstorm 落地) =====
@@ -1101,7 +1120,7 @@ jQuery(function ($) {
         const hit = recents[num - 1];
         if (!hit || !hit.url) return;
         e.preventDefault();
-        window.open(hit.url, '_blank', 'noopener');
+        if (window.navOpenUrl) window.navOpenUrl(hit.url); else window.open(hit.url, '_blank', 'noopener');
         navTouchRecent(hit.url);
         if (window.navPetSay) window.navPetSay('Alt+' + num + ':「' + (hit.name || hit.url) + '」!', 2200);
     });
@@ -1155,7 +1174,7 @@ jQuery(function ($) {
         if (e.key === 'Enter' && kbdCardEl) {
             e.preventDefault();
             const url = kbdCardEl.getAttribute('data-url');
-            window.open(url, '_blank', 'noopener');
+            if (window.navOpenUrl) window.navOpenUrl(url); else window.open(url, '_blank', 'noopener');
             if (typeof navTouchRecent === 'function') navTouchRecent(url);
             kbdClearCand();
             return;
