@@ -562,6 +562,122 @@ jQuery(function ($) {
         }
     }
 
+    // 左侧目录点击跳转：统一处理折叠块展开、二级筛选清理、懒加载分类等待与移动抽屉关闭。
+    // 原生 #hash 遇到折叠祖先(display:none)或尚未加载的懒分类目标时不会滚动，表现为「点了没反应」。
+    (function initTocJump() {
+        const toc = document.getElementById('navToc');
+        if (!toc) return;
+        function revealAncestors(el) {
+            const expanded = [];
+            let node = el ? el.parentElement : null;
+            while (node) {
+                if (node.matches && node.matches('[data-collapse-id]') && node.classList.contains('is-collapsed')) {
+                    node.classList.remove('is-collapsed');
+                    const head = node.querySelector(':scope > .collapsible');
+                    if (head) {
+                        const cheve = head.querySelector(':scope > .cheve');
+                        if (cheve) cheve.classList.remove('rot');
+                        head.setAttribute('aria-expanded', 'true');
+                    }
+                    expanded.push(String(node.getAttribute('data-collapse-id')));
+                }
+                node = node.parentElement;
+            }
+            if (expanded.length) {
+                try {
+                    const set = new Set(JSON.parse(localStorage.getItem('navCollapsed') || '[]'));
+                    expanded.forEach(function(id) { set.delete(id); });
+                    localStorage.setItem('navCollapsed', JSON.stringify(Array.from(set)));
+                } catch (e) {}
+            }
+        }
+        function clearSubFilter() {
+            const hub = document.querySelector('.nav-hub');
+            if (!hub || !hub.classList.contains('nav-sub-filter-on')) return;
+            const btn = document.querySelector('#navSubFilterBar .nav-sub-filter-clear');
+            if (btn) btn.click();
+        }
+        function closeMobileToc() {
+            if (!toc.classList.contains('show') && !toc.classList.contains('showing')) return false;
+            try {
+                if (window.bootstrap && window.bootstrap.Offcanvas) {
+                    const inst = window.bootstrap.Offcanvas.getInstance(toc)
+                        || window.bootstrap.Offcanvas.getOrCreateInstance(toc);
+                    inst.hide();
+                    return true;
+                }
+            } catch (e) {}
+            return false;
+        }
+        function scrollToTarget(target, href) {
+            target.scrollIntoView({ block: 'start' });   // 立即到位;超长页平滑滚动要等很久
+            if (window.history && history.replaceState) {
+                try { history.replaceState(null, '', href); } catch (e) {}
+            } else {
+                location.hash = href;
+            }
+        }
+        function go(target, href) {
+            if (!target) return;
+            clearSubFilter();
+            revealAncestors(target);
+            const bridge = window.NavSitesBridge || {};
+            if (typeof bridge.tocCloseDrawer === 'function') bridge.tocCloseDrawer();
+            const willCloseMobile = closeMobileToc();
+            const jump = function() {
+                requestAnimationFrame(function() { scrollToTarget(target, href); });
+            };
+            jump();
+            // 抽屉收起时 Bootstrap 才解锁 body;落下后再补跳一次,防止第一次被滚动锁吃掉。
+            if (willCloseMobile) toc.addEventListener('hidden.bs.offcanvas', jump, { once: true });
+        }
+        // 先把目标分类及其上方还没渲染的懒分类补齐，再滚动；否则跳到目标后上方骨架
+        // 被 IntersectionObserver 换成真卡片，会把目标位置往下推、滚不到底。
+        function preloadThrough(anchorEl, stopEl) {
+            const lazy = window.navLazy;
+            if (!lazy || typeof lazy.loadCategory !== 'function') return Promise.resolve();
+            const stop = stopEl || anchorEl;
+            const queue = Array.prototype.slice.call(
+                document.querySelectorAll('.nav-cat[data-lazy-cat]')
+            ).filter(function(cat) {
+                return cat === stop
+                    || (cat.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING);
+            });
+            if (!queue.length) return Promise.resolve();
+            let i = 0;
+            function next() {
+                if (i >= queue.length) return Promise.resolve();
+                const cat = queue[i++];
+                let p;
+                try { p = lazy.loadCategory(cat); } catch (e) { p = Promise.resolve(); }
+                return Promise.resolve(p).catch(function() {}).then(next);
+            }
+            return Promise.all([next(), next(), next()]);   // 最多 3 并发，和 nav-lazy.ensureAll 同口径
+        }
+        document.addEventListener('click', function(e) {
+            const a = e.target && e.target.closest ? e.target.closest('#navToc .toc-scroll a[href^="#"]') : null;
+            if (!a) return;
+            const href = a.getAttribute('href') || '';
+            if (!href || href === '#') return;
+            let target = null;
+            try { target = document.querySelector(href); } catch (err) { target = null; }
+            const m = /^#navSub(?:U)?(\d+)(?:_|$)/.exec(href);
+            const cat = m ? document.getElementById('navCat' + m[1]) : null;
+            if (!target && !cat) return;   // 无效锚点/区块已隐藏：交回浏览器默认行为
+            e.preventDefault();
+            const host = target ? (target.closest('.nav-cat') || target) : cat;
+            preloadThrough(target || cat, host).then(function() {
+                let t = target;
+                if (!t) {
+                    try { t = document.querySelector(href); } catch (err) { t = null; }
+                }
+                if (t) { go(t, href); return; }
+                // 目标分类拉取失败时至少滚到分类标题/错误块，绝不留「点了没反应」
+                go(cat || host, href);
+            });
+        }, true);
+    })();
+
     // 初始化链尾部接入(时机与 initPresetSync 同级;DOM 未落地时各 init 内部按选择器长度空转)
     initCatStrip();
     initGroupTabs();

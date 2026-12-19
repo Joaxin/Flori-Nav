@@ -197,7 +197,7 @@ document.documentElement.classList.add('nav-guest-mode');
 
 
 {% block content %}
-<div class="nav-hub show-tools">
+<div class="nav-hub">
     <input type="file" id="navImportInput" accept="application/json,.json,.html,.htm" class="d-none">
     <input type="file" id="bmFileInput" accept=".html,.htm,text/html" class="d-none">
     {# 链接测活的 大类网址/子页网址/网址→站点 三份数据(2026-12-11):改为打开弹窗时拉 /api/nav/link-index/ #}
@@ -252,10 +252,6 @@ document.documentElement.classList.add('nav-guest-mode');
     <div class="d-flex gap-4 align-items-start">
     {# hide-sub3 给首帧兜底：三级分类默认收起(目录设置里可再打开),不然首帧会闪一下几十条三级 #}
     <aside class="nav-toc hide-sub3 offcanvas-md offcanvas-start" id="navToc" tabindex="-1" aria-label="站点分类目录">
-        <div class="offcanvas-header d-md-none pb-0">
-            <h5 class="offcanvas-title"><i class="fas fa-list me-1"></i>目录</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
-        </div>
         <div class="toc-title d-flex justify-content-between align-items-center">
             <span class="toc-title-label"><i class="fas fa-list me-1"></i><span class="toc-title-word">目录</span></span>
             <div class="d-flex align-items-center gap-1">
@@ -266,6 +262,7 @@ document.documentElement.classList.add('nav-guest-mode');
                     <button type="button" class="toc-gear" id="tocGearBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-tip="分类与目录管理&#10;形态 / 展开折叠 / 层级显示" aria-label="目录设置"><i class="fas fa-gear"></i></button>
                     {% include 'nav/partials/toc_gear.html' %}
                 </div>
+                <button type="button" class="toc-close" data-bs-dismiss="offcanvas" aria-label="关闭目录" title="关闭"><i class="fas fa-xmark"></i></button>
             </div>
         </div>
         <div class="toc-scroll">
@@ -1521,6 +1518,7 @@ document.documentElement.classList.add('nav-guest-mode');
                             <option value="builtin"{% if nav_guest_scope == 'builtin' %} selected{% endif %}>仅内置站点</option>
                         </select>
                         <button type="button" class="btn btn-sm btn-primary" id="navGuestScopeSave">保存并刷新访客页</button>
+                        <a class="btn btn-sm btn-outline-secondary" id="navGuestPreviewBtn" href="{% url 'nav_guest' %}" target="_blank" rel="noopener"><i class="fas fa-up-right-from-square me-1"></i>查看访客端</a>
                         <span class="form-text small" id="navGuestScopeMsg"></span>
                     </div>
                     <div class="form-text small mb-3" style="margin-left:0">只影响访客页公开快照；主人页始终显示全部站点。切换「仅内置站点」后，快照只包含内置清单里的站点。</div>

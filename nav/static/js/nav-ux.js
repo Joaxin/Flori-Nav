@@ -93,6 +93,7 @@
         updateSpy();
         window.addEventListener('scroll', queueSpy, { passive: true });
         window.addEventListener('resize', function () { collectToc(); queueSpy(); });
+        document.addEventListener('nav:category-loaded', function() { collectToc(); queueSpy(); });
         // 目录是服务端渲染的,但折叠/展开会改 DOM 高度,操作后再算一次
         document.addEventListener('click', function (e) {
             if (e.target && e.target.closest && e.target.closest('#navToc')) queueSpy();

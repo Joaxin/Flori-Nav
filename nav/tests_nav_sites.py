@@ -317,10 +317,34 @@ class NavSiteTests(TestCase):
         self.assertIn('id="setShowTools"', html)
         self.assertIn('navShowTools', js)
         # 必须有真正的点击绑定(不是只写进 NAV_UI_PREFS 列表),否则开关是摆设
-        self.assertIn("bindPrefSwitch('#setShowTools', 'show-tools', 'navShowTools', true)", js)
+        self.assertIn("bindPrefSwitch('#setShowTools', 'show-tools', 'navShowTools', false)", js)
         self.assertIn('show-tools', js)
-        self.assertIn('nav-hub show-tools', html)      # 默认开,避免首帧闪一下
+        self.assertNotIn('nav-hub show-tools', html)   # 默认关:首帧不显示工具区
+        self.assertIn('class="nav-hub"', html)
         self.assertIn('nav-hub:not(.show-tools) #toolsSection', css)
+        self.assertIn('nav-hub:not(.show-tools) #navGuestTools', css)
+        self.assertIn('migrateToolsDefaultOff', js)
+
+    def test_toc_jump_handler_expands_collapsed_and_waits_lazy_categories(self):
+        js = static_text('js/nav-sites-nav.js')
+        for frag in ('function initTocJump', 'function revealAncestors', 'navCollapsed',
+                     'nav-sub-filter-clear', 'navLazy', 'tocCloseDrawer'):
+            self.assertIn(frag, js, frag)
+        lazy = static_text('js/nav-lazy.js')
+        self.assertIn("a.closest('#navToc')", lazy)
+        self.assertIn("rootMargin: '260px 0px'", lazy)
+        self.assertIn('nav:category-loaded', static_text('js/stars-filter.js'))
+        self.assertIn('nav:category-loaded', static_text('js/nav-ux.js'))
+
+    def test_mobile_toc_single_title_and_guest_preview_entry(self):
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertNotIn('offcanvas-header d-md-none pb-0', html)
+        self.assertIn('class="toc-close"', html)
+        self.assertIn('id="navQuickGuestPreview"', html)
+        self.assertIn('id="navGuestPreviewBtn"', html)
+        guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        self.assertNotIn('navQuickGuestPreview', guest)
+        self.assertNotIn('navGuestPreviewBtn', guest)
 
     def test_page_seeds_builtin_on_empty_db(self):
         NavSite.objects.all().delete()
@@ -2246,6 +2270,8 @@ class NavLazyCategoryBodyTests(TestCase):
         self.assertIn('--lazy-n:', html)
         css = static_text('css/nav-sites.css')
         self.assertIn('var(--lazy-n', css)
+        self.assertIn('clamp(76px, calc(var(--lazy-n, 8) * 25px), 180px)', css)
+        self.assertIn('clamp(76px, calc(var(--lazy-n, 8) * 136px), 168px)', css)
 
 
 class NavLinkIndexApiTests(TestCase):

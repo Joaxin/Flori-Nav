@@ -860,10 +860,14 @@ jQuery(function ($) {
     (function navTocSpy() {
         const $links = $('#navToc a[href^="#"]');
         const targets = [];
-        $links.each(function() {
-            const el = document.getElementById(this.getAttribute('href').slice(1));
-            if (el) targets.push([el, this]);
-        });
+        function collectTargets() {
+            targets.length = 0;
+            $links.each(function() {
+                const el = document.getElementById(this.getAttribute('href').slice(1));
+                if (el) targets.push([el, this]);
+            });
+        }
+        collectTargets();
         if (!targets.length) return;
         let ticking = false;
         function mark() {
@@ -885,6 +889,7 @@ jQuery(function ($) {
             else if (!$a) $links.removeClass('active');
         }
         $(window).on('scroll resize', function() { if (!ticking) { ticking = true; requestAnimationFrame(mark); } });
+        document.addEventListener('nav:category-loaded', function() { collectTargets(); mark(); });
         mark();
     })();
 

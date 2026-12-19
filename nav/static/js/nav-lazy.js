@@ -186,7 +186,7 @@
        仅接管“目标此刻不存在”的锚点，已存在的锚点让原有滚动逻辑照常跑。 */
     document.addEventListener('click', function (e) {
         var a = e.target && e.target.closest ? e.target.closest('a[href^="#navSub"]') : null;
-        if (!a) return;
+        if (!a || (a.closest && a.closest('#navToc'))) return;   // 左侧目录统一由 nav-sites-nav.js 的 initTocJump 接管
         var href = a.getAttribute('href') || '';
         var target = null;
         try { target = document.querySelector(href); } catch (err) { target = null; }
@@ -208,7 +208,7 @@
         }).catch(function () { /* 错误块里有重试 */ });
     }, true);
 
-    /* 自动加载:滚到分类附近 600px 就拉，不要求用户真的看见骨架再等 */
+    /* 自动加载:滚到分类附近一点就拉；骨架封顶后不用再提前 600px 预取一大堆分类 */
     if ('IntersectionObserver' in window) {
         var io = new IntersectionObserver(function (entries) {
             entries.forEach(function (en) {
@@ -216,7 +216,7 @@
                 io.unobserve(en.target);
                 loadCategory(en.target).catch(function () { /* 错误块里有重试 */ });
             });
-        }, { rootMargin: '600px 0px' });
+        }, { rootMargin: '260px 0px' });
         cats.forEach(function (cat) { io.observe(cat); });
     } else {
         // 老浏览器没有 IO：退化成串行补齐，至少不丢内容

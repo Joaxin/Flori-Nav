@@ -168,7 +168,7 @@ $(function() {
     // 界面模式：浏览/专注只是本机键的预设组合，逐项微调保留并显示「自定义」；两入口共用 navPrefSet。
     // 已撤销「编辑」模式，只有「常显卡片操作按钮」偏好 navShowActions。
     const NAV_UI_MODES = {
-        browse: {clock: 1, toc: 1, search: 1, recent: 1, tools: 1, url: 0, cardactions: 1, actions: 0},
+        browse: {clock: 1, toc: 1, search: 1, recent: 1, tools: 0, url: 0, cardactions: 1, actions: 0},
         zen:    {clock: 0, toc: 0, search: 0, recent: 0, tools: 0, url: 0, cardactions: 1, actions: 0},
     };
     // 旧偏好一次性迁移:navShowEdit / navShowDelete 任一为 1 → 合并成 navShowActions=1,旧键清掉
@@ -180,6 +180,12 @@ $(function() {
         localStorage.removeItem('navShowEdit');
         localStorage.removeItem('navShowDelete');
     })();
+    // 2026-12-19:「我的 HTML 工具」默认改为收起;一次清掉旧默认/旧预设写下的值,之后用户手动打开才写回 '1'。
+    (function migrateToolsDefaultOff() {
+        if (localStorage.getItem('navToolsDefaultOffV1')) return;
+        localStorage.removeItem('navShowTools');
+        localStorage.setItem('navToolsDefaultOffV1', '1');
+    })();
     const NAV_UI_PREFS = [
         {k: 'clock', key: 'navShowClock', def: true, input: '#setShowClock',
          apply: on => { $('#navClockLine').toggleClass('d-none', !on); $('#navClockExtra').toggleClass('d-none', !on); $('#navGreetHi').toggleClass('d-none', !on); if (window.navTickClock) navTickClock(); }},
@@ -189,8 +195,8 @@ $(function() {
          apply: on => $('#navWebSearch').toggle(on)},
         {k: 'recent', key: 'navShowRecent', def: true, input: '#setShowRecent',
          apply: () => window.renderNavRecent && window.renderNavRecent()},   // stars-filter.js(第五刀拆出)
-        {k: 'tools', key: 'navShowTools', def: true, input: '#setShowTools',
-         apply: on => $('.nav-hub').toggleClass('show-tools', on)},          // 整块 + 目录入口一起隐藏
+        {k: 'tools', key: 'navShowTools', def: false, input: '#setShowTools',
+         apply: on => $('.nav-hub').toggleClass('show-tools', on)},          // 默认收起,打开后整块 + 目录入口一起显示
         {k: 'url', key: 'navShowUrl', def: false, input: '#setShowUrl',
          apply: on => { $('.nav-hub').toggleClass('show-url', on); navSyncUrlModeRow(on); }},
         {k: 'cardactions', key: 'navShowCardActions', def: true, input: '#setCardActions',
@@ -781,8 +787,8 @@ $(function() {
     // 调它卡片毫无变化,只会让人以为设置坏了。三处要同步:初始态、拨开关、切界面模式。
     navSyncUrlModeRow($('#setShowUrl').prop('checked'));
     $('#setShowUrl').on('change', function() { navSyncUrlModeRow(this.checked); });
-    bindPrefSwitch('#setShowActions', 'show-actions', 'navShowActions');    // 「显示我的 HTML 工具」默认开:模板上已带 show-tools,存过 '0' 才隐藏
-    bindPrefSwitch('#setShowTools', 'show-tools', 'navShowTools', true);
+    bindPrefSwitch('#setShowActions', 'show-actions', 'navShowActions');
+    bindPrefSwitch('#setShowTools', 'show-tools', 'navShowTools', false);   // 「我的 HTML 工具」默认收起,存过 '1' 才显示
     // 标签与体检状态显隐(2026-11-18):默认显示,存 '0' 才藏;独立于界面模式(浏览/编辑/专注不控制)
     function bindShowSwitch(btnId, hideCls, prefKey) {
         const off = localStorage.getItem(prefKey) === '0';

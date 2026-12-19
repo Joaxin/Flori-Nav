@@ -231,8 +231,9 @@
         border-top-right-radius: var(--bs-border-radius-lg, .5rem) !important;
         border-bottom-right-radius: var(--bs-border-radius-lg, .5rem) !important;
     }
-/* 设置 → 显示「我的 HTML 工具」关掉时:工具区块与目录入口一起隐藏(工具本身保留) */
+/* 设置 → 显示「我的 HTML 工具」默认关闭;打开时才显示工具区块(含访客本机工具)与目录入口,工具本身保留 */
 .nav-hub:not(.show-tools) #toolsSection,
+.nav-hub:not(.show-tools) #navGuestTools,
 .nav-hub:not(.show-tools) #navToc a[href="#toolsSection"] { display: none !important; }
     .nav-cat { margin-bottom: 1.5rem; }
     .nav-cat-title { font-size: 1rem; font-weight: 600; color: var(--bs-body-color); border-left: 3px solid var(--accent); padding-left: .6rem; margin-bottom: .75rem; }
@@ -373,6 +374,9 @@
     .nav-toc.hide-subs .toc-subs, .nav-toc.hide-subs .toc-cheve { display: none; }
     .nav-toc .toc-title { font-weight: 600; color: var(--bs-secondary-color); font-size: .74rem; letter-spacing: .08em; text-transform: uppercase; padding: 0 .4rem .25rem; margin-bottom: .15rem; }
     .nav-toc .toc-title-label { display: inline-flex; align-items: center; }
+    .nav-toc .toc-close { display: none; align-items: center; justify-content: center; width: 28px; height: 28px; border: 0; border-radius: var(--nav-r-sm); background: transparent; color: var(--bs-secondary-color); font-size: 1rem; line-height: 1; flex-shrink: 0; }
+    .nav-toc .toc-close:hover { color: var(--bs-body-color); background: color-mix(in srgb, currentColor 8%, transparent); }
+    @media (max-width: 767.98px) { .nav-toc .toc-close { display: inline-flex; } }
     /* 目录项:参照 Nav Hub 的 .nav-item —— 圆角行、悬停浅灰底、图标与文字分开留白 */
     .nav-toc a {
         color: var(--bs-body-color); text-decoration: none; padding: 7px 10px;
@@ -4767,15 +4771,15 @@ body > .dropdown-menu.nav-menu-portal {
 .nav-lazy-skeleton {
     display: flex; align-items: center; gap: .55rem;
     /* 骨架高度按本站点数估算：固定 76px 会让一屏预取 5~6 个分类，按 4 列×100px 估后只预取 1~2 组 */
-    min-height: max(76px, calc(var(--lazy-n, 8) * 25px));
+    min-height: clamp(76px, calc(var(--lazy-n, 8) * 25px), 180px);
     padding: 14px 16px;
     border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-md);
     background: var(--bs-tertiary-bg); color: var(--bs-secondary-color);
     font-size: .86rem;
 }
 @media (max-width: 767.98px) {
-    /* 手机是单列,col-12 每卡约 136px(卡片 + gap) */
-    .nav-lazy-skeleton { min-height: max(76px, calc(var(--lazy-n, 8) * 136px)); }
+    /* 手机是单列,col-12 每卡约 136px(卡片 + gap);封顶 168px,不再按站数撑出几千像素空白 */
+    .nav-lazy-skeleton { min-height: clamp(76px, calc(var(--lazy-n, 8) * 136px), 168px); }
 }
 .nav-lazy-spinner {
     width: 15px; height: 15px; flex: 0 0 auto; border-radius: 50%;

@@ -53,4 +53,9 @@
                     <button type="button" class="btn btn-sm btn-outline-primary w-100" id="navOpenAllSettings" title="主题色、图标布局细节、壁纸、页面宽度、元素显隐、顺序整理、内置站点维护">
                         <i class="fas fa-sliders me-1"></i>全部设置<i class="fas fa-arrow-right ms-1" style="font-size:.8em"></i>
                     </button>
+                    {% if not nav_guest_mode %}
+                    <a href="{% url 'nav_guest' %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary w-100 mt-2" id="navQuickGuestPreview" title="打开只读访客端，查看别人眼中的页面">
+                        <i class="fas fa-user me-1"></i>查看访客端
+                    </a>
+                    {% endif %}
                 </div>
