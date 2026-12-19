@@ -2082,6 +2082,47 @@ class NavInlineSiteSortContractTests(TestCase):
                      'touch-action: none', '(pointer: coarse)'):
             self.assertIn(frag, css, frag)
 
+    def test_exit_clears_body_classes_with_separate_tokens(self):
+        """2026-12-19: classList.remove 传了含空格的多类名会抛 DOMException,
+        点击「完成」在清空 state/syncToggle 前中断,按钮永远卡在「完成」。"""
+        js = static_text('js/nav-site-sort.js')
+        self.assertIn("document.body.classList.remove('site-sort-crosscat', 'site-sort-focus');", js)
+        self.assertNotIn("classList.remove('site-sort-crosscat site-sort-focus'", js)
+        self.assertEqual([], self._space_classlist_tokens(js))
+        # 退出流程必须走完全部清理并复位视图条按钮
+        exit_block = js.split('function exit(flush) {', 1)[1].split('function restoreRow', 1)[0]
+        for frag in ('state.entries = []', 'syncToggle(false)',
+                     "hub.removeEventListener('click', clickHandler, true)",
+                     "document.body.classList.remove('site-sort-crosscat', 'site-sort-focus')"):
+            self.assertIn(frag, exit_block, frag)
+
+    @staticmethod
+    def _space_classlist_tokens(js):
+        import re
+        return re.findall(r'''classList\.(?:add|remove|toggle)\(['"][^'"]*\s[^'"]*['"]''', js)
+
+    def test_desktop_subpage_and_fold_affordances_are_subtle(self):
+        css = static_text('css/nav-sites.css')
+        # 电脑端子页入口收成灰色小字标签,不再每张卡顶一颗紫色胶囊
+        sub_block = css.split('电脑端子页入口收成低对比小字标签', 1)[1][:900]
+        for frag in ('.site-sub-btn', 'min-height: 24px', 'background: transparent',
+                     'color: var(--bs-secondary-color)', 'opacity: .68'):
+            self.assertIn(frag, sub_block, frag)
+        # 触屏/手机仍保留 34px 可点高度与品牌色
+        touch_block = css.split('手机/触屏:所有子页入口', 1)[1][:900]
+        self.assertIn('.site-sub-btn { min-height: 34px;', touch_block)
+        # 桌面目录「全部折叠」只在悬停/聚焦目录时淡入
+        self.assertIn('.nav-toc .toc-quick { opacity: 0; pointer-events: none;', css)
+        self.assertIn('.nav-toc:hover .toc-quick, .nav-toc:focus-within .toc-quick', css)
+        # 抽屉把手收窄、去阴影、低不透明
+        rail_block = css.split('.nav-toc-rail {', 1)[1][:700]
+        for frag in ('width: 16px', 'height: 44px', 'box-shadow: none', 'opacity: .62'):
+            self.assertIn(frag, rail_block, frag)
+        # 整理模式拖拽手柄改成低对比小圆点,并允许触屏命中
+        grip_block = css.split('.site-sort-grip {', 1)[1][:900]
+        for frag in ('width: 16px', 'pointer-events: auto', 'box-shadow: none'):
+            self.assertIn(frag, grip_block, frag)
+
 
 class NavMaintenanceSiteTreeContractTests(TestCase):
     """阶段三:维护 Tab 站点排序从页面 DOM 改为全量树 + 三级级联。"""

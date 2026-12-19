@@ -440,7 +440,7 @@
                 });
             });
             $(hub).removeClass('site-sort-active site-sort-focus');
-            document.body.classList.remove('site-sort-crosscat site-sort-focus');
+            document.body.classList.remove('site-sort-crosscat', 'site-sort-focus');
             state.single = false;
             clearTocHit();
             hub.removeEventListener('click', clickHandler, true);

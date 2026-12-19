@@ -410,6 +410,12 @@
     .nav-toc.seeseed .toc-sub { padding-left: 1.1rem; font-size: .74rem; opacity: .8; }
     .nav-toc.seeseed .toc-cheve { opacity: .45; }
     .toc-cheve, .toc-gear, .toc-quick { border: 0; background: transparent; color: var(--bs-secondary-color); padding: 1px 3px; line-height: 1; flex-shrink: 0; }
+    @media (min-width: 768px) {
+        /* 桌面端「全部折叠」图标平时不露,悬停/聚焦目录时才淡入,不再和齿轮抢眼 */
+        .nav-toc .toc-quick { opacity: 0; pointer-events: none; transition: opacity .15s ease, color .15s ease; }
+        .nav-toc:hover .toc-quick, .nav-toc:focus-within .toc-quick { opacity: .65; pointer-events: auto; }
+        .nav-toc .toc-quick:hover, .nav-toc .toc-quick:focus-visible { opacity: 1; }
+    }
     .toc-cheve { font-size: .6rem; }
     .toc-cheve i { transition: transform .15s ease; }
     .toc-cheve.rot i { transform: rotate(-90deg); }
@@ -759,7 +765,7 @@
     #navQuickRow .nav-mini-row::-webkit-scrollbar { display: none; }
     /* ===== 折叠箭头弱化:悬停标题才显现,折叠状态常显 ===== */
     .cheve, .toc-cheve { opacity: 0; transition: opacity .15s ease, transform .15s ease; }
-    .cheve.rot, .toc-cheve.rot { opacity: .75; }
+    .cheve.rot, .toc-cheve.rot { opacity: .55; }
     .nav-cat-title:hover .cheve, .nav-sub-title:hover .cheve, .nav-sub2-title:hover .cheve, .toc-item:hover .toc-cheve { opacity: 1; }
     /* ===== 工具区空状态:一行小灰字虚线框 ===== */
     #toolsEmpty { border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-sm); padding: .45rem .75rem; color: var(--bs-secondary-color); font-size: .78rem; }
@@ -1631,16 +1637,16 @@
        写 d-none d-md-flex 会永远是 none。 */
     display: none;
     position: fixed; left: 0; top: 50%; transform: translateY(-50%);
-    z-index: 1035; width: 20px; height: 54px;
+    z-index: 1035; width: 16px; height: 44px;
     align-items: center; justify-content: center;
-    border: 1px solid var(--bs-border-color); border-left: 0;
+    border: 1px solid color-mix(in srgb, var(--bs-border-color) 55%, transparent); border-left: 0;
     border-radius: 0 var(--nav-r-sm) var(--nav-r-sm) 0;
-    background: var(--bs-body-bg); color: var(--bs-secondary-color);
-    padding: 0; font-size: .72rem; line-height: 1;
-    box-shadow: 0 2px 10px rgba(0,0,0,.08);
-    transition: color .15s ease, background-color .15s ease;
+    background: color-mix(in srgb, var(--bs-body-bg) 72%, transparent); color: var(--bs-secondary-color);
+    padding: 0; font-size: .62rem; line-height: 1;
+    box-shadow: none; opacity: .62;
+    transition: opacity .15s ease, color .15s ease, background-color .15s ease;
 }
-.nav-toc-rail:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--bs-body-bg)); }
+.nav-toc-rail:hover, .nav-toc-rail:focus-visible { opacity: 1; color: var(--accent); background: var(--bs-body-bg); }
 .nav-toc-rail[hidden] { display: none; }
 .nav-toc-backdrop { display: none; }
 /* 图钉:只在抽屉态出现,点了回常驻侧栏 */
@@ -4909,26 +4915,31 @@ body.site-sort-focus .nav-hub #navGroups > .nav-cat.site-sort-on .nav-cat-sort {
 .nav-cat-sort { display: inline-flex; align-items: center; }
 .site-sort-grip {
     position: absolute;
-    top: -6px;
-    left: -6px;
+    top: -4px;
+    left: -4px;
     z-index: 4;
-    width: 20px;
-    height: 20px;
+    width: 16px;
+    height: 16px;
     display: inline-flex;
     align-items: center;
     justify-content: center;
     border-radius: 50%;
-    background: var(--nav-accent, #635bff);
-    color: #fff;
+    background: color-mix(in srgb, var(--bs-body-bg) 88%, transparent);
+    color: color-mix(in srgb, var(--bs-secondary-color) 78%, transparent);
+    border: 1px solid color-mix(in srgb, var(--bs-border-color) 70%, transparent);
     touch-action: none;          /* 触屏按住手柄拖动排序,别被浏览器手势吞掉 */
     cursor: grab;
     user-select: none;
     -webkit-user-select: none;
-    font-size: .62rem;
+    font-size: .55rem;
     line-height: 1;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, .22);
-    pointer-events: none;
+    box-shadow: none;
+    opacity: .72;
+    pointer-events: auto;        /* 触屏靠它识别起点,不能是 none */
+    transition: opacity .15s ease, color .15s ease, background-color .15s ease, border-color .15s ease;
 }
+.site-sort-on .site-card-box:hover .site-sort-grip,
+.site-sort-grip:hover { opacity: 1; color: var(--bs-body-color); background: var(--bs-body-bg); border-color: var(--bs-border-color); }
 
 /* ===== 设置 → 快捷键：名称+说明在左，键帽+开关在右；浅灰底块卡片 + 凹槽行 ===== */
 .nav-hk-list { display: flex; flex-direction: column; gap: 4px; }
@@ -4995,10 +5006,14 @@ body.site-sort-focus .nav-hub #navGroups > .nav-cat.site-sort-on .nav-cat-sort {
     .site-sort-grip {
         width: 28px;
         height: 28px;
-        top: -9px;
-        left: -9px;
-        font-size: .92rem;
-        box-shadow: 0 2px 8px rgba(0, 0, 0, .22);
+        top: -8px;
+        left: -8px;
+        font-size: .78rem;
+        color: var(--nav-accent, #635bff);
+        background: color-mix(in srgb, var(--nav-accent, #635bff) 10%, var(--bs-body-bg));
+        border-color: color-mix(in srgb, var(--nav-accent, #635bff) 30%, transparent);
+        box-shadow: 0 1px 4px rgba(0, 0, 0, .12);
+        opacity: 1;
     }
 }
 
@@ -5302,6 +5317,22 @@ body.bulk-mode .site-sub-btn { display: none !important; }
 .nav-hub.nav-preset-portal .site-sub-btn { right: 4px; top: 50%; transform: translateY(-50%); }
 .nav-hub.nav-preset-portal .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 78px !important; }
 .nav-hub.nav-preset-portal .site-card-box:has(.site-sub-btn) .site-star { display: none !important; }
+
+/* 电脑端子页入口收成低对比小字标签,融进卡片;触屏/手机仍走下面 34px 大按钮 */
+@media (min-width: 768px) {
+    .site-sub-btn {
+        min-height: 24px; padding: 0 7px; gap: 3px;
+        border-color: transparent; background: transparent;
+        color: var(--bs-secondary-color); font-weight: 500; font-size: .68rem;
+        opacity: .68;
+    }
+    .site-sub-btn i { font-size: .62rem; opacity: .65; }
+    .site-sub-btn:hover, .site-sub-btn:focus-visible {
+        opacity: 1; color: var(--bs-body-color);
+        background: color-mix(in srgb, currentColor 7%, transparent);
+        border-color: color-mix(in srgb, currentColor 12%, transparent);
+    }
+}
 
 /* 手机/触屏:所有子页入口(新浮动按钮 + 卡片标签 + 访客徽章)统一放大到 32px+ 好点 */
 @media (max-width: 767.98px), (pointer: coarse) {
