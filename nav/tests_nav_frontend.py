@@ -892,7 +892,8 @@ class NavTagsStyleTests(SimpleTestCase):
 
 
 
-SITES_JS = (NAV_DIR / 'static' / 'js' / 'nav-sites.js').read_text(encoding='utf-8')
+from .tests_nav_common import static_text as _static_text_bundle
+SITES_JS = _static_text_bundle('js/nav-sites.js')
 
 
 class StaticModuleHygieneTests(SimpleTestCase):

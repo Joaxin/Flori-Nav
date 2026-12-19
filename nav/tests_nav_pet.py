@@ -653,7 +653,7 @@ class NavPetAmbienceKbdTests(TestCase):
         self.assertNotIn('2026-03-03', js)   # 旧的按年硬编码表不许回来
         html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
         # 2026-12-05 起三件套按需注入:页面里留下的是名字列表(顺序=加载顺序),硬标签不再有
-        self.assertIn("'calendar-converter', 'china-cities', 'pet'", html)
+        self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet'", html)
         self.assertIn('window.navLoadPet', html)
 
     def test_shim_ui_sound_hooks(self):
@@ -675,15 +675,14 @@ class NavPetCityListTests(TestCase):
     def test_marks(self):
         html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
         # 2026-12-05 起三件套按需注入,页面留名字列表;顺序保证 cities 先于 pet.js
-        self.assertIn("'calendar-converter', 'china-cities', 'pet'", html)
+        self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet'", html)
         # 省市两个下拉在 pet.js 动态搭的设置弹窗里(服务端 HTML 里没有),
         # id 契约由下面的 test_pet_js_and_data_contract 盯
         self.assertIn('navLoadPet', html)
 
     def test_pet_js_and_data_contract(self):
         import os as _os
-        js = open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)),
-                                'static', 'js', 'pet.js'), encoding='utf-8').read()
+        js = _pet_js()
         for frag in ('navPetProvSel', 'navPetCitySel', 'navPetCityLat', 'navPetCityLon',
                      'window.PET_CN_CITIES', 'petCitySelSync'):
             self.assertIn(frag, js, frag)
@@ -1713,8 +1712,12 @@ class PetHiddenBugRegressionTests(SimpleTestCase):
         for a, b in (('function petSuggest(greetPrefix) {', '// 天气:Open-Meteo'),
                      ('function petStatus() {', '// 节日祝福')):
             block = self._slice(a, b)
-            self.assertIn('clearInterval(petTypeT)', block)
-            self.assertIn('petBubblePrio = 0; petBubbleUntil = 0;', block)
+            if 'petSuggest' in a:
+                self.assertIn('B.clearTypeTimer()', block)
+                self.assertIn('B.bubbleReset()', block)
+            else:
+                self.assertIn('clearInterval(petTypeT)', block)
+                self.assertIn('petBubblePrio = 0; petBubbleUntil = 0;', block)
 
     def test_heartbeat_auto_sleep_returns_and_manual_city_wins_over_ip(self):
         self.assertIn('petSleep(true);   // 自动打盹也走三段(睡下 → 循环),不动手动标记,一动就醒\n            return;', self.js)

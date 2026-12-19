@@ -29,6 +29,7 @@ from unittest import mock
 from .textfmt import tidy_description
 
 from .tests_nav_common import (
+    nav_sites_source,
     NAV_DIR,
     nav_text,
     read_text,
@@ -2966,8 +2967,7 @@ class LinkFixGuestGateTests(TestCase):
     """访客闸门白名单是 GET 只读清单;本端点不得出现在 GUEST_PUBLIC_GET 段内。"""
 
     def test_not_in_guest_public_get_whitelist(self):
-        template = (Path(__file__).resolve().parent / 'templates' / 'nav' /
-                    'nav_sites.html').read_text(encoding='utf-8')
+        template = nav_sites_source()
         start = template.index('var GUEST_PUBLIC_GET = [')
         end = template.index('];', start)
         block = template[start:end]

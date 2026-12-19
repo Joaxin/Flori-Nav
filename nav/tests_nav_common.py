@@ -94,6 +94,20 @@ def _find_static_file(rel_path):
     return finders.find(rel_path) or ''
 
 
+# 2026-12-19 前端拆分：入口 JS 实际按序加载多个片段，测试读入口时应看到完整内容。
+_JS_BUNDLES = {
+    'js/pet.js': ('js/pet-core.js', 'js/pet-weather.js', 'js/pet-ai.js', 'js/pet.js'),
+    'js/nav-sites.js': ('js/nav-sites.js', 'js/nav-sites-search.js', 'js/nav-sites-nav.js'),
+}
+
+
+def _static_single(rel_path):
+    found = _find_static_file(rel_path)
+    if not found:
+        return ''
+    return read_text(found)
+
+
 def static_text(rel_path):
     """读取 static 目录里的文件(2026-11-07 CSS 外置后用)。
 
@@ -101,16 +115,49 @@ def static_text(rel_path):
     模板 HTML + 它引用的 CSS/JS。找不到文件返回空串,让断言按原样失败。
     finders.find 会遍历 app/static 目录,首次解析后缓存路径;文件内容复用
     read_text 的 mtime+size 缓存。
+    2026-12-19 起 pet.js / nav-sites.js 拆分为多个片段,读入口名时返回拼接后的完整文本。
     """
-    found = _find_static_file(rel_path)
-    if not found:
-        return ''
-    return read_text(found)
+    if rel_path in _JS_BUNDLES:
+        return '\n'.join(_static_single(part) for part in _JS_BUNDLES[rel_path])
+    return _static_single(rel_path)
 
 
 def _pet_js():
-    """桌宠 JS(static/js/pet.js)——契约断言读两处:渲染页 + pet.js。"""
-    return nav_text('static/js/pet.js')
+    """桌宠 JS(pet-core + pet-weather + pet-ai + pet 入口)完整内容。"""
+    return static_text('js/pet.js')
+
+
+def _card_render_js():
+    """客户端站点卡片统一渲染（static/js/nav-card-render.js）。"""
+    return static_text('js/nav-card-render.js')
+
+
+def _guest_local_js():
+    """访客本机区脚本（static/js/nav-guest-local.js）。"""
+    return static_text('js/nav-guest-local.js')
+
+
+def nav_sites_source():
+    """nav_sites.html 及其拆出的页面级内联脚本合并文本（访客/主人维护脚本）。"""
+    parts = [
+        nav_text('templates/nav/nav_sites.html'),
+        _card_render_js(),
+        _guest_local_js(),
+        static_text('js/nav-guest-login.js'),
+        static_text('js/nav-guest-settings.js'),
+        static_text('js/nav-owner-ops.js'),
+    ]
+    return '\n'.join(parts)
+
+
+
+def guest_runtime_source(html=''):
+    """访客页 HTML + 页面级/访客专用脚本合并文本（拆分后静态断言用）。"""
+    parts = [html, nav_sites_source()]
+    for name in ('nav-guest-ai.js', 'nav-guest-manage.js', 'nav-guest-snapshot.js',
+                 'nav-guest-batch.js', 'nav-guest-care.js', 'nav-fs-backup.js'):
+        parts.append(static_text('js/' + name))
+    return '\n'.join(parts)
 
 
 def _find_ai_js():

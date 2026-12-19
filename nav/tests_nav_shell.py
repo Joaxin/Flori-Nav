@@ -1023,7 +1023,7 @@ class NavStaticVersionTests(TestCase):
             self.assertIn("{% static '" + ref + "' %}?v={{ static_version }}", text, ref)
         # pet.js 2026-12-05 起改为按需注入:名字列表顺序即加载顺序,URL 由 base + v 拼,
         # 版本串仍然带着(否则换版后旧桌宠代码会被浏览器缓存住)。
-        self.assertIn("['calendar-converter', 'china-cities', 'pet']", text)
+        self.assertIn("['calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet']", text)
         self.assertIn("names[i] + '.js' + v", text)
         self.assertIn("?v={{ static_version }}", text)
 
@@ -1190,8 +1190,9 @@ class NavI18nTests(TestCase):
         # 模板侧只剩进多选的入口与容器。
         for key in ('退出多选', '打开', '已选 {n} 项'):
             self.assertIn("'" + key + "'", dict_text, '词条缺失: ' + key)
+        src = html + static_text('js/nav-guest-local.js')
         for token in ('多选', 'data-ngb-enter', 'navBulkBar'):
-            self.assertIn(token, html, '访客批量入口缺失: ' + token)
+            self.assertIn(token, src, '访客批量入口缺失: ' + token)
 
 
 class WallPaletteButtonFeedbackTests(TestCase):

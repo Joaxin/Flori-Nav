@@ -30,6 +30,8 @@ from .tests_nav_common import (
     nav_text,
     read_text,
     static_text,
+    nav_sites_source,
+    guest_runtime_source,
     strip_js_comments,
     strip_css_comments,
     strip_html_comments,
@@ -57,7 +59,7 @@ class GuestPageTests(TestCase):
             with self.assertNumQueries(0):
                 resp = self.client.get(reverse('nav_guest'))
         self.assertEqual(resp.status_code, 200)
-        html = resp.content.decode('utf-8')
+        html = guest_runtime_source(resp.content.decode('utf-8'))
         # 复用主人页:同一套模板、设置抽屉与桌宠配置岛都在
         self.assertIn('NAV_GUEST_MODE', html)
         # 2026-11-25 按用户要求:访客顶栏不再放「主人登录」按钮,只剩快捷键入口
@@ -115,7 +117,7 @@ class GuestPageTests(TestCase):
         # 本地星标不再被隐藏:隐藏选择器清单里不应再出现 .site-star
         self.assertNotIn('.site-star,', html)
         # pet.js 在访客态对 AI 聊天窗 / 碎碎念 / 人设读写都有本地回落守卫
-        pet_js = (Path(__file__).resolve().parent / 'static' / 'js' / 'pet.js').read_text(encoding='utf-8')
+        pet_js = static_text('js/pet.js')
         self.assertEqual(pet_js.count('window.NAV_GUEST_MODE') >= 5, True)
         self.assertIn('petAiChatOpen', pet_js)
         self.assertIn('navGuestAi.savePetConfig', pet_js)
@@ -260,7 +262,7 @@ class GuestParityTests(TestCase):
     """2026-11-19 主客对齐:登录入口快捷键化、必应死路收口、导入书签本地分层与层级。"""
 
     def test_login_shortcut_only_no_button(self):
-        html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
         # 2026-11-25 改口径:访客顶栏的「主人登录」按钮整颗删掉(用户嫌别扭),
         # 唯一入口是 Ctrl/Cmd+Shift+L;菜单里的 data-guest-login 早前已删,这里一并守住。
         self.assertNotIn('id="navGuestLoginBtn"', html)
@@ -281,7 +283,7 @@ class GuestParityTests(TestCase):
         self.assertNotIn('访客态不可用必应壁纸', theme_js)
 
     def test_import_uses_idb_store_and_keeps_hierarchy_and_star(self):
-        html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
         # 导入书签走 navStore(IDB 优先,localStorage 兜底),不再硬挤 localStorage 配额
         self.assertIn('navStore.get', html)
         self.assertIn('navStore.set', html)
@@ -294,7 +296,7 @@ class GuestParityTests(TestCase):
 
     def test_guest_bookmark_can_export_json_and_html(self):
         # 本机导入的书签可导出 JSON / Netscape 书签 HTML,不落服务器
-        html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
         self.assertIn('navGuestExportHtml', html)
         self.assertIn('pinsflora-nav-guest', html)
         self.assertIn('NETSCAPE-Bookmark-file-1', html)
@@ -305,13 +307,13 @@ class GuestParityTests(TestCase):
 
     def test_settings_tab_falls_back_when_hidden(self):
         # 记住的页签在访客态被隐藏时,JS 要回落外观页,而不是所有 pane 全空
-        js = (Path(__file__).resolve().parent / 'static' / 'js' / 'nav-sites.js').read_text(encoding='utf-8')
+        js = static_text('js/nav-sites.js')
         self.assertIn("SET_TABS = ['view', 'content', 'keys', 'sort']", js)
         self.assertIn("getComputedStyle(lastBtn).display === 'none'", js)
 
     def test_guest_local_bookmark_actions_and_tools(self):
         # A 类本机能力:批量打开/复制、单条删除/编辑/置顶、分组改名/排序、点击常用排序、本机 HTML 工具
-        html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
         for token in ['ng-check', 'bulkOpen', 'bulkCopy', '多选', 'data-ngb-enter', 'navBulkBar']:
             self.assertIn(token, html)
         for token in ['ng-pin', 'ng-edit', 'ng-del', 'togglePin', 'editSite', 'deleteSite']:
@@ -435,7 +437,7 @@ class GuestLocalToolingTests(TestCase):
         js = self.scripts['nav-backup.js']
         self.assertIn('pack.format !== FORMAT', js)
         self.assertIn('pinsflora-nav-local', js)
-        template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        template = nav_sites_source()
         # 拒绝分支在解析层 + 两个调用点(importGuestJson、文件 change)都要落地
         self.assertIn("data.format === LOCAL_PACK_FORMAT", template)
         self.assertIn('这是本机整包，请用整包恢复', template)
@@ -468,8 +470,8 @@ class GuestLocalAiTests(TestCase):
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.ai_js = (base / 'nav-guest-ai.js').read_text(encoding='utf-8')
         self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
-        self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
-        self.pet_js = (base / 'pet.js').read_text(encoding='utf-8')
+        self.template = nav_sites_source()
+        self.pet_js = static_text('js/pet.js')
         self.ai_py = (Path(__file__).resolve().parent / 'ai.py').read_text(encoding='utf-8')
         self.css = (Path(__file__).resolve().parent / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
 
@@ -606,7 +608,7 @@ class GuestSchemaV2Tests(TestCase):
     def setUp(self):
         self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
         self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        self.template = nav_sites_source()
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.batch_js = (base / 'nav-guest-batch.js').read_text(encoding='utf-8')
         self.care_js = (base / 'nav-guest-care.js').read_text(encoding='utf-8')
@@ -628,11 +630,10 @@ class GuestSchemaV2Tests(TestCase):
     def test_sub_link_tags_preserved_in_guest_copy_and_snapshot(self):
         # 子页/备用自定义标签:本机清洗、复制、快照读取与重建、卡片 data-tag 全链路保留
         for token in ("var ctag = String(x.tag || '')", "var atag = String(x.tag || '')",
-                      "subA.setAttribute('data-tag', sub.tag || '')",
-                      "altA.setAttribute('data-tag', alt.tag || '')",
-                      "getAttribute('data-tag')", "setAttribute('data-tag', c.tag || '')",
-                      "setAttribute('data-tag', c.tag || '')"):
+                      "getAttribute('data-tag')"):
             self.assertIn(token, self.template)
+        render = static_text('js/nav-card-render.js')
+        self.assertIn("setAttribute('data-tag', item.tag || '')", render)
         self.assertIn('nge-link-row { display: grid; grid-template-columns: 1.05fr 1.35fr 1.05fr .72fr auto;', self.css)
         for token in ('inputs[3]', "item.tag = tag", '标签(可选)'):
             self.assertIn(token, self.mg_js)
@@ -737,7 +738,7 @@ class GuestCareLineTests(TestCase):
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.care_js = (base / 'nav-guest-care.js').read_text(encoding='utf-8')
         self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
-        self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        self.template = nav_sites_source()
         self.css = (Path(__file__).resolve().parent / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
 
     def test_care_module_loaded_guest_only_and_ordered(self):
@@ -797,7 +798,7 @@ class GuestMetadataLineTests(TestCase):
         self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
-        self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        self.template = nav_sites_source()
         self.css = (Path(__file__).resolve().parent / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
 
     def test_edit_modal_carries_child_alt_and_icon_fields(self):
@@ -820,9 +821,10 @@ class GuestMetadataLineTests(TestCase):
         # 卡片图标三级回退:favicon 图片(失败回退字母)→ 文字图标 → 默认首字母
         for token in ('letterFav', 'ng-meta-fav-img', 'favicon', 'iconText', 'iconColor', 'iconSize'):
             self.assertIn(token, self.template)
-        # 子链接 / 备用网址数量角标 + 对应 CSS 结构类
-        for token in ('ng-meta-badge', 'ng-meta-badges', 'childN', 'altN'):
-            self.assertIn(token, self.template)
+        # 子链接 / 备用入口改走统一渲染器的 .site-tags / .site-tag--link + .site-sub-btn 契约
+        render = static_text('js/nav-card-render.js')
+        for token in ('site-tag--link', 'site-sub-btn', 'childN', 'altN', 'site-tags'):
+            self.assertIn(token, render)
         for token in ('.ng-meta-badge', '.ng-meta-links', '.ng-meta-link-row',
                       '.nge-link-row', '.ng-tool-group'):
             self.assertIn(token, self.css)
@@ -830,11 +832,12 @@ class GuestMetadataLineTests(TestCase):
     def test_card_menu_opens_child_and_alternate_link_panel(self):
         # 访客本机卡不再自建 ngMetaLinkPanel;按主人 _nav_site_card.html 的 data-has-sub
         # + site-sub/site-alt 契约,复用 stars-filter.js 的同一个 #subModal。
+        render = static_text('js/nav-card-render.js')
         for token in ('data-has-sub', 'data-main-url', 'site-subs', 'site-alt',
-                      '子网页', '备用网址'):
-            self.assertIn(token, self.template)
-        for token in ("b1.setAttribute('data-subpages', '1')", "b2.setAttribute('data-subpages', '1')", "b1.setAttribute('role', 'button')", "b2.setAttribute('role', 'button')"):
-            self.assertIn(token, self.template)
+                      'subLabel', 'site-tag--link'):
+            self.assertIn(token, render + self.template)
+        for token in ("setAttribute('data-subpages', '1')", "setAttribute('role', 'button')"):
+            self.assertIn(token, render)
         stars = (Path(__file__).resolve().parent / 'static' / 'js' / 'stars-filter.js').read_text(encoding='utf-8')
         self.assertIn('site-card[data-has-sub]', stars)
         self.assertIn('.ng-meta-badge[data-subpages]', stars)
@@ -855,7 +858,7 @@ class GuestFavLocalizeTests(TestCase):
     def setUp(self):
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
-        self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        self.template = nav_sites_source()
 
     @staticmethod
     def _body(src, name):
@@ -900,7 +903,7 @@ class GuestToolCatOrderTests(TestCase):
     """B 线:工具分组顺序两级推导 + 独立隐藏,与书签大类显隐完全隔离。"""
 
     def setUp(self):
-        self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        self.template = nav_sites_source()
 
     @staticmethod
     def _body(src, name):
@@ -1045,7 +1048,7 @@ class GuestSnapshotManageTests(TestCase):
     def setUp(self):
         self.html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
         base = Path(__file__).resolve().parent
-        self.tpl = (base / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        self.tpl = nav_sites_source()
         self.card_tpl = (base / 'templates' / 'nav' / 'components' / '_nav_site_card.html').read_text(encoding='utf-8')
         self.css = (base / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
         self.snap_js = (base / 'static' / 'js' / 'nav-guest-snapshot.js').read_text(encoding='utf-8')
@@ -1066,10 +1069,11 @@ class GuestSnapshotManageTests(TestCase):
         self.assertNotIn('disabled', btn_tag)
 
     def test_snapshot_override_api_and_script_are_exposed(self):
+        src = guest_runtime_source(self.html)
         for token in ('navGuestSnapshotOverridesV1', 'snapshotCardData', 'updateSnapshot',
                       'deleteSnapshot', 'snapshotHiddenCount', 'restoreSnapshots',
                       'nav-guest-snapshot.js'):
-            self.assertIn(token, self.html)
+            self.assertIn(token, src)
         for token in ('toggleBulk', 'editSite', 'hideSite', 'renderHiddenBar',
                       'ngSnapBulkBar', 'navGuestCatLabel', 'snapshotCardData', 'deleteSnapshot'):
             self.assertIn(token, self.snap_js)
@@ -1091,6 +1095,29 @@ class GuestSnapshotManageTests(TestCase):
         # 快照卡片分类标题有独立 span,便于本机重命名而不改服务端
         self.assertIn('class="nav-cat-name"', self.tpl)
         self.assertIn('.nav-cat-name', self.css)
+
+
+class SplitModuleRegressionTests(TestCase):
+    """2026-12-19 前端拆分回归守卫:抽出的模块别把闭包内 helper / 配置变量落在门外。"""
+
+    def test_guest_local_restores_setFavLetter(self):
+        js = static_text('js/nav-guest-local.js')
+        self.assertIn('function setFavLetter(', js)
+        self.assertIn('setFavLetter(col.querySelector', js)
+
+    def test_guest_snapshot_override_syncs_main_card_metadata(self):
+        # 访客改快照站名称/URL 后,子页弹窗读的 data-name / data-main-url 也要跟着新值
+        js = static_text('js/nav-guest-local.js')
+        self.assertIn("a.setAttribute('data-main-url', p.url)", js)
+        self.assertIn("a.setAttribute('data-name', p.name)", js)
+        self.assertIn("col.setAttribute('data-name', p.name)", js)
+
+    def test_owner_ops_urls_visible_to_both_blocks(self):
+        js = static_text('js/nav-owner-ops.js')
+        self.assertEqual(js.count('var NAV_OWNER_URLS = {};'), 1)
+        self.assertLess(js.index('var NAV_OWNER_URLS = {};'),
+                        js.index("var sel = document.getElementById('navGuestScope')"))
+        self.assertIn('NAV_OWNER_URLS.quizConfig', js)
 
 
 class GuestScopeTests(TestCase):
@@ -1165,7 +1192,7 @@ class S1MenuAndLoginContractTests(TestCase):
     def setUp(self):
         self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
         self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        self.template = (Path(__file__).resolve().parent / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+        self.template = nav_sites_source()
 
     def test_owner_data_actions_moved_to_maintenance(self):
         # C1(2026-12-12):数据动作从「···」移入维护页,入口 id 与行为不动
@@ -1685,7 +1712,7 @@ class GuestFolderBackupTests(TestCase):
         self.assertIn('window.navBackup.restoreObject(pack, { source: item.name })', self.fs)
 
     def test_backup_flushes_in_memory_sites_first(self):
-        self.assertIn('saveNow: function ()', self.guest)
+        self.assertIn('saveNow: function ()', guest_runtime_source(self.guest))
         self.assertIn('window.navGuestLocal.saveNow', self.fs)
         self.assertIn('navBackup.collect', self.fs)
 
@@ -1702,7 +1729,7 @@ CARD_MENU_JS = (NAV_DIR / 'static' / 'js' / 'card-menu.js').read_text(encoding='
 CSS = (NAV_DIR / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
 
 
-TPL = (NAV_DIR / 'templates' / 'nav' / 'nav_sites.html').read_text(encoding='utf-8')
+TPL = nav_sites_source()
 
 
 class GuestMenuSourceStructureTests(TestCase):

@@ -726,7 +726,7 @@ class NavAiModelsTests(TestCase):
         """2026-11-19:petAiRenderDiag 调了未定义的 petAiFmtAt,保存成功后被 catch 吞成
         「请求失败,未保存」—— 用户看到「显示可用却保存失败」。这个函数必须存在且容错。"""
         from pathlib import Path
-        js = (Path(__file__).resolve().parent / 'static' / 'js' / 'pet.js').read_text(encoding='utf-8')
+        js = static_text('js/pet.js')
         self.assertIn('function petAiFmtAt(', js)
         self.assertIn('isFinite(ts)', js)
         self.assertIn('petAiFmtAt(new Date(d.last_check_at).getTime())', js)
@@ -734,7 +734,7 @@ class NavAiModelsTests(TestCase):
     def test_model_test_cache_is_persisted(self):
         """测试结果要存 localStorage,下次打开不重复测(用户明确要求)。"""
         from pathlib import Path
-        js = (Path(__file__).resolve().parent / 'static' / 'js' / 'pet.js').read_text(encoding='utf-8')
+        js = static_text('js/pet.js')
         for token in ('PET_AI_TEST_LS', 'navPetAiModelTestV1', 'petAiWriteTestCache',
                       'petAiReadTestCache', '已存本机，无需重测',
                       'petAiTestThenSave', '✗ 当场复测没通过，未保存',
@@ -745,7 +745,7 @@ class NavAiModelsTests(TestCase):
     def test_model_switch_autofill_and_pass_ttl(self):
         """2026-11-30:换接口后旧模型不在新列表要自动替换；刚测通过 5 分钟内保存不复测。"""
         from pathlib import Path
-        js = (Path(__file__).resolve().parent / 'static' / 'js' / 'pet.js').read_text(encoding='utf-8')
+        js = static_text('js/pet.js')
         for token in (
                 'PET_AI_PASS_TTL', 'petAiPassedRecently', 'petAiMarkPassed',
                 '5 分钟内已通过测试，跳过复测',
@@ -810,7 +810,7 @@ class NavAiModelsTests(TestCase):
         self.assertNotIn('💰', pet_modal)
         # 桌宠模型 2026-11-19 搬进宠物设置(JS 构建),AI 弹窗只剩分类模型
         self.assertNotIn('id="petAiModelPet"', html)
-        js = (Path(__file__).resolve().parent / 'static' / 'js' / 'pet.js').read_text(encoding='utf-8')
+        js = static_text('js/pet.js')
         for token in ('petAiRenderDiag', 'petAiLoadLogs', 'petAiTaskLabel',
                       'last_check_ok', 'model_classify', 'model_pet',
                       'petAiBalanceApplicable',
