@@ -379,7 +379,6 @@
         '查看访客端': 'View guest page',
         '关闭目录': 'Close sidebar',
         '打开只读访客端，查看别人眼中的页面': 'Open the read-only guest page to see what visitors see',
-        '站点': 'Sites',
         '分类': 'Categories',
         '视图': 'View',
         '多选': 'Select',
@@ -395,7 +394,6 @@
         '隐藏这个分类': 'Hide this category',
         '显示这些站点': 'Show these sites',
         '无匹配结果，换个关键词试试': 'No matches — try another keyword',
-        '选择图标': 'Choose icon',
         '纯色图标': 'Solid color',
         '在线获取': 'Fetch online',
         '本地图标': 'Local icon',
@@ -404,7 +402,6 @@
         '颜色': 'Color',
         '站点网址': 'Site URL',
         '点选一个候选作为图标': 'Click a candidate to use as the icon',
-        '保存后继续添加': 'Save and add another',
         '选择大类…': 'Pick a category…',
         '填入该大类网址': 'Fill in that category URL',
         '全部填入并检测': 'Fill all and check',
@@ -552,7 +549,6 @@
         '上传 HTML 单文件工具': 'Upload a single-file HTML tool',
         'HTML 文件': 'HTML file',
         '编辑工具': 'Edit tool',
-        '选择书签文件(.html)': 'Choose a bookmark file (.html)',
 
         /* ---------- 2026-11-23 补:链接检测 / 导入 / AI 弹窗 ---------- */
         '网址列表(可粘贴整段文本，自动提取网址；超 32 条自动分批，可中断续测)': 'URL list (paste a whole paragraph; URLs are extracted; batches of 32, resumable)',
