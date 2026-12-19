@@ -208,11 +208,31 @@
         }).catch(function () { /* 错误块里有重试 */ });
     }, true);
 
-    /* 自动加载:滚到分类附近一点就拉；骨架封顶后不用再提前 600px 预取一大堆分类 */
+    /* 自动加载:滚到分类附近一点就拉；骨架封顶后不用再提前 600px 预取一大堆分类。
+       目录点击跳转时可 pauseAutoLoad(true)：骨架被压扁时 IO 会误判整页都在视口附近，
+       暂停期间只由目录跳转自己拉目标分类，解锁后按真实布局重新观察，避免一次灌入七八个分类。 */
+    var io = null;
+    var ioPaused = false;
+    var ioSeenWhilePaused = [];
+    function setAutoLoadPaused(on) {
+        ioPaused = !!on;
+        if (!ioPaused && io && ioSeenWhilePaused.length) {
+            var queued = ioSeenWhilePaused.splice(0);
+            queued.forEach(function (cat) {
+                if (!cat || !cat.getAttribute('data-lazy-cat')) return;
+                io.unobserve(cat);
+                io.observe(cat);   // 重新观察 → 按解锁后的真实位置再触发一次
+            });
+        }
+    }
     if ('IntersectionObserver' in window) {
-        var io = new IntersectionObserver(function (entries) {
+        io = new IntersectionObserver(function (entries) {
             entries.forEach(function (en) {
                 if (!en.isIntersecting) return;
+                if (ioPaused) {
+                    if (ioSeenWhilePaused.indexOf(en.target) < 0) ioSeenWhilePaused.push(en.target);
+                    return;
+                }
                 io.unobserve(en.target);
                 loadCategory(en.target).catch(function () { /* 错误块里有重试 */ });
             });
@@ -227,6 +247,7 @@
         hasPending: hasPending,
         pendingCount: function () { return pendingCats().length; },
         ensureAll: ensureAll,
-        loadCategory: loadCategory
+        loadCategory: loadCategory,
+        pauseAutoLoad: setAutoLoadPaused
     };
 })();

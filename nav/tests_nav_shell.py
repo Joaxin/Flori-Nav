@@ -964,7 +964,7 @@ class NavWallpaperColorTests(TestCase):
         css = static_text('css/nav-sites.css')
         self.assertIn('body[data-nav-wall="1"] #navViewBar .nav-view-btn:not(.active):not(.btn-primary)', css)
         self.assertIn('body[data-nav-wall="1"] #toolsSection:has(#toolsEmpty:not(.d-none)) #toolsEmpty', css)
-        self.assertIn('body[data-nav-wall="1"] #navCrumb:not(.d-none)', css)
+        self.assertNotIn('#navCrumb', css)
 
 
 class NavStaticVersionTests(TestCase):

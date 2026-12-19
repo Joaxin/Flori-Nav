@@ -495,7 +495,7 @@ class NavUnclassifiedAnchorTests(TestCase):
         self.assertIn('id="navSubU1"', html)
         # 目录里不能再出现 href="#"（点一下跳到页顶、整理模式也找不到落点）
         toc = html[html.index('id="navToc"'):]
-        toc = toc[:toc.index('</nav>')]
+        toc = toc[:toc.index('</aside>')]
         self.assertNotIn('href="#"', toc)
 
     def test_two_level_unclassified_block_has_anchor_too(self):
@@ -1201,3 +1201,47 @@ class PresetApplySideEffectsTests(SimpleTestCase):
         preset = slice_between(js, 'function applyPresetNow(id) {', "$(document).on('click', '[data-preset]'")
         self.assertIn("const fs = localStorage.getItem('navFontScale') || '';", preset)
         self.assertIn('window.__navPaintFontScale(fs);', preset)
+
+
+class NavUiRegressionDec19Tests(SimpleTestCase):
+    """2026-12-19 实测问题回归：加载环不再顶页面、目录跳转即时反馈、胶囊不把页面拽回顶部、完成可退出。"""
+
+    def test_load_ring_is_fixed_overlay_and_not_driven_by_group_mutations(self):
+        css = static_text('css/nav-sites.css')
+        self.assertIn('position: fixed; left: 50%; top: 18%; z-index: 1100;', css)
+        js = strip_comments(static_text('js/nav-sites-nav.js'))
+        body = slice_between(js, 'function initNavLoadRing() {', 'function navTidyDescriptions')
+        self.assertIn('navGroupsMutateSync.forEach', body)
+        self.assertNotIn("show();", body)   # 不再在 #navGroups 每次 mutation 时重新显示
+        self.assertEqual(1, body.count("$ring.removeClass('d-none')"))   # 仅初始化首绘显示一次
+
+    def test_toc_jump_scrolls_immediately_and_can_pause_lazy_io(self):
+        js = strip_comments(static_text('js/nav-sites-nav.js'))
+        body = slice_between(js, 'function initTocJump() {', 'initCatStrip();')
+        self.assertIn('go(target || cat || host, href);', body)
+        self.assertIn('pauseAutoLoad', body)
+        self.assertIn('schedulePendingRealign', body)
+        self.assertNotIn('preloadThrough', body)
+        lazy = strip_comments(static_text('js/nav-lazy.js'))
+        self.assertIn('pauseAutoLoad: setAutoLoadPaused', lazy)
+        self.assertIn('ioPaused', lazy)
+
+    def test_capsule_matches_hash_href_and_scrolls_only_itself(self):
+        js = strip_comments(static_text('js/nav-sites-nav.js'))
+        body = slice_between(js, 'function initSubCapsule() {', 'function initSubFilter() {')
+        self.assertIn("String(activeHref || '').replace(/^#/, '')", body)
+        self.assertIn('box.scrollLeft = left', body)
+        self.assertNotIn('scrollIntoView', body)
+
+    def test_sort_exit_resets_state_and_can_cancel_loading(self):
+        js = strip_comments(static_text('js/nav-site-sort.js'))
+        body = slice_between(js, 'function exit(flush) {', 'function restoreRow(row, snapshot)')
+        self.assertIn("document.body.classList.remove('site-sort-crosscat', 'site-sort-focus')", body)
+        self.assertIn('state.loading = false;', body)
+        self.assertIn('state.loadToken += 1;', body)
+        self.assertIn('isOn: function () { return state.entries.length > 0 || state.loading; }', js)
+
+    def test_static_version_prefers_deploy_stamp(self):
+        src = open(os.path.join(settings.BASE_DIR, 'config', 'context_processors.py'), encoding='utf-8').read()
+        self.assertIn('VERCEL_GIT_COMMIT_SHA', src)
+        self.assertIn('VERCEL_DEPLOYMENT_ID', src)

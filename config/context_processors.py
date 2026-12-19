@@ -53,6 +53,13 @@ def nav_lang(request):
 
 
 def static_version(request):
+    # 2026-12-19: Vercel 运行时/构建缓存可能保留旧 mtime，导致 ?v= 不变、浏览器继续吃旧 JS
+    # （表现为「改了代码线上却没反应」）。部署平台提供提交号/部署 ID 时优先用它做版本戳；
+    # 本地仍按 nav/static 最新 mtime 2 秒缓存自动刷新。
+    deploy_stamp = (os.environ.get('VERCEL_GIT_COMMIT_SHA')
+                    or os.environ.get('VERCEL_DEPLOYMENT_ID') or '').strip()
+    if deploy_stamp:
+        return {'static_version': deploy_stamp[:12]}
     now = time.time()
     if now - _CACHE['at'] > 2:
         latest = 0.0

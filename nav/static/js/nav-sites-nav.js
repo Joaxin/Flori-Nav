@@ -72,12 +72,13 @@ jQuery(function ($) {
         wrap.classList.remove('nav-settings-dock', 'nav-settings-dock--bl', 'nav-settings-dock--br');
     })();
 
-    // ===== P1 导航链路：只消费已渲染 DOM，零网络；滚动高亮唯一真相是 navTocSpy/nav-ux 写的 .active，这里观察派生 Tabs/胶囊/面包屑 =====
+    // ===== P1 导航链路：只消费已渲染 DOM，零网络；滚动高亮唯一真相是 stars-filter.js 的 navTocSpy 写的 .active，这里观察派生 Tabs/胶囊 =====
     const navSpyDependentSync = [];
     // #navGroups 子树重渲染(筛选/搜索/切分类替换卡片)后的派生重跑钩子;
     // 复用 R-16 同一个 MutationObserver,不另起第二套观察器。
     const navGroupsMutateSync = [];
     navGroupsMutateSync.push(navSyncTocQuick);
+    navGroupsMutateSync.push(function() { if (typeof window.navTocSpyRefresh === 'function') window.navTocSpyRefresh(); });
 
     // 当前被目录高亮的链接(可能是大类 / 二级 / 三级)
     function navActiveTocLink() {
@@ -310,16 +311,36 @@ jQuery(function ($) {
             });
             $cap.removeClass('d-none');
             lastGroupId = groupEl ? groupEl.id : '';
-            let $c = $cap.find('.nav-sub-capsule').filter(function() {
-                return String($(this).data('capsule-target')) === activeHref;
-            });
+            const wanted = String(activeHref || '').replace(/^#/, '');
+            function isTargetId(id) {
+                return String($(this).attr('data-capsule-target') || '') === id;
+            }
+            let $c = $cap.find('.nav-sub-capsule').filter(function() { return isTargetId.call(this, wanted); });
+            if (!$c.length && wanted) {
+                // 高亮落在三级叶子 / 块内锚点时，回挂到它所在的二级胶囊块
+                const anchorEl = document.getElementById(wanted);
+                const ownerBlock = anchorEl && anchorEl.closest
+                    ? anchorEl.closest('.nav-sub[id^="navSub"], .nav-sub2[id^="navSub"]') : null;
+                if (ownerBlock && ownerBlock.id) {
+                    $c = $cap.find('.nav-sub-capsule').filter(function() {
+                        return isTargetId.call(this, ownerBlock.id);
+                    });
+                }
+            }
             if (!$c.length && prevTarget) {
                 $c = $cap.find('.nav-sub-capsule').filter(function() {
-                    return String($(this).data('capsule-target')) === prevTarget;
+                    return String($(this).attr('data-capsule-target') || '') === prevTarget;
                 });
             }
             setCurrent($c);
-            if ($c.length) $c[0].scrollIntoView({ block: 'nearest', inline: 'nearest' });
+            // 只横向滚动胶囊条本身，不能对胶囊调用 scrollIntoView：胶囊在页面顶部，
+            // 滚到下方锚点后同步 aria-current 会把整页又拽回顶部（表现为目录点了没反应/跳回顶部）。
+            if ($c.length) {
+                const btn = $c[0], box = $cap[0];
+                const left = btn.offsetLeft, right = left + btn.offsetWidth;
+                if (left < box.scrollLeft) box.scrollLeft = left;
+                else if (right > box.scrollLeft + box.clientWidth) box.scrollLeft = right - box.clientWidth;
+            }
         }
         function activeGroupEl() {
             // R-19 过滤态:胶囊跟随被过滤的二级块所属大类,不被滚动 spy 的漂移高亮带空(与过滤态并存)
@@ -434,77 +455,25 @@ jQuery(function ($) {
         });
     }
 
-    // ----- R-16 面包屑:由目录当前激活项派生层级;guest 态同套节点只读渲染 -----
-    function paintNavCrumb(a) {
-        const $crumb = $('#navCrumb');
-        if (!$crumb.length) return;
-        let $list = $crumb.find('ol').first();
-        if (!$list.length) { $list = $('<ol class="nav-crumb-list"></ol>').appendTo($crumb); }
-        $list.empty();
-        if (!a) { $crumb.addClass('d-none').attr('aria-hidden', 'true'); return; }
-        const item = a.closest('.toc-item');
-        const rowA = item ? item.querySelector(':scope > .toc-row a') : null;
-        const levels = [];
-        const isSub3 = a.classList.contains('toc-sub3');
-        const isSub = a.classList.contains('toc-sub');
-        if (rowA && rowA !== a) levels.push(rowA);
-        if (isSub3) {
-            const subs3 = a.closest('.toc-subs3');
-            const subA = subs3 ? subs3.parentElement.querySelector(':scope > a.toc-sub') : null;
-            if (subA) levels.push(subA);
-        }
-        if (isSub || isSub3) levels.push(a);
-        else if (rowA) levels.push(rowA);
-        else levels.push(a);
-        function crumbText(link) {
-            const src = link.querySelector('.text-truncate') || link;
-            const clone = src.cloneNode(true);
-            clone.querySelectorAll('.toc-num, .badge, .toc-count, .count, [class*="count"]').forEach(function(n) { n.remove(); });
-            return clone.textContent.trim();
-        }
-        // 2026-12-05:一层面包屑(只有当前大类)和紧随其后的分类标题完全重复,看着像一条
-        // 没计数的空标题;至少两级(大类/二级或三级)才显示。拿不到层级同样隐藏。
-        if (levels.length < 2) {
-            $crumb.addClass('d-none').attr('aria-hidden', 'true');
-            return;
-        }
-        levels.forEach(function(link, i) {
-            const li = document.createElement('li');
-            li.className = 'nav-crumb-item';
-            if (i === levels.length - 1) li.setAttribute('aria-current', 'page');
-            li.textContent = crumbText(link);
-            $list[0].appendChild(li);
-        });
-        $crumb.removeClass('d-none').attr('aria-hidden', 'false');
-    }
-    function initNavCrumb() {
-        if (!$('#navCrumb').length) return;
-        function syncFromSpy() { paintNavCrumb(navActiveTocLink()); }
-        syncFromSpy();
-        navSpyDependentSync.push(syncFromSpy);
-    }
-
-    // ----- R-16 加载环:首绘 / 既有筛选重渲染前后切显隐;不新拉数据、不发请求 -----
+    // ----- R-16 加载环:只在首绘出现,固定定位不占文档流;筛选/多选/整理等本地重渲染不再闪环 -----
     function initNavLoadRing() {
         const $ring = $('#navLoadRing');
         if (!$ring.length) return;
         let hideTimer = 0;
-        function show() { $ring.removeClass('d-none'); }
         function hide() { $ring.addClass('d-none'); }
-        show();
         function hideOnReady() { if (hideTimer) clearTimeout(hideTimer); hideTimer = setTimeout(hide, 120); }
+        $ring.removeClass('d-none');
         if (document.readyState === 'complete') hideOnReady();
-        else window.addEventListener('load', hideOnReady);
+        else {
+            window.addEventListener('load', hideOnReady, { once: true });
+            setTimeout(hideOnReady, 2500);   // 外链图标卡住 load 时兜底收起，避免一直转圈
+        }
         // 既有筛选 / 排序 / 标签重渲染只回写卡片内联 display(本地 DOM,不走网络);
-        // 观察该产物批量收尾后收环。stars-filter 未暴露完成回调,这里只观察既有 DOM 变化。
+        // 观察器只负责跑派生视图同步，不再因为每次 DOM 变化反复显示/隐藏加载环。
         if (window.MutationObserver) {
             const groups = document.getElementById('navGroups');
             if (groups) {
                 new MutationObserver(function() {
-                    show();
-                    if (hideTimer) clearTimeout(hideTimer);
-                    hideTimer = setTimeout(hide, 120);
-                    // 子树重渲染后重跑派生视图(胶囊等);复用本观察器,不另起第二套
                     navGroupsMutateSync.forEach(function(fn) { if (typeof fn === 'function') fn(); });
                 }).observe(groups, { attributes: true, attributeFilter: ['style'], childList: true, subtree: true });
             }
@@ -563,10 +532,42 @@ jQuery(function ($) {
     }
 
     // 左侧目录点击跳转：统一处理折叠块展开、二级筛选清理、懒加载分类等待与移动抽屉关闭。
-    // 原生 #hash 遇到折叠祖先(display:none)或尚未加载的懒分类目标时不会滚动，表现为「点了没反应」。
+    // 2026-12-19 修复“点了没反应”：先立刻滚到已存在的目标（或懒分类标题）给出反馈，
+    // 只补拉目标所在分类，不再等它上方所有懒分类串行加载完才动；拉完再精确校正到二级/三级。
     (function initTocJump() {
         const toc = document.getElementById('navToc');
         if (!toc) return;
+        let jumpSeq = 0;
+        let pendingJump = null;   // {href, catId, at}: 落点后 1.5s 内其它懒分类补齐引起位移时拉回目标
+        function clearPendingJump() { pendingJump = null; }
+        function resolvePendingTarget(p) {
+            if (!p) return null;
+            try { return document.querySelector(p.href); } catch (err) {}
+            return p.catId ? document.getElementById(p.catId) : null;
+        }
+        function schedulePendingRealign() {
+            const p = pendingJump;
+            if (!p) return;
+            requestAnimationFrame(function() {
+                if (pendingJump !== p) return;
+                const t = resolvePendingTarget(p);
+                if (t) scrollToTarget(t, p.href);
+            });
+        }
+        document.addEventListener('nav:category-loaded', function() {
+            if (!pendingJump) return;
+            // 懒加载可能因骨架压缩被 IO 成批触发：只要还在连续补齐，窗口就顺延，直到布局稳定。
+            if (Date.now() - pendingJump.at > 5000) { pendingJump = null; return; }
+            pendingJump.at = Date.now();
+            schedulePendingRealign();
+        });
+        // 用户自己开始滚轮/触摸/按键滚动时立刻放手，不能和用户抢滚动。
+        ['wheel', 'touchmove'].forEach(function(evt) {
+            window.addEventListener(evt, clearPendingJump, { passive: true });
+        });
+        document.addEventListener('keydown', function(e) {
+            if (/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key)) clearPendingJump();
+        });
         function revealAncestors(el) {
             const expanded = [];
             let node = el ? el.parentElement : null;
@@ -616,6 +617,9 @@ jQuery(function ($) {
             } else {
                 location.hash = href;
             }
+            if (typeof window.navTocSpyRefresh === 'function') {
+                requestAnimationFrame(window.navTocSpyRefresh);
+            }
         }
         function go(target, href) {
             if (!target) return;
@@ -631,29 +635,6 @@ jQuery(function ($) {
             // 抽屉收起时 Bootstrap 才解锁 body;落下后再补跳一次,防止第一次被滚动锁吃掉。
             if (willCloseMobile) toc.addEventListener('hidden.bs.offcanvas', jump, { once: true });
         }
-        // 先把目标分类及其上方还没渲染的懒分类补齐，再滚动；否则跳到目标后上方骨架
-        // 被 IntersectionObserver 换成真卡片，会把目标位置往下推、滚不到底。
-        function preloadThrough(anchorEl, stopEl) {
-            const lazy = window.navLazy;
-            if (!lazy || typeof lazy.loadCategory !== 'function') return Promise.resolve();
-            const stop = stopEl || anchorEl;
-            const queue = Array.prototype.slice.call(
-                document.querySelectorAll('.nav-cat[data-lazy-cat]')
-            ).filter(function(cat) {
-                return cat === stop
-                    || (cat.compareDocumentPosition(stop) & Node.DOCUMENT_POSITION_FOLLOWING);
-            });
-            if (!queue.length) return Promise.resolve();
-            let i = 0;
-            function next() {
-                if (i >= queue.length) return Promise.resolve();
-                const cat = queue[i++];
-                let p;
-                try { p = lazy.loadCategory(cat); } catch (e) { p = Promise.resolve(); }
-                return Promise.resolve(p).catch(function() {}).then(next);
-            }
-            return Promise.all([next(), next(), next()]);   // 最多 3 并发，和 nav-lazy.ensureAll 同口径
-        }
         document.addEventListener('click', function(e) {
             const a = e.target && e.target.closest ? e.target.closest('#navToc .toc-scroll a[href^="#"]') : null;
             if (!a) return;
@@ -665,15 +646,31 @@ jQuery(function ($) {
             const cat = m ? document.getElementById('navCat' + m[1]) : null;
             if (!target && !cat) return;   // 无效锚点/区块已隐藏：交回浏览器默认行为
             e.preventDefault();
+            const seq = ++jumpSeq;
             const host = target ? (target.closest('.nav-cat') || target) : cat;
-            preloadThrough(target || cat, host).then(function() {
-                let t = target;
-                if (!t) {
-                    try { t = document.querySelector(href); } catch (err) { t = null; }
-                }
-                if (t) { go(t, href); return; }
-                // 目标分类拉取失败时至少滚到分类标题/错误块，绝不留「点了没反应」
-                go(cat || host, href);
+            const lazy = window.navLazy;
+            const pause = lazy && typeof lazy.pauseAutoLoad === 'function' ? lazy.pauseAutoLoad : null;
+            const resume = function() { if (pause) pause(false); };
+            pendingJump = { href: href, catId: cat ? cat.id : '', at: Date.now() };
+            if (pause) pause(true);   // 跳转期间不让 IO 因骨架压缩把相邻分类一起灌进来
+            // 第一步：能滚就先滚（目标存在用目标；目标在懒分类里先用分类标题接住点击）。
+            go(target || cat || host, href);
+            if (!host || !lazy || typeof lazy.loadCategory !== 'function') { resume(); return; }
+            const hostCat = host.classList && host.classList.contains('nav-cat')
+                ? host : (host.closest ? host.closest('.nav-cat') : null);
+            if (!hostCat || !hostCat.hasAttribute('data-lazy-cat')) {
+                setTimeout(resume, 120);
+                return;
+            }
+            // 第二步：只拉目标分类；完成后若点击的是子分类且目标已出现，再精确对齐一次。
+            let p;
+            try { p = lazy.loadCategory(hostCat); } catch (err) { p = Promise.resolve(); }
+            Promise.resolve(p).catch(function() {}).then(function() {
+                if (seq !== jumpSeq) { resume(); return; }
+                let t = null;
+                try { t = document.querySelector(href); } catch (err) { t = null; }
+                go(t || hostCat, href);
+                requestAnimationFrame(function() { setTimeout(resume, 40); });
             });
         }, true);
     })();
@@ -683,7 +680,6 @@ jQuery(function ($) {
     initGroupTabs();
     initSubCapsule();
     initSubFilter();
-    initNavCrumb();
     initNavLoadRing();
     initP1TestHooks();
     initSpyDependentSync();

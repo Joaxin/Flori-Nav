@@ -223,7 +223,7 @@ class NavSiteTests(TestCase):
         css = static_text('css/nav-sites.css')
         self.assertIn('id="navBackTop"', html)
         self.assertIn('js/nav-ux.js', html)
-        self.assertIn('updateSpy', ux)
+        self.assertNotIn('updateSpy', ux)   # 2026-12-19: 滚动高亮只留 stars-filter 一套，nav-ux 不再写 active
         self.assertIn('site-new-dot', ux)
         self.assertIn('font-size: .6rem', css)
         self.assertIn("dot.textContent = 'NEW'", ux)
@@ -334,7 +334,7 @@ class NavSiteTests(TestCase):
         self.assertIn("a.closest('#navToc')", lazy)
         self.assertIn("rootMargin: '260px 0px'", lazy)
         self.assertIn('nav:category-loaded', static_text('js/stars-filter.js'))
-        self.assertIn('nav:category-loaded', static_text('js/nav-ux.js'))
+        self.assertNotIn('updateSpy', static_text('js/nav-ux.js'))
 
     def test_mobile_toc_single_title_and_guest_preview_entry(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')

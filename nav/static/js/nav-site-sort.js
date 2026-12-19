@@ -183,6 +183,7 @@
         function syncToggle(on) {
             var btn = state.toggleBtn;
             if (!btn) return;
+            btn.removeAttribute('aria-busy');
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
             btn.classList.toggle('active', !!on);
             var label = btn.querySelector('span');
@@ -417,28 +418,35 @@
         }
 
         function exit(flush) {
-            if (!state.entries.length) return;
+            if (!state.entries.length && !state.loading && !state.bar) return;
             abortPointerDrag();
             clearTimeout(state.timer);
             state.timer = 0;
+            state.loading = false;
+            state.loadToken += 1;   // 让还在飞的懒加载 lane 回来后自动作废
             var pending = state.pending;
             state.pending = [];
             if (pending.length && flush !== false) {
                 pending.forEach(function (item) {
-                    saveGroup(item.cat, item.row, item.snapshot, item.subcat);
+                    try { saveGroup(item.cat, item.row, item.snapshot, item.subcat); } catch (e) {}
                 });
             }
-
-            clearDropHints();
-            unwatchToc();
-            if (state.bar && state.bar.parentNode) state.bar.parentNode.removeChild(state.bar);
-            state.bar = null;
-            state.entries.forEach(function (entry) {
-                entry.el.classList.remove('site-sort-on');
-                entry.groups.forEach(function (group) {
-                    group.cards.forEach(undecorateCard);
+            try {
+                clearDropHints();
+                unwatchToc();
+                if (state.bar && state.bar.parentNode) state.bar.parentNode.removeChild(state.bar);
+                state.bar = null;
+                state.entries.forEach(function (entry) {
+                    entry.el.classList.remove('site-sort-on');
+                    entry.groups.forEach(function (group) {
+                        group.cards.forEach(undecorateCard);
+                    });
                 });
-            });
+            } catch (e) {
+                // 单个节点清理失败也不能把「完成」卡死在半退出状态
+                if (state.bar && state.bar.parentNode) state.bar.parentNode.removeChild(state.bar);
+                state.bar = null;
+            }
             $(hub).removeClass('site-sort-active site-sort-focus');
             document.body.classList.remove('site-sort-crosscat', 'site-sort-focus');
             state.single = false;
@@ -452,8 +460,6 @@
             state.dragGroup = null;
             state.dragSnapshot = [];
             state.dragSubcat = '';
-            state.loading = false;
-            state.loadToken += 1;
             syncToggle(false);
         }
 
@@ -873,8 +879,7 @@
                 toast(T('访客模式不能修改主人排序', 'Guest mode cannot change the owner’s order'));
                 return;
             }
-            if (state.entries.length) { exit(); return; }
-            if (state.loading) return;   // 上一轮还在展开懒加载分类，别叠第二轮请求
+            if (state.entries.length || state.loading) { exit(); return; }
             state.loadToken += 1;
             var token = state.loadToken;
             var filtersCleared = clearViewFilters();
@@ -1064,7 +1069,7 @@
         window.navSiteSort = {
             begin: begin,
             beginAll: beginAll,
-            isOn: function () { return state.entries.length > 0; },
+            isOn: function () { return state.entries.length > 0 || state.loading; },
             exit: function () { exit(); }
         };
     });

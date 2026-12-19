@@ -856,16 +856,33 @@ jQuery(function ($) {
     (window.__navFavQueue || []).forEach(function (el) { window.navFavFail(el); });
     window.__navFavQueue = [];
 
-    // 目录跟随滚动高亮:视口上沿(84px 补偿)之上的最后一个可见分组/小分类置 active
+    // 目录跟随滚动高亮(唯一一套):视口上沿之上的最后一个可见分组/小分类置 active。
+    // 2026-12-19:nav-ux.js 里第二套评分逻辑不再参与写 active，避免隐藏的 #toolsSection
+    // 或已滚出视口的条目把高亮抢走；这里统一要求目标块与目录链接都可见。
     (function navTocSpy() {
         const $links = $('#navToc a[href^="#"]');
         const targets = [];
+        function isShown(node) {
+            return !!(node && node.getClientRects().length && node.offsetParent !== null);
+        }
         function collectTargets() {
             targets.length = 0;
             $links.each(function() {
                 const el = document.getElementById(this.getAttribute('href').slice(1));
                 if (el) targets.push([el, this]);
             });
+        }
+        function firstVisible() {
+            for (let i = 0; i < targets.length; i++) {
+                if (isShown(targets[i][0]) && isShown(targets[i][1])) return targets[i][1];
+            }
+            return null;
+        }
+        function lastVisible() {
+            for (let i = targets.length - 1; i >= 0; i--) {
+                if (isShown(targets[i][0]) && isShown(targets[i][1])) return targets[i][1];
+            }
+            return null;
         }
         collectTargets();
         if (!targets.length) return;
@@ -874,22 +891,30 @@ jQuery(function ($) {
             ticking = false;
             let cur = null;
             for (const [el, a] of targets) {
-                if (!el.offsetParent) continue;
+                if (!isShown(el) || !isShown(a)) continue;
                 if (el.getBoundingClientRect().top <= 100) cur = a; else break;
             }
             if (!cur) {
-                const first = targets.find(function(t) { return t[0].offsetParent; });
-                cur = first ? first[1] : null;
-            } else {
-                const last = targets[targets.length - 1];
-                if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4 && last[0].offsetParent) cur = last[1];
+                cur = firstVisible();
+            } else if (window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) {
+                cur = lastVisible() || cur;
             }
             const $a = cur ? $(cur) : null;
             if ($a && !$a.hasClass('active')) { $links.removeClass('active'); $a.addClass('active'); }
             else if (!$a) $links.removeClass('active');
         }
-        $(window).on('scroll resize', function() { if (!ticking) { ticking = true; requestAnimationFrame(mark); } });
+        function queueMark() {
+            if (ticking) return;
+            ticking = true;
+            requestAnimationFrame(mark);
+        }
+        // 外部(目录跳转 / DOM 变化)主动刷新一次，不另起第二套滚动监听。
+        window.navTocSpyRefresh = function() { collectTargets(); mark(); };
+        $(window).on('scroll resize', queueMark);
         document.addEventListener('nav:category-loaded', function() { collectTargets(); mark(); });
+        document.addEventListener('click', function(e) {
+            if (e.target && e.target.closest && e.target.closest('#navToc')) queueMark();
+        });
         mark();
     })();
 

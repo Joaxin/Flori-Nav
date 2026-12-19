@@ -355,10 +355,6 @@ document.documentElement.classList.add('nav-guest-mode');
     </div>
 
     {# 2026-11-23:页面级「全部展开/折叠」原在内容区顶部很碍眼,整组搬进左侧目录齿轮 #tocGearMenu「页面分类」,id 保留给既有 hooks #}
-    {# R-16:面包屑由当前激活目录项(tocSpy active)派生;初始空态隐藏,JS 填入层级项后取消 d-none。项 .nav-crumb-item,当前项 aria-current="page" #}
-    <nav id="navCrumb" class="d-none" aria-label="面包屑" aria-hidden="true">
-        <ol></ol>
-    </nav>
     {# R-12:顶部分类溢出条;可见 chip 横滚,溢出项进 More 下拉。锚点与 #navGroups > .nav-cat 的 #navCatN 对齐 #}
     <div id="navCatStrip" class="d-none">
         <div id="navCatStripScroll">

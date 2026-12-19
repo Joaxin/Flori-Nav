@@ -1039,20 +1039,18 @@ class NavCatDragOrderTests(TestCase):
         self.assertIn('navCatOrder', js)
 
 
-class NavCrumbSingleLevelTests(TestCase):
-    """2026-12-05: 单层「当前大类」面包屑与下方分类标题重复,必须隐藏。
+class NavCrumbRemovedTests(TestCase):
+    """2026-12-19:「我的 HTML 工具」下的全局面包屑和上下文无关又占一行，整块移除。"""
 
-    截图里它是一条没有计数的「HTML 工具」小标题,夹在「我的 HTML 工具」和真正的
-    分类标题之间。只有大类/二级(或三级)两层以上才值得显示面包屑。
-    """
-
-    def test_single_level_crumb_is_hidden(self):
-        js = static_text('js/nav-sites.js')
-        start = js.index('function paintNavCrumb')
-        end = js.index('function initNavCrumb', start)
-        body = js[start:end]
-        self.assertIn('levels.length < 2', body)
-        self.assertIn("$crumb.addClass('d-none')", body)
+    def test_breadcrumb_is_completely_removed(self):
+        tpl = nav_text('templates/nav/nav_sites.html')
+        js = static_text('js/nav-sites-nav.js')
+        css = static_text('css/nav-sites.css')
+        self.assertNotIn('id="navCrumb"', tpl)
+        self.assertNotIn('paintNavCrumb', js)
+        self.assertNotIn('initNavCrumb', js)
+        self.assertNotIn('#navCrumb', css)
+        self.assertNotIn('nav-crumb-item', css)
 
 
 class DeferredScriptLoadingTests(TestCase):

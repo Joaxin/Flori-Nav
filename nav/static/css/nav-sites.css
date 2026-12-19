@@ -1520,14 +1520,6 @@
         padding: 2px 10px;
         backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
     }
-    /* 三级目录激活时出现的小面包屑:同样是悬空次要文字,壁纸态给一小条同底衬 */
-    body[data-nav-wall="1"] #navCrumb:not(.d-none) {
-        background: color-mix(in srgb, var(--bs-body-bg) 82%, transparent);
-        border-radius: var(--nav-r-sm);
-        padding: .12rem .55rem;
-        width: fit-content;
-        backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px);
-    }
     /* 壁纸层(可模糊,负 z 在 body 背景之上、内容之下;inset 负值吃掉 blur 边缘白边)与遮罩层 */
     #navWallLayer {
         position: fixed; inset: -24px; z-index: -1; pointer-events: none;
@@ -4276,6 +4268,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
 #navSubCapsule {
     display: flex; flex-wrap: nowrap; align-items: center; gap: .4rem;
     overflow-x: auto; min-width: 0; max-width: 100%;
+    margin: 0 0 .65rem;
     box-sizing: border-box;
     scrollbar-width: none;
     -webkit-overflow-scrolling: touch;
@@ -4344,11 +4337,17 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
 .nav-hub.nav-sub-filter-on #navGroups > .nav-cat.is-sub-filter-cat > .cat-body > .row { display: none; }
 .nav-hub.nav-sub-filter-on #navGroups > .nav-cat.is-sub-filter-cat > .cat-body > .is-sub-filter-target { display: block; }
 
-/* ----- R-16 加载环：纯 SVG stroke 旋转，尊重 prefers-reduced-motion ----- */
+/* ----- R-16 加载环：纯 SVG stroke 旋转，尊重 prefers-reduced-motion -----
+   2026-12-19 改固定浮层：旧版在文档流里 display:block + margin:10px auto，筛选/多选/整理
+   每次重渲染显隐都会把下方内容顶下去再弹回来（页面闪一下/向下动一下）。脱离文档流后
+   显隐不再影响布局，也不再参与筛选按钮的本地重渲染。 */
 #navLoadRing {
-    display: block; margin: 10px auto;
+    position: fixed; left: 50%; top: 18%; z-index: 1100;
+    margin: 0 0 0 -14px; pointer-events: none;
+    display: block;
     color: var(--accent, var(--nav-accent));
     animation: navLoadRing 1s linear infinite;
+    filter: drop-shadow(0 2px 8px rgba(0, 0, 0, .14));
 }
 #navLoadRing circle { fill: none; }
 #navLoadRing circle:first-child { stroke: color-mix(in srgb, currentColor 18%, transparent); }
@@ -4422,28 +4421,6 @@ body.nav-focus-mode .nav-view-bar { display: none !important; }
 body.nav-focus-mode #navFocusExit { display: inline-flex; }
 #navFocusExit:hover { border-color: var(--nav-accent); color: var(--nav-accent); }
 
-/* ----- R-16 · 面包屑 -----
-   次要色复用 .nav-bar-stat 口径;分隔间距 4px;390 折行不溢出。 */
-#navCrumb {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
-    margin: 0 0 .5rem; min-width: 0;
-    font-size: .78rem; color: var(--bs-secondary-color);
-}
-#navCrumb ol {
-    display: flex; flex-wrap: wrap; align-items: center; gap: 4px;
-    margin: 0; padding: 0; list-style: none; min-width: 0;
-}
-#navCrumb .nav-crumb-item { color: var(--bs-secondary-color); white-space: nowrap; }
-#navCrumb .nav-crumb-item[aria-current="page"] { color: var(--bs-body-color); font-weight: 600; }
-/* 分隔符 `/`:JS 只产出 .nav-crumb-item,分隔符由相邻项 ::before 补,间距 4px;
-   .nav-crumb-sep 元素类保留为显式分隔槽位,与 ::before 二选一不叠加。 */
-#navCrumb .nav-crumb-item + .nav-crumb-item::before {
-    content: "/";
-    margin: 0 4px;
-    color: color-mix(in srgb, currentColor 55%, transparent);
-}
-#navCrumb .nav-crumb-sep { color: color-mix(in srgb, currentColor 55%, transparent); }
-
 /* ----- R-15 移动顶栏让位：≤767.98 锚点 scroll-margin-top 补到 96px ----- */
 @media (max-width: 767.98px) {
     .nav-cat[id], .nav-sub[id], .nav-sub2[id], #toolsSection { scroll-margin-top: 96px; }
@@ -4470,8 +4447,7 @@ body.nav-focus-mode #navFocusExit { display: inline-flex; }
 
 /* ----- 门户密度预设：分类名作左侧行标签，站点 6 列密排，图标+站名入口行；不改 DOM/数据键 ----- */
 .nav-hub.nav-preset-portal { --portal-label-w: 96px; }
-/* 门户态只保留一条顶部分类 Tabs;面包屑与横向 chip 条会与左侧行标签重复,收起。 */
-.nav-hub.nav-preset-portal #navCrumb,
+/* 门户态只保留一条顶部分类 Tabs;横向 chip 条会与左侧行标签重复,收起。 */
 .nav-hub.nav-preset-portal #navCatStrip { display: none !important; }
 .nav-hub.nav-preset-portal .nav-cat {
     display: grid;
