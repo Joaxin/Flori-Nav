@@ -18,8 +18,8 @@
 4. `python manage.py migrate`
 
 **成功判据**(2026-10-16 在全新 `startproject` 项目里实测通过,可照此验收):
-- `python manage.py test nav` → **1043 个测试全绿**(这份测试就是移植契约;2026-12-18 复测,默认 `config.test_runner.FastTestRunner` 双进程并行约 4 秒;调试可设 `NAV_TEST_PARALLEL=1` 串行)
-- 视图与测试都按域拆好了,移植时整包拷贝即可:`views.py` 是回填门面,实现分在 `views_nav_{base,sites,assets,check,export,tools,ai,pet,guest}.py`;测试按域分在 `tests_nav_{sites,ai,health,icons,pet,shell,guest,markup,frontend,layout,security}.py`(公共底座 `tests_nav_common.py`)
+- `python manage.py test nav` → **1167 个测试全绿**(这份测试就是移植契约;2026-12-20 复测,默认 `config.test_runner.FastTestRunner` 双进程并行约 3 秒;调试可设 `NAV_TEST_PARALLEL=1` 串行)
+- 视图与测试都按域拆好了,移植时整包拷贝即可:`views.py` 是回填门面,实现分在 `views_nav_{base,sites,assets,check,export,tools,ai,pet,guest}.py`;测试按域分在 `tests_nav_{sites,ai,health,icons,pet,shell,guest,markup,frontend,layout,security}.py`,审核回归集中在 `tests_nav_audit_fixes.py`(公共底座 `tests_nav_common.py`)
 - 5 个静态资源全 200:`/static/vendor/js/jquery-3.7.1.min.js`、`/static/vendor/css/all.min.css`、`/static/vendor/webfonts/fa-solid-900.woff2`、`/static/css/tailwind.gen.css`、`/static/bootstrap-shim.js`
 - 浏览器打开 `/nav/`:`typeof window.jQuery === 'function'`、过滤/零命中提示/清空还原/标签面板/添加站点弹窗全部可用、**console 无错误**
 - 首次访问自动按 `nav_data.DEFAULT_SITES` 播种内置站点(当前 10 个 AI 站点,单分类平铺)
@@ -29,7 +29,7 @@
 Bootstrap 兼容垫片(`nav/static/bootstrap-shim.js`:Modal/Dropdown/Offcanvas/Tooltip/Tabs/Alert)。
 浏览器版运行时 `tailwind.browser.js`(275 KB,页面内实时编译)已于 2026-11-12 删除,别再加回去。
 **无 CDN、离线可打开**,跟随系统明暗;代码层面**零宿主 import**(不依赖 searchapp/content_engine/kb),
-settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`MEDIA_ROOT`。
+settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`/`NAV_PAGE_CACHE`(整页缓存开关,默认开,设 `0` 关)/`MEDIA_ROOT`。
 > ⚠️ jQuery/Font Awesome 是独立壳**唯一**的外部依赖:目标项目若没有 `static/vendor/js/jquery-3.7.1.min.js` 和
 > `static/vendor/css/all.min.css`(图标还额外依赖同目录 `webfonts/` 字体),卡片照样能显示(服务端渲染),
 > 但页内所有交互(过滤/拖拽/设置/弹窗/桌宠)会因为 jQuery 是 null 全部失效,图标位置显示成空白方框。
@@ -53,7 +53,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 - 工具上传自动提取:名称/简介留空时自动取文件里的 `<title>` / meta description(og:description 兜底);图标只认 `data:image/...`(≤2000 字符)或绝对 http(s) favicon 地址,相对路径对本地单文件无意义直接丢弃;手动填了则以手动为准。图标存 `NavTool.favicon`,卡片左上角显示,导出/导入 JSON 一起带走(tools 多一个 `favicon` 键,旧文件照常导入)。
 - 工具可改名/改分类/改简介(卡片右上 ✎,`/api/nav/tools/edit/`):只动这三项,**主键与文件都不变**,所以 `/nav/tools/<pk>/` 地址不变、旧链接不失效。导入时按名称 upsert —— 同名工具视为同一个。
 - ⚠️ **托管工具运行在 sandbox 不透明源里**(2026-11-05 起,`nav_tool_open` 下发 `Content-Security-Policy: sandbox allow-scripts allow-forms allow-modals allow-popups allow-downloads`)。原因:工具多半是从网上下载的 HTML,此前它在本站源执行,能读 `document.cookie`、能带凭据打本机任意端点。副作用有三条,都是刻意的:① 工具**读不到本站 localStorage**(写会抛 `SecurityError`),所以"工具之间共享本站存储"这条老行为没有了;② 带凭据的 `fetch` 到本站 API 会被当跨源拦掉;③ 引 CDN 的脚本/样式**照常可用**(只加了 sandbox,没加 `default-src`,别顺手补源限制,会把图表库一起打死)。要恢复旧行为就删掉 `nav_tool_open` 里那行 CSP,同时删掉 `NavToolTests.test_tool_page_is_sandboxed_but_still_runs_scripts` —— 那条测试就是钉这件事的。
-- PWA 壳(GET `/nav/manifest.webmanifest`、`/nav/icon.svg`、`/nav-sw.js`):网络优先、断网回退缓存(不缓存 `/api/` 与 `/admin/`),浏览器地址栏可直接"安装应用"。**只在独立运行 `nav/base.html` 时生效**——宿主模式不加载该文件,零影响。
+- PWA 壳(GET `/nav/manifest.webmanifest`、`/nav/icon.svg`、`/nav-sw.js`):网络优先、断网回退缓存;Service Worker **只缓存 `/static/` 静态资源**,`/nav/` 主人页、`/nav/tools/` 工具页、`/api/`、`/admin/` 一律不缓存(避免退出主人态后从旧缓存读到上一份页面),浏览器地址栏可直接"安装应用"。**只在独立运行 `nav/base.html` 时生效**——宿主模式不加载该文件,零影响。
 - 星标置顶:卡片右上 ☆(或 chips 行右侧 ×)把站点固定到页面顶部"★ 星标"chips 行,只存本机 `navStars`;整行可在 设置 → 显示 隐藏。
 - 最近使用:点击任意卡片/工具自动记录,页面顶部"🕘 最近"chips 行展示最近 12 条(本机最多存 40),键 `navRecent`,开关 `navShowRecent`(默认可见)。
 - **浏览器书签互导**:导入按钮选 `.html/.htm` 文件即走书签通道(前端 DOMParser 解析 → 预览"新增/已存在/跳过"→ 仍由 `/api/nav/import/` 落库);文件夹层级映射 大类/小分类(三级及更深的文件夹名拼进小分类),没有文件夹的书签进「未分类」,与已有网址相同走更新不新建,不再有 500 条单次上限(原 BM_MAX=500 截断已移除)——解析出全部 items 后按 BM_BATCH 切片、逐批顺序 POST 到 `/api/nav/import/`(幂等 upsert,单批失败不中断),弹窗进度条实时显示导入进度,无论书签文件多大都全量入库,不再丢数据。导出按钮旁的「导出书签」生成 Netscape 格式 HTML(`/api/nav/export-bookmark/`),浏览器「导入收藏夹」可原样读回。
@@ -130,7 +130,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
   - `/api/nav/reset/`(恢复内置站点)
   - AI 找网站:`/api/nav/ai/config/`(NavAiConfig 单例,**只在顶栏「AI 接口」弹窗里配**,全站共用;AI 找网站/桌宠都不再重复配置、未配置时生成报错指向顶栏与手动模式);**保存 = 当场探活通过才落库**(「保存」与「选中模型即保存」共用 `petAiTestThenSave`);批量测试模型进行中会拒绝保存并提示等它跑完(同一个接口排队会把当场复测拖成超时);探活失败的提示会写明「上面『可用 N/M』是上次批量测试的旧结果」,不再让人误会成配置坏了;**配置其实已写库、界面却说失败**的坑(2026-11-19)是 `petAiRenderDiag()` 调了未定义的 `petAiFmtAt`,ReferenceError 被外层 `.catch` 吞成「测试或保存请求失败」——现在 `petAiFmtAt` 已补上且时间解析不出来时返回空串、`petAiPost` 对非 JSON 响应会翻成「403 刷新页面 / 服务器返回 N」,`/api/nav/ai/generate/`(接口模式)、
     `/api/nav/ai/prompt/` + `/api/nav/ai/parse/`(无 API 手动模式:复制提示词 → 贴回回复 → 解析)、
-    `/api/nav/ai/import/`(测活后入库,单次≤20 条,超出回报 `truncated`);`/api/nav/ai/model-test/`(单模型当场探活,**超时/连不上/429/5xx 自动重试一次**:第一次 10s、第二次 15s;2026-11-19 修「显示可用却保存失败」——31 个模型串行测完后网关排队,单次 10s 会把可用模型判死)、`/api/nav/pet-geo/`(桌宠天气的城市→坐标代理)
+    `/api/nav/ai/import/`(测活后入库,单次≤20 条,超出回报 `truncated`);`/api/nav/ai/model-test/`(单模型当场探活,**超时/连不上/5xx 重试一次**:第一次 10s、第二次 15s;429 不盲重试——短冷却按 Retry-After 退避,长冷却/硬配额返回 `stop_batch` 让前端停止后续探测,避免免费池滚动续期;400 参数不支持时自动降级请求体再试)、`/api/nav/pet-geo/`(桌宠天气的城市→坐标代理)
   - 壁纸/图标:`/api/nav/bing-bg/`(必应今日 JSON,服务端取、缓存 6h)、`/api/nav/bing-bg-raw/`(同源图片代理,供 canvas 取色)、
     `/api/nav/icon-upload/`(multipart ≤300KB)、`/api/nav/favicon-localize/`(POST,全站图标本地化)、
     `/nav-fav/<name>`(GET,文件名严格 `fav_[0-9a-f]{32}.<ext>`,SVG 带 CSP sandbox)
@@ -150,7 +150,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 
 模型:`NavSite`(站点;自定义图标 `icon_text`/`icon_color`/`icon_size`、子页与备用网址 `children`/`alternates`、标签 `tags`(JSONField 字符串数组,≤8 个/每个 ≤10 字)、拖拽排序 `order`、常用度 `click_count`、休眠 `archived_at`(空=正常显示)、上次体检记录 `last_check_at`/`last_check_ok`/`last_check_note`(后三者不进导出))、
 `NavCategory`(分类排序/显隐,空表按内置顺序兜底)、`NavTool`(托管工具文件)、`NavAiConfig`(全站共用的接口配置单例:找网站 + 桌宠同一份,**只在顶栏「AI 接口」弹窗里配**,与宿主/content_engine 的 AI 配置互不相通)。
-迁移在 `nav/migrations/` 里随目录一起拷,`migrate` 即可(标签在 `0009_navsite_tags`,休眠在 `0011_navsite_archived_at`)。
+迁移在 `nav/migrations/` 里随目录一起拷,`migrate` 即可(标签在 `0009_navsite_tags`,休眠在 `0011_navsite_archived_at`,查询索引在 `0020_navsite_session_indexes`,工具名唯一约束在 `0021_navtool_unique_name`)。
 跨项目搬运自定义数据用页面右上角的 导出 → 导入 即可,不碰数据库。
 
 ## 注意
@@ -166,10 +166,10 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 
 ## 桌宠外部语料与前端治理(2026-11-10 ~ 11-11)
 
-- **零密钥兜底**:`nav/pet_sources.py` 走 思知 → 土味情话(均为 HTTPS)。没配 AI Key 时对话与碎碎念自动降级,配了就走原来的 AI 链路;第三方推广句按 `_PET_AD_MARKERS` 直接丢弃。
+- **零密钥兜底**:`nav/pet_sources.py` 的外部请求全部走 HTTPS——没配 AI Key 时,聊天先试思知,外网不可用回落本地语录;碎碎念用土味情话,失败同样回落本地语录。青云客因没有可用的 HTTPS 接口已移除;第三方推广句按 `_PET_AD_MARKERS` 直接丢弃。
 - **天气第二行**:`/api/nav/pet-brief/` 一次返回「空气质量 + 明日预报」,源为 Open-Meteo air-quality / daily(与实况天气同经纬度,30 分钟缓存)。**没有用 WAQI** —— 其 demo token 实测对任何城市都返回同一座上海站点。
 - **桌宠天气卡片(2026-12-18)**:右键「🧭 导航帮手 → 🌤 问问天气」或 Ctrl+K 搜「天气」打开 `#navPetWeatherModal`,三页签「七日预报 / 未来 24 小时 / 日出日落」;降水概率低于 20% 不显示,图标全部内联 SVG + `--nav-wx-*` 变量(浅色/水墨/纸质皮肤都能读)。
-  - 后端 `nav/pet_weather.py`:`weather()` 实况(中国气象局 `weather.cma.cn` 优先、Open-Meteo 兜底,10 分钟缓存,`stale-if-error` 12 小时);`forecast(lat,lon,name)` 预报(Open-Meteo 一次拿 7 天 + 24 小时 + 日出日落,30 分钟缓存;国内城市把 `days` 与气象局官方 `days` 按日期合并,文字/夜间转场/高低温用气象局、降水借 Open-Meteo,标 `daysSource:'cma'`;Open-Meteo 挂时降级 `source:'cma-fallback'` 用气象局七日 + 本地 `sun_times()` NOAA 公式推算日照,只缓存 5 分钟);`_cma_alarms()` 归一预警并按红橙黄蓝排序(最多 6 条)。
+  - 后端 `nav/pet_weather.py`:`weather()` 实况(中国气象局 `https://weather.cma.cn` 优先、Open-Meteo 兜底,10 分钟缓存,`stale-if-error` 12 小时);`forecast(lat,lon,name)` 预报(Open-Meteo 一次拿 7 天 + 24 小时 + 日出日落,30 分钟缓存;国内城市把 `days` 与气象局官方 `days` 按日期合并,文字/夜间转场/高低温用气象局、降水借 Open-Meteo,标 `daysSource:'cma'`;Open-Meteo 挂时降级 `source:'cma-fallback'` 用气象局七日 + 本地 `sun_times()` NOAA 公式推算日照,只缓存 5 分钟);`_cma_alarms()` 归一预警并按红橙黄蓝排序(最多 6 条);出口 IP 定位主路用中国气象局 `/api/now`,次路用 `https://ipwho.is/`(HTTPS,不用仅 HTTP 的 ip-api)。
   - 接口:`/api/nav/pet-weather/`、`/api/nav/pet-brief/`(空气 + 明日 + 预警,缓存键与实况同源)、`/api/nav/pet-forecast/`(预报);三者都收 `lat/lon/name`,手动刷新带 `fresh=1`(服务端 15 秒冷却锁 `...:freshlock`)。`pet-forecast` 已加入访客端公开 GET 白名单。
   - 前端 localStorage 键:`navPetWxCacheV2`(实况快照,按坐标,最多 6 城,30 分钟新鲜 / 12 小时可顶)、`navPetWxFcCacheV1`(预报,30 分钟,stale 不落盘)、`navPetWxViewV1`(上次页签)、`navPetWxAlarmSeenV1`(按城市键存的已播报预警 id + 巡检时间 map,最多 6 城,按巡检时间淘汰;顶层带 `ids` 的旧单城记录视为空)。
   - 预警主动播报:60 秒心跳与切回标签页时调 `petWxAlarmWatch()` 静默查 brief,20 分钟节流、睡着/关桌宠/后台跳过、同一条预警 id 只冒一次泡(最高优先级气泡);主动问天气拿到 brief 也会把当前预警记成已播报。
