@@ -496,7 +496,7 @@
                 data: JSON.stringify({ category: cat, subcat: subcat, order: ids }),
                 beforeSend: function (xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
                 success: function (res) {
-                    if (res && res.status === 'success') {
+                    if (res && res.status === 'ok') {
                         if (!quiet) {
                             setStatus(T('已保存', 'Saved'));
                             toast(T('排序已保存', 'Order saved'));
@@ -721,7 +721,7 @@
                     data: JSON.stringify({ id: id, category: target.cat, subcat: destSubcat }),
                     beforeSend: function (xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
                     success: function (res) {
-                        if (!res || res.status !== 'success') {
+                        if (!res || res.status !== 'ok') {
                             rollback();
                             toast((res && res.message) || T('换分类失败，已放回原位',
                                 'Move failed; card restored'));

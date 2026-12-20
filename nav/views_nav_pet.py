@@ -1,4 +1,4 @@
-﻿# nav/views_nav_pet.py
+# nav/views_nav_pet.py
 """桌宠:地理定位、AI 对话、余额(2026-11-07 从 nav/views.py 按域拆出)。
 
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
@@ -10,10 +10,10 @@ from django.views.decorators.http import require_POST, require_http_methods
 from . import ai as ai_pipeline
 from . import pet_sources  # noqa: E402  零密钥兜底语料源(2026-11-10),只依赖 requests
 from . import pet_weather  # noqa: E402  天气主源(2026-11-18):中国气象局 + Open-Meteo 兜底
-from .ai import AiNotConfigured  # noqa: E402  置于模块底部导入区之后,保持依赖方向干净
-from .models import NavSite, NavCategory, NavTool, NavAiConfig
+from .ai import AiNotConfigured, AiRateLimited, AiUpstreamError  # noqa: E402
+from .models import NavSite, NavAiConfig
 from django.db.models import Q
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 import math
 import re
 import requests
@@ -55,6 +55,7 @@ def _pet_geo_pick(results, typed):
     return best
 
 
+@require_http_methods(['GET'])
 def api_nav_pet_geo(request):
     """桌宠天气的城市解析代理:GET ?name=城市名。
     两级策略:open-meteo 打分后,完全同名且人口 ≥10 万直接用;
@@ -63,7 +64,8 @@ def api_nav_pet_geo(request):
     name = (request.GET.get('name') or '').strip()[:50]
     if not name:
         return JsonResponse({'status': 'error', 'message': '缺少城市名'}, status=400)
-    key = 'nav_pet_geo_v1:' + name
+    import hashlib
+    key = 'nav_pet_geo_v1:' + hashlib.sha1(name.encode('utf-8')).hexdigest()[:24]
     cached = cache.get(key)
     if cached:
         return JsonResponse(cached)
@@ -116,6 +118,18 @@ def api_nav_pet_geo(request):
     return JsonResponse(payload)
 
 
+def _pet_upstream_error_response(exc):
+    """已配置但上游失败:如实报错,不降级去公开兜底源(避免泄露聊天内容/误报未配置)。"""
+    retry_after = getattr(exc, 'retry_after', None)
+    status = 429 if isinstance(exc, AiRateLimited) else 502
+    payload = {'status': 'error', 'configured': True,
+               'message': f'AI 接口暂时不可用：{exc}'}
+    resp = JsonResponse(payload, status=status)
+    if retry_after:
+        resp['Retry-After'] = str(int(retry_after))
+    return resp
+
+
 def _pet_ai_status():
     cfg = NavAiConfig.get_solo()
     return {'status': 'ok', 'configured': NavAiConfig.is_configured(),
@@ -166,6 +180,7 @@ def api_nav_pet_ai_config(request):
 
 
 @require_POST
+@owner_only
 def api_nav_pet_chat(request):
     """桌宠对话:人设 + 时间上下文 + 最近 N 轮记忆 → 回复(可带 [图:名称] 配图)。"""
     data, err = _json_body(request)
@@ -178,6 +193,8 @@ def api_nav_pet_chat(request):
     try:
         meta = ai_pipeline.chat_with_meta(
             ai_pipeline.build_pet_messages(text, memory=cfg.pet_memory), task='pet')
+    except AiUpstreamError as exc:
+        return _pet_upstream_error_response(exc)
     except AiNotConfigured as exc:
         # 没配 Key 不等于不能聊:先试免密钥兜底源(2026-11-10),都挂了才回配置提示
         reply, source = pet_sources.fallback_chat(text)
@@ -199,6 +216,7 @@ def api_nav_pet_chat(request):
 
 
 @require_POST
+@owner_only
 def api_nav_pet_quick(request):
     """桌宠聊天窗口的站点快捷操作(2026-11-18):随机站 / 站点统计 / 站内搜索。
 
@@ -211,9 +229,11 @@ def api_nav_pet_quick(request):
     action = str(data.get('action') or '').strip()
     sites = NavSite.objects.filter(archived_at__isnull=True)
     if action == 'random':
-        site = sites.order_by('?').first()
-        if not site:
+        count = sites.count()
+        if not count:
             return JsonResponse({'status': 'error', 'message': '导航里还没有站点'}, status=404)
+        import random
+        site = sites.order_by('id')[random.randrange(count)]
         cat = site.category + ((' / ' + site.subcat) if site.subcat else '')
         reply = f'给你翻到一个：{site.name}（{cat}）'
         if site.description:
@@ -247,10 +267,13 @@ def api_nav_pet_quick(request):
 
 
 @require_POST
+@owner_only
 def api_nav_pet_whisper(request):
     """AI 碎碎念:一句日常碎碎念 + 可选配图。失败 400,前端静默回落本地语录。"""
     try:
         text, meme = ai_pipeline.pet_whisper_generate()
+    except AiUpstreamError as exc:
+        return _pet_upstream_error_response(exc)
     except AiNotConfigured as exc:
         # 碎碎念同样降价兜底:土味情话当语料,失败就维持原来的「静默回落本地语录」
         quip = pet_sources.sweet_nothing()
@@ -277,6 +300,8 @@ def api_nav_pet_balance(request):
         return JsonResponse(cached)
     try:
         info = ai_pipeline.deepseek_balance()
+    except AiUpstreamError as exc:
+        return _pet_upstream_error_response(exc)
     except AiNotConfigured as exc:
         return JsonResponse({'status': 'error', 'message': str(exc)}, status=400)
     payload = {'status': 'ok', **info}
@@ -288,7 +313,7 @@ def api_nav_pet_ip_geo(request):
     """桌宠「我没选过城市」时的 IP 定位兜底(2026-11-20 P0)。
 
     前端天气链路缺口:没配城市就直接写死广州,外地用户看到的是别人的天气。
-    这里按本机出口 IP 反查所在地(中国气象局 → ip-api),只返回城市名与经纬度,
+    这里按本机出口 IP 反查所在地(中国气象局 → ipwho.is),只返回城市名与经纬度,
     不落库、不记录 IP;结果缓存 30 分钟,避免每次问天气都打一次上游。
     """
     from django.core.cache import cache
@@ -359,7 +384,10 @@ def api_nav_pet_brief(request):
     alarms = (wx or {}).get('alarms') if isinstance(wx, dict) else None
     payload = {'status': 'ok', 'aqi': aqi, 'tomorrow': tomorrow,
                'alarms': alarms[:4] if isinstance(alarms, list) else []}
-    cache.set(key, payload, 1800)
+    # 手动刷新时如果实况还没刷新成功(拿到的是旧快照),只短缓存 60 秒,
+    # 避免把旧空气/明日/预警锁进 30 分钟缓存。
+    ttl = 60 if (fresh and isinstance(wx, dict) and wx.get('stale')) else 1800
+    cache.set(key, payload, ttl)
     return JsonResponse(payload)
 
 

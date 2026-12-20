@@ -21,12 +21,20 @@ def _load_table():
     return _TABLE
 
 
+_LAZY = None
+_LAZY_LOADED = False
+
+
 def _lazy_pinyin():
-    try:
-        from pypinyin import lazy_pinyin
-        return lazy_pinyin
-    except Exception:
-        return None
+    global _LAZY, _LAZY_LOADED
+    if not _LAZY_LOADED:
+        _LAZY_LOADED = True
+        try:
+            from pypinyin import lazy_pinyin
+            _LAZY = lazy_pinyin
+        except Exception:
+            _LAZY = None
+    return _LAZY
 
 
 @lru_cache(maxsize=4096)
@@ -58,6 +66,6 @@ def name_initial(name: str) -> str:
     for ch in str(name or '').lower():
         if ch.isascii() and ch.isalnum():
             out.append(ch)
-        elif '一' <= ch <= '鿿':
+        elif '\u4e00' <= ch <= '\u9fff':
             out.append(_initial_for_char(ch))
     return ''.join(out)

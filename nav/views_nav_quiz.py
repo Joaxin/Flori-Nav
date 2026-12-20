@@ -91,7 +91,7 @@ def api_nav_quiz_config(request):
                              'message': '数据库还没迁移(缺 NavPublicConfig 的准入门列):'
                                         '请先执行 python manage.py migrate'}, status=500)
     if request.method == 'GET':
-        return JsonResponse({'status': 'success', 'config': {
+        return JsonResponse({'status': 'ok', 'config': {
             'enabled': cfg.gate_enabled,
             'question': cfg.quiz_question,
             'answers': cfg.quiz_answers,
@@ -115,4 +115,4 @@ def api_nav_quiz_config(request):
     cfg.save()
     reset_gate_cache()          # 本实例立即生效;其它实例最多 2 分钟(缓存过期)跟上
     write_public_snapshot(force=True)
-    return JsonResponse({'status': 'success', 'enabled': cfg.gate_ready()})
+    return JsonResponse({'status': 'ok', 'enabled': cfg.gate_ready()})

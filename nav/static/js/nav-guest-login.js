@@ -25,7 +25,7 @@
                 body: JSON.stringify({ token: token })
             }).then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (d) {
-                    if (r.ok && d && d.status === 'success') {
+                    if (r.ok && d && d.status === 'ok') {
                         location.reload();
                         return;
                     }

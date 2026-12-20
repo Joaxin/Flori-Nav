@@ -46,17 +46,33 @@ class NavSite(models.Model):
     class Meta:
         verbose_name_plural = _("网址导航")
         ordering = ['category', 'name']
+        indexes = [
+            models.Index(fields=['archived_at', 'order'], name='navsite_arch_order_idx'),
+            models.Index(fields=['category', 'subcat'], name='navsite_cat_subcat_idx'),
+        ]
 
     def __str__(self):
         return f"{self.category} - {self.name}"
+
+    def _url_host(self):
+        """按当前 url 缓存的 hostname:模板里 host/fav_url/fav_url_alt 各取一次,只解析一遍。"""
+        from urllib.parse import urlparse
+        cache = self.__dict__.get('_nav_url_host_cache')
+        if cache is not None and cache[0] == self.url:
+            return cache[1]
+        try:
+            host = urlparse(self.url or '').hostname or ''
+        except ValueError:
+            host = ''
+        self.__dict__['_nav_url_host_cache'] = (self.url, host)
+        return host
 
     @property
     def fav_url(self):
         """卡片图标:抓取到的真实 favicon 优先,否则走 favicon.im 兜底(icon.horse 在本机网络常整段超时,Google s2 国内常不可达,见 fav_url_alt);拿不到主机名返回空。"""
         if self.favicon:
             return self.favicon
-        from urllib.parse import urlparse
-        host = urlparse(self.url).hostname
+        host = self._url_host()
         if not host:
             return ''
         return f'https://favicon.im/{host}'
@@ -68,18 +84,13 @@ class NavSite(models.Model):
         列表/大图标这类一行一项的布局需要在站名下面有一行副标题,简介常常是空的,
         主机名则永远有 —— 播放器那一行「歌名 + 歌手」的对应物。
         """
-        from urllib.parse import urlparse
-        try:
-            host = urlparse(self.url or '').hostname or ''
-        except ValueError:
-            return ''
+        host = self._url_host()
         return host[4:] if host.startswith('www.') else host
 
     @property
     def fav_url_alt(self):
         """图标第二来源:Google s2(挂代理时可用),前端 onerror 级联用。"""
-        from urllib.parse import urlparse
-        host = urlparse(self.url).hostname
+        host = self._url_host()
         if not host:
             return ''
         return f'https://www.google.com/s2/favicons?domain={host}&sz=32'
@@ -105,20 +116,10 @@ class NavSite(models.Model):
         return self.last_check_ok is False
 
     @property
-    def check_age_days(self):
-        """距上次体检多少天(项目 TIME_ZONE=UTC,直接在模板里渲染时间戳会相差 8 小时,
-        所以只算天数差给悬停提示用)。未体检过返回 None。"""
-        if not self.last_check_at:
-            return None
-        from django.utils import timezone
-        return max(0, (timezone.now() - self.last_check_at).days)
-
-    @property
     def check_age_text(self):
         """距上次体检多久,写成「2 小时前检测」这种卡片上看得懂的话。
 
-        check_age_days 只有天数(0 天前 / 3 天前),刚测完和昨天测的看起来一样,
-        所以悬停提示单独给一份更细的文本。未体检过返回 ''。
+        刚测完和昨天测的只显示天数看起来一样,这里按小时/天给更细的文本。未体检过返回 ''。
         """
         if not self.last_check_at:
             return ''
@@ -241,7 +242,7 @@ class NavPublicConfig(models.Model):
 
 class NavTool(models.Model):
     """导航里托管的单文件 HTML 小工具(用户自己上传,本机自用)。依赖 MEDIA_ROOT。"""
-    name = models.CharField(max_length=100, verbose_name=_("工具名称"))
+    name = models.CharField(max_length=100, unique=True, verbose_name=_("工具名称"))
     category = models.CharField(max_length=50, default='我的工具', db_index=True, verbose_name=_("分类"))
     description = models.CharField(max_length=200, blank=True, verbose_name=_("简介"))
     favicon = models.CharField(max_length=2000, blank=True, verbose_name=_("图标(绝对 URL 或 data URI)"))

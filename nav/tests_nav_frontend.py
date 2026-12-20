@@ -20,6 +20,8 @@ from .tests_nav_common import (
     nav_text,
     read_text,
     static_text,
+    cached_owner_page_html,
+    cached_guest_page_html,
     strip_js_comments,
     strip_css_comments,
     strip_html_comments,
@@ -192,7 +194,7 @@ _WIRED_REFS = [
 ]
 
 
-class NavWidgetsRegistryTests(TestCase):
+class NavWidgetsRegistryTests(SimpleTestCase):
     """nav-widgets.js 注册表 schema / 队列兜底 / 幂等 / 隔离 静态断言。"""
 
     def setUp(self):
@@ -288,7 +290,7 @@ class NavWidgetsWiringTests(TestCase):
     def setUp(self):
         self.template = read_text(WIDGETS_TEMPLATE_PATH)
         self.live_template = strip_django_comments(self.template)
-        self.rendered = self.client.get('/nav/').content.decode('utf-8')
+        self.rendered = cached_owner_page_html()
 
     def _ref_line(self, path):
         """取模板中含该静态路径的行;不存在返回 None。"""
@@ -347,7 +349,7 @@ class NavRelocatedViewControlsTests(TestCase):
 
     def setUp(self):
         self.tpl = read_text(WIDGETS_TEMPLATE_PATH)
-        self.rendered = self.client.get('/nav/').content.decode('utf-8')
+        self.rendered = cached_owner_page_html()
 
     def test_focus_button_lives_in_view_bar(self):
         bar = self.tpl[self.tpl.index('id="navViewBar"'):self.tpl.index('id="navLoadRing"')]
@@ -360,7 +362,7 @@ class NavRelocatedViewControlsTests(TestCase):
         self.assertIn('id="navSortToggle"', bar)
         self.assertIn('<span>整理</span>', bar)
         self.assertIn('id="navSortToggle"', self.rendered)
-        guest = self.client.get('/nav/guest/').content.decode('utf-8')
+        guest = cached_guest_page_html()
         self.assertNotIn('navSortToggle', guest)
 
     def test_sort_toggle_survives_lazy_script(self):
@@ -423,7 +425,7 @@ class NavRelocatedViewControlsTests(TestCase):
             self.assertIn(frag, css)
 
 
-class NavDeleteUndoTests(TestCase):
+class NavDeleteUndoTests(SimpleTestCase):
     """2026-12-13：删站点后的「撤销」必须原地放回，不再整页刷新。
 
     以前恢复成功直接 location.reload()，为一张卡片付一次白屏，滚动位置、展开的
@@ -460,7 +462,7 @@ class NavDeleteUndoTests(TestCase):
                         block.index('const rec = navCardTake(cardEl);'))
 
 
-class NavTidyModePolishTests(TestCase):
+class NavTidyModePolishTests(SimpleTestCase):
     """2026-12-13 整理模式的三个补丁：并发展开、未分类锚点、i18n 词条。"""
 
     def _js(self, name):
@@ -536,7 +538,7 @@ def _preset_block(src, pid):
     return match.group(1) if match else ''
 
 
-class NavPresetsEngineTests(TestCase):
+class NavPresetsEngineTests(SimpleTestCase):
     """nav-presets.js 注册表 / 合并 / 迁移引擎静态断言。"""
 
     def setUp(self):
@@ -930,7 +932,7 @@ class StaticModuleHygieneTests(SimpleTestCase):
             self.assertNotIn('NAV_LAYOUT', code, '%s 不得写 NAV_LAYOUT' % name)
 
 
-class BulkSyncCompareHelpersTests(TestCase):
+class BulkSyncCompareHelpersTests(SimpleTestCase):
     """比对工具本身存在,且带 return-early 分支。"""
 
     def test_compare_helpers_defined(self):
@@ -946,7 +948,7 @@ class BulkSyncCompareHelpersTests(TestCase):
         self.assertRegex(SITES_JS, r'\$el\.prop\(name\) === val\) return false')
 
 
-class BulkSyncBarBodyTests(TestCase):
+class BulkSyncBarBodyTests(SimpleTestCase):
     """syncBar 内写入全部经由比对工具,无裸 .text()/.attr()/.prop() 写入。"""
 
     def setUp(self):
@@ -972,7 +974,7 @@ class BulkSyncBarBodyTests(TestCase):
         self.assertIn('syncingBar', self.body)
 
 
-class BulkSyncObserverTests(TestCase):
+class BulkSyncObserverTests(SimpleTestCase):
     """barObserver 原样保留:仍观察 #navMsBar 子树 childList。"""
 
     def test_bar_observer_still_watches_ms_bar(self):
@@ -988,7 +990,7 @@ class BulkSyncObserverTests(TestCase):
         self.assertIn('if (window.MutationObserver && !barObserver)', SITES_JS)
 
 
-class GuestSnapshotBulkContractTests(TestCase):
+class GuestSnapshotBulkContractTests(SimpleTestCase):
     """G3:访客快照多选并入 window.navBulk 统一口径,不再自成一套 API。
 
     快照侧只暴露 navGuestSnapshotBulk(同形方法),由 nav-guest-batch.js 在 ready
@@ -1144,9 +1146,10 @@ class CacheAndSwTests(SimpleTestCase):
         self.assertNotIn("'nav' / 'static', settings.BASE_DIR / 'static'", src)
         self.assertIn("> 2", src)
 
-    def test_sw_skips_favicons_and_range(self):
+    def test_sw_only_caches_static_and_skips_range(self):
         src = open(os.path.join(settings.BASE_DIR, 'nav', 'views_nav_tools.py'), encoding='utf-8').read()
-        self.assertIn("url.pathname.startsWith('/nav-fav/')", src)
+        self.assertIn("if (!url.pathname.startsWith('/static/')) return;", src)
+        self.assertNotIn("url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin/')", src)
         self.assertIn("req.headers.get('range')", src)
 
 
@@ -1154,8 +1157,7 @@ class InlineHandlerTests(TestCase):
     """模板里不许再有内联 onclick:统一走 data-on-click 委托。"""
 
     def test_rendered_page_has_no_inline_onclick(self):
-        resp = self.client.get('/nav/')
-        html = resp.content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertNotIn('onclick=', html)
         self.assertIn('data-on-click="navAiOpen"', html)
         self.assertIn('data-on-click="toggle"', html)

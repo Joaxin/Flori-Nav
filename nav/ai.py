@@ -14,7 +14,23 @@ from .models import NavAiConfig
 
 
 class AiNotConfigured(Exception):
-    """AI 未配置或调用失败,消息直接面向用户展示。"""
+    """AI 未配置,消息直接面向用户展示。"""
+
+
+class AiUpstreamError(AiNotConfigured):
+    """已配置但上游调用失败（网络/超时/5xx/返回格式异常）。"""
+
+    def __init__(self, message, http_status=None):
+        super().__init__(message)
+        self.http_status = http_status
+
+
+class AiRateLimited(AiUpstreamError):
+    """上游限流/配额冷却；retry_after 单位秒，未知时为 None。"""
+
+    def __init__(self, message, retry_after=None, http_status=429):
+        super().__init__(message, http_status=http_status)
+        self.retry_after = retry_after
 
 
 def get_config():
@@ -32,12 +48,12 @@ def get_config():
 # 任务级默认参数(2026-11-19):把原来散在各调用点的硬编码收成一张表。
 # 结构化任务要稳(低温、给足超时),陪伴类任务要活(高温、短超时),互不干扰。
 TASK_DEFAULTS = {
-    'site':     {'temperature': 0.5, 'timeout': 120},   # 找网站:要真实站,别发散
-    'classify': {'temperature': 0.2, 'timeout': 150},   # 分类:结果必须稳定可复核
-    'pet':      {'temperature': 1.0, 'timeout': 60},    # 桌宠聊天:活泼一点
-    'whisper':  {'temperature': 1.0, 'timeout': 30},    # 碎碎念:一句话就走
-    'repair':   {'temperature': 0.0, 'timeout': 90},    # 格式修复:只准照抄结构
-    'chat':     {'temperature': 0.6, 'timeout': 90},
+    'site':     {'temperature': 0.5, 'timeout': 120, 'max_tokens': 4000},   # 找网站:要真实站,别发散
+    'classify': {'temperature': 0.2, 'timeout': 150, 'max_tokens': 8000},   # 分类:结果必须稳定可复核;40 条一批留足余量
+    'pet':      {'temperature': 1.0, 'timeout': 60, 'max_tokens': 800},     # 桌宠聊天:活泼一点
+    'whisper':  {'temperature': 1.0, 'timeout': 30, 'max_tokens': 120},     # 碎碎念:一句话就走
+    'repair':   {'temperature': 0.0, 'timeout': 90, 'max_tokens': 4000},    # 格式修复:只准照抄结构
+    'chat':     {'temperature': 0.6, 'timeout': 90, 'max_tokens': 1500},
 }
 NAV_AI_LOG_KEEP = 50        # 保留最近多少条调用记录
 
@@ -46,6 +62,14 @@ def _task_opts(task, temperature=None, timeout=None):
     base = TASK_DEFAULTS.get(task or 'chat', TASK_DEFAULTS['chat'])
     return (base['temperature'] if temperature is None else temperature,
             base['timeout'] if timeout is None else timeout)
+
+
+def _task_max_tokens(task):
+    """按任务给输出上限;修复轮沿用原任务的上限（classify_fix -> classify）。"""
+    name = str(task or 'chat')
+    if name.endswith('_fix'):
+        name = name[:-4]
+    return TASK_DEFAULTS.get(name, TASK_DEFAULTS['chat']).get('max_tokens')
 
 
 def resolve_model(task=None, override=None, cfg=None):
@@ -69,7 +93,8 @@ def log_call(task, model, ok, elapsed_ms=None, http_status=None, message=''):
             task=str(task or 'chat')[:24], model=str(model or '')[:100], ok=bool(ok),
             elapsed_ms=(int(elapsed_ms) if isinstance(elapsed_ms, (int, float)) and elapsed_ms >= 0 else None),
             http_status=http_status, message=str(message or '')[:200])
-        stale = list(NavAiCallLog.objects.order_by('-id').values_list('id', flat=True)[NAV_AI_LOG_KEEP:NAV_AI_LOG_KEEP + 20])
+        # 每次写完后把所有超出保留数的旧记录清掉(原来每轮只删 20 条,保留数调小或批量写入后会长期超标)
+        stale = list(NavAiCallLog.objects.order_by('-id').values_list('id', flat=True)[NAV_AI_LOG_KEEP:])
         if stale:
             NavAiCallLog.objects.filter(id__in=stale).delete()
     except Exception:   # 含 SimpleTestCase 禁用数据库的情况:静默跳过
@@ -87,14 +112,130 @@ def _message_meta(body):
 
 
 _RETRY_STATUS = (429, 500, 502, 503, 504)
+AI_RETRY_AFTER_MAX = 2.0       # Retry-After 超过这个秒数视为长冷却，直接失败不重试
+_HARD_QUOTA_MARKERS = (
+    'free usage limit', 'usage limit reached', 'quota exhausted', 'insufficient_quota',
+    'exceeded your current quota', 'free model quota', '免费额度', '额度已用', '配额用尽',
+)
+_UNSUPPORTED_MARKERS = (
+    'unsupported', 'not supported', 'unrecognized', 'unknown', 'not allowed', 'does not support',
+)
+
+
+def response_error_text(resp):
+    """优先取结构化 error.message（干净可读），没有结构化正文再退回原始 text。"""
+    parts = []
+    try:
+        data = resp.json()
+        if isinstance(data, dict):
+            err = data.get('error')
+            if isinstance(err, dict):
+                for k in ('message', 'code', 'param', 'type'):
+                    val = err.get(k)
+                    if val:
+                        parts.append(str(val))
+            elif err:
+                parts.append(str(err))
+            if data.get('message'):
+                parts.append(str(data.get('message')))
+    except Exception:
+        pass
+    if parts:
+        return ' '.join(parts)
+    try:
+        text = getattr(resp, 'text', None)
+        if isinstance(text, str) and text:
+            return text
+    except Exception:
+        pass
+    return ''
+
+
+def retry_after_seconds(resp):
+    """解析 Retry-After（秒数或 HTTP 日期）；不存在/不可解析返回 None。"""
+    headers = getattr(resp, 'headers', None)
+    raw = None
+    if headers is not None and hasattr(headers, 'get'):
+        try:
+            raw = headers.get('Retry-After') or headers.get('retry-after')
+        except Exception:
+            raw = None
+    if isinstance(raw, (int, float)):
+        return max(0.0, float(raw))
+    if isinstance(raw, str):
+        raw = raw.strip()
+        if not raw:
+            return None
+        try:
+            return max(0.0, float(raw))
+        except ValueError:
+            pass
+        try:
+            from datetime import datetime, timezone
+            from email.utils import parsedate_to_datetime
+            dt = parsedate_to_datetime(raw)
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            return max(0.0, (dt - datetime.now(timezone.utc)).total_seconds())
+        except Exception:
+            return None
+    return None
+
+
+def response_has_hard_quota(resp):
+    """错误正文明确说了免费额度/配额耗尽：再打只会继续踩冷却。"""
+    low = response_error_text(resp).lower()
+    return any(marker in low for marker in _HARD_QUOTA_MARKERS)
+
+
+def retry_delay_for_response(resp, default=0.4):
+    """瞬时失败返回等待秒数；返回 None 表示不应重试（长冷却/硬配额/非重试状态码）。
+
+    429 只有「没有 Retry-After 的队列忙」或「Retry-After 很短」才允许重试一次；
+    Magpie 免费池那种 Retry-After: 4310 的滚动冷却必须立刻停手，否则每打一次都在续期。"""
+    status = getattr(resp, 'status_code', None)
+    if status == 429:
+        if response_has_hard_quota(resp):
+            return None
+        ra = retry_after_seconds(resp)
+        if ra is not None:
+            if ra > AI_RETRY_AFTER_MAX:
+                return None
+            return max(0.0, ra)
+        return default
+    if status in (500, 502, 503, 504):
+        return default
+    return None
+
+
+def adapt_payload_after_400(payload, resp):
+    """400 明确说某参数不支持时，就地降级请求体；改过返回 True。
+
+    兼容两类常见差异：推理/新模型拒绝 temperature；新接口把 max_tokens 改名为
+    max_completion_tokens（若后者也不支持则直接去掉，避免无限重试）。"""
+    if getattr(resp, 'status_code', None) != 400:
+        return False
+    low = response_error_text(resp).lower()
+    if not any(marker in low for marker in _UNSUPPORTED_MARKERS):
+        return False
+    for field in ('temperature', 'max_tokens', 'max_completion_tokens'):
+        if field not in payload or field not in low:
+            continue
+        if field == 'max_tokens':
+            value = payload.pop('max_tokens')
+            payload['max_completion_tokens'] = value
+        else:
+            payload.pop(field, None)
+        return True
+    return False
 
 
 def chat_with_meta(messages, temperature=None, timeout=None, task='chat', model=None):
     """调一次 chat,返回正文/推理/模型名/耗时。
 
-    task 决定默认 temperature 与超时,并决定模型覆盖(分类、桌宠可单独选模型)。
-    429 / 5xx 这类网关瞬时波动重试一次(短退避);网络异常和 4xx 不重试 ——
-    重试只会把同一个错误再等一遍。
+    task 决定默认 temperature / 超时 / 输出上限,并决定模型覆盖(分类、桌宠可单独选模型)。
+    5xx 和短队列 429 重试一次;长冷却 429(Retry-After 很长)与硬配额直接失败；
+    4xx 参数不支持时先降级请求体一次;网络异常不重试。
     """
     cfg = get_config()
     temperature, timeout = _task_opts(task, temperature, timeout)
@@ -103,38 +244,59 @@ def chat_with_meta(messages, temperature=None, timeout=None, task='chat', model=
     headers = {'Content-Type': 'application/json'}
     if cfg.get('api_key'):   # 本地 Ollama / 本机网关不验 Key,空 Key 别发 'Bearer '(有的网关会拒)
         headers['Authorization'] = f"Bearer {cfg['api_key']}"
+    payload = {'model': used_model, 'messages': messages, 'temperature': temperature}
+    max_tokens = _task_max_tokens(task)
+    if max_tokens:
+        payload['max_tokens'] = max_tokens
     resp = None
-    for attempt in range(2):
+    transient_retries = 0
+    param_fallbacks = 0
+    for _ in range(4):
         try:
             resp = requests.post(
                 f"{cfg['base_url']}/chat/completions",
                 headers=headers,
-                json={'model': used_model, 'messages': messages, 'temperature': temperature},
+                json=dict(payload),
                 timeout=timeout)
         except requests.RequestException as exc:
             elapsed = int((time.monotonic() - started) * 1000)
             log_call(task, used_model, False, elapsed, None, f'连接失败:{exc}')
-            raise AiNotConfigured(f'AI 接口连接失败（模型 {used_model} · {cfg["base_url"]}）:{exc}') from exc
-        if resp.status_code == 200 or resp.status_code not in _RETRY_STATUS:
+            raise AiUpstreamError(f'AI 接口连接失败（模型 {used_model} · {cfg["base_url"]}）:{exc}') from exc
+        if resp.status_code == 200:
             break
-        if attempt == 0:
-            time.sleep(0.4)      # 只给瞬时波动留一点喘息,不放大等待
+        if param_fallbacks < 2 and adapt_payload_after_400(payload, resp):
+            param_fallbacks += 1
+            continue
+        if resp.status_code in _RETRY_STATUS and transient_retries == 0:
+            delay = retry_delay_for_response(resp, 0.4)
+            if delay is not None:
+                transient_retries += 1
+                if delay:
+                    time.sleep(delay)
+                continue
+        break
     if resp.status_code != 200:
         elapsed = int((time.monotonic() - started) * 1000)
+        detail = response_error_text(resp) or str(getattr(resp, 'text', '') or '')[:200]
         # 把「实际用的是哪个模型」写进错误里:换模型只填了输入框没保存时,
         # 用户只会看到 429,根本想不到后端还在用旧模型(2026-11-18 反馈)。
-        log_call(task, used_model, False, elapsed, resp.status_code, resp.text[:200])
-        raise AiNotConfigured(f'AI 接口返回 {resp.status_code}（当前模型 {used_model}）:{resp.text[:200]}')
+        log_call(task, used_model, False, elapsed, resp.status_code, detail[:200])
+        message = f'AI 接口返回 {resp.status_code}（当前模型 {used_model}）:{detail[:200]}'
+        if resp.status_code == 429:
+            raise AiRateLimited(message, retry_after=retry_after_seconds(resp))
+        raise AiUpstreamError(message, http_status=resp.status_code)
     try:
         meta = _message_meta(resp.json())
     except (KeyError, ValueError) as exc:
         elapsed = int((time.monotonic() - started) * 1000)
         log_call(task, used_model, False, elapsed, resp.status_code, f'返回格式异常:{exc}')
-        raise AiNotConfigured(f'AI 接口返回格式异常:{str(exc)}') from exc
-    if not meta['content'] and not meta['reasoning']:
+        raise AiUpstreamError(f'AI 接口返回格式异常:{str(exc)}', http_status=resp.status_code) from exc
+    if not meta['content']:
+        # 只有推理过程没有最终正文:记录 thinking 仍原样回传(meta 里保留 reasoning),
+        # 但调用方拿到空正文会生成空推荐/空碎碎念/空记忆,这里必须按上游失败处理。
         elapsed = int((time.monotonic() - started) * 1000)
-        log_call(task, used_model, False, elapsed, resp.status_code, '返回内容为空')
-        raise AiNotConfigured('AI 接口返回内容为空')
+        log_call(task, used_model, False, elapsed, resp.status_code, '返回内容为空(只有推理过程)')
+        raise AiUpstreamError('AI 接口返回内容为空', http_status=resp.status_code)
     meta['model'] = used_model
     meta['elapsed_ms'] = int((time.monotonic() - started) * 1000)
     log_call(task, used_model, True, meta['elapsed_ms'], 200, 'ok')   # 成功不存正文:日志只留摘要
@@ -188,11 +350,22 @@ def chat_json(messages, parse, task='chat', temperature=None, timeout=None, mode
 
 
 def extract_json_array(text):
+    """从回复中解析第一个合法的 JSON 数组（容忍代码围栏/前后解释/多个数组粘连）。"""
     text = re.sub(r'```(?:json)?', '', text or '').strip()
-    start, end = text.find('['), text.rfind(']')
-    if start == -1 or end == -1 or end <= start:
-        raise ValueError('回复中没有 JSON 数组')
-    return json.loads(text[start:end + 1])
+    decoder = json.JSONDecoder()
+    pos = 0
+    while True:
+        start = text.find('[', pos)
+        if start == -1:
+            raise ValueError('回复中没有 JSON 数组')
+        try:
+            value, _ = decoder.raw_decode(text, start)
+        except json.JSONDecodeError:
+            pos = start + 1
+            continue
+        if isinstance(value, list):
+            return value
+        pos = start + 1
 
 
 # 人设说明(2026-11-18):旧版预设了行业身份,容易让候选系统性偏向某一类站点;
@@ -298,6 +471,17 @@ CLASSIFY_SYSTEM_PROMPT = (
 )
 
 
+def _classify_tag_vocab(tags=None):
+    """封闭标签词表：库里已有标签在前，种子白名单补后（去重、保序）。"""
+    vocab, seen = [], set()
+    for t in list(tags or []) + list(CLASSIFY_TAG_SEED):
+        t = str(t).strip()
+        if t and t not in seen:
+            seen.add(t)
+            vocab.append(t)
+    return vocab
+
+
 def build_classify_prompts(items, categories, subs_map=None, tags=None, max_subs_per_cat=8):
     """构造「给已有站点重判分类 + 打标签」的 (system, user) 提示词(不调用接口)。
 
@@ -315,12 +499,7 @@ def build_classify_prompts(items, categories, subs_map=None, tags=None, max_subs
     sub_block = '\n'.join(sub_lines) or '(暂无)'
     # 受控词表(2026-11-18):库里已有标签在前,种子白名单补后 —— 封闭词表,
     # 模型只能从中选;词表薄的书签库(往往一条标签都没有)也有固定维度可选
-    vocab, seen = [], set()
-    for t in list(tags or []) + list(CLASSIFY_TAG_SEED):
-        t = str(t).strip()
-        if t and t not in seen:
-            seen.add(t)
-            vocab.append(t)
+    vocab = _classify_tag_vocab(tags)
     tag_line = '、'.join(vocab) or '(暂无)'
     rows = []
     for i, it in enumerate(items, 1):
@@ -366,9 +545,15 @@ def _clean_classify_tags(raw):
     return out
 
 
-def parse_classify_result(raw, count):
-    """解析分类回复(容错 ```json 围栏/前后废话),按序号归位;越界和空分类丢弃。"""
+def parse_classify_result(raw, count, allowed_tags=None):
+    """解析分类回复(容错 ```json 围栏/前后废话),按序号归位;越界和空分类丢弃。
+
+    allowed_tags 传入封闭词表时，返回的 tags 再做一次白名单过滤，
+    防止模型无视提示词自造标签。"""
     data = extract_json_array(raw)
+    allowed = None
+    if allowed_tags is not None:
+        allowed = {str(t).strip() for t in allowed_tags if str(t).strip()}
     out = []
     for d in data:
         if not isinstance(d, dict):
@@ -382,9 +567,12 @@ def parse_classify_result(raw, count):
         cat = str(d.get('category') or '').strip()[:50]
         if not cat:
             continue
+        tags = _clean_classify_tags(d.get('tags'))
+        if allowed is not None:
+            tags = [t for t in tags if t in allowed]
         out.append({'i': i, 'category': cat,
                     'subcat': str(d.get('subcat') or '').strip()[:50],
-                    'tags': _clean_classify_tags(d.get('tags')),
+                    'tags': tags,
                     'reason': str(d.get('reason') or '').strip()[:100]})
     if not out:
         raise ValueError('回复里没有可用的分类结果(需要 {"i":序号,"category":"…"} 的 JSON 数组)')
@@ -393,10 +581,11 @@ def parse_classify_result(raw, count):
 
 def classify_sites(items, categories, subs_map=None, tags=None):
     """一次模型调用给一批站点分类 + 打标签。temperature 低:结果要稳定。"""
-    system_prompt, user_prompt = build_classify_prompts(items, categories, subs_map, tags)
+    vocab = _classify_tag_vocab(tags)
+    system_prompt, user_prompt = build_classify_prompts(items, categories, subs_map, vocab)
     return chat_json([{'role': 'system', 'content': system_prompt},
                       {'role': 'user', 'content': user_prompt}],
-                     lambda raw: parse_classify_result(raw, len(items)), task='classify')
+                     lambda raw: parse_classify_result(raw, len(items), vocab), task='classify')
 
 
 # ===== 录入助手(2026-11-25):添加站点时一次给出分类/标签/图标文字,按需附子网页与备用网址 =====
@@ -472,7 +661,7 @@ def build_site_assist_prompts(site, categories, subs_map=None, tags=None, icon_u
            '并给对应条目 tag 填「国内」「国外」；没有就只给确定存在的备用网址或不给，不要编造。'
            '子页/备用若有明确分组可填简短自定义 tag(如「文档」「工具」)，拿不准就留空。\n\n' if want_alts else '\n\n')
         + '输出 JSON 数组(只有一个对象):'
-        + '{' + ', '.join(keys[::-1][::-1]) + '}'
+        + '{' + ', '.join(keys) + '}'
     )
     return ASSIST_SYSTEM_PROMPT, user_prompt
 
@@ -620,8 +809,14 @@ def split_pet_meme(reply):
 
 
 def pet_memory_append(memory, user_text, reply_text, rounds=5):
-    """追加一轮对话并按轮数截断([图:] 标记不进历史)。"""
-    keep = max(1, int(rounds or 5)) * 2
+    """追加一轮对话并按轮数截断([图:] 标记不进历史);rounds<=0 明确表示不保留记忆。"""
+    try:
+        rounds_n = int(rounds)
+    except (TypeError, ValueError):
+        rounds_n = 5
+    if rounds_n <= 0:
+        return []
+    keep = rounds_n * 2
     memory = [m for m in (memory or []) if isinstance(m, dict)]
     memory.append({'role': 'user', 'content': user_text[:2000]})
     memory.append({'role': 'assistant', 'content': reply_text[:2000]})
@@ -641,14 +836,28 @@ def pet_whisper_generate():
 
 
 def deepseek_balance():
-    """查 DeepSeek 账户余额(GET {base_url}/user/balance)。仅官方接口支持。"""
+    """查 DeepSeek 账户余额(GET {base_url}/user/balance)。仅官方接口支持。
+
+    官方 OpenAI 兼容地址常填成 https://api.deepseek.com/v1,但余额接口不带 /v1,
+    这里统一剥掉结尾的 /v1,避免标准填法必 404。
+    """
     cfg = get_config()
-    resp = requests.get(f"{cfg['base_url']}/user/balance",
-                        headers={'Authorization': f"Bearer {cfg['api_key']}"},
-                        timeout=15)
+    base = cfg['base_url'].rstrip('/')
+    if base.lower().endswith('/v1'):
+        base = base[:-3]
+    try:
+        resp = requests.get(f"{base}/user/balance",
+                            headers={'Authorization': f"Bearer {cfg['api_key']}"},
+                            timeout=15)
+    except requests.RequestException as exc:
+        raise AiUpstreamError(f'余额查询失败：{exc}')
     if resp.status_code != 200:
-        raise AiNotConfigured(f'余额查询返回 {resp.status_code}:{resp.text[:200]}')
-    data = resp.json()
+        raise AiUpstreamError(f'余额查询返回 {resp.status_code}:{resp.text[:200]}',
+                              http_status=resp.status_code)
+    try:
+        data = resp.json()
+    except ValueError:
+        raise AiUpstreamError('余额查询返回的不是 JSON')
     infos = data.get('balance_infos') or []
     total = ''
     for it in infos:

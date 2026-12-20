@@ -256,7 +256,7 @@ jQuery(function ($) {
                                 headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.navCsrf()},
                                 body: JSON.stringify({site: row})
                             }).then(function (resp) { return resp.json(); }).then(function (j) {
-                                return {url: row.url || '', ok: !!(j && (j.status === 'success' || j.id)), id: j && j.id};
+                                return {url: row.url || '', ok: !!(j && (j.status === 'ok' || j.id)), id: j && j.id};
                             }).catch(function () {
                                 return {url: row.url || '', ok: false};
                             });

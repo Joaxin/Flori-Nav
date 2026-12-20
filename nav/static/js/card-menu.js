@@ -252,7 +252,7 @@
             body = { id: id, dir: act };
         }
         api(path, body).then(function (res) {
-            if (res && res.status === 'success') moveNode(col, act);
+            if (res && res.status === 'ok') moveNode(col, act);
         }).catch(function () { /* 网络失败就保持原样,不做假动画 */ });
     }
 
@@ -553,7 +553,7 @@
         var id = Number(col.getAttribute('data-id'));
         if (!id) { toast(T('这个站点没有可移动的 id')); return; }
         api('/api/nav/move/', { id: id, category: cat, subcat: '' }).then(function (res) {
-            if (!res || res.status !== 'success') { toast((res && res.message) || T('移动失败')); return; }
+            if (!res || res.status !== 'ok') { toast((res && res.message) || T('移动失败')); return; }
             moveCardToCategory(col, cat);
             toast(T('已移动到 {cat}').replace('{cat}', cat));
         }).catch(function () { toast(T('移动失败')); });

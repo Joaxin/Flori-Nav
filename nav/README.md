@@ -2,7 +2,7 @@
 
 内置 + 自定义网址导航卡片页:三级分组(大类 → 二级 → 三级/直属站点)、分类排序与显隐、
 站点编辑、子网页/备用网址(镜像/资源站)弹窗、favicon 自动抓取、一键链接测活(支持代理,
-超时/预算可临时调,附"内容新地址"迁移检测)、JSON v10 导入导出、浏览器书签 HTML 导入导出、游客只读 JSON 快照、
+超时/预算可临时调,附"内容新地址"迁移检测)、JSON v11 导入导出、浏览器书签 HTML 导入导出、游客只读 JSON 快照、
 站点休眠(收起来不进分类,数据一条不动)、
 站点标签(卡片徽章 + 按标签筛选)、日历 + 自定义倒计时(挂时钟问候开关)、单文件 HTML 小工具托管。
 通用网址导航 app，不含任何特定行业业务逻辑，种子站点在 `nav_data.py` 可按项目替换。
@@ -22,7 +22,7 @@
 - 视图与测试都按域拆好了,移植时整包拷贝即可:`views.py` 是回填门面,实现分在 `views_nav_{base,sites,assets,check,export,tools,ai,pet,guest}.py`;测试按域分在 `tests_nav_{sites,ai,health,icons,pet,shell,guest,markup,frontend,layout,security}.py`(公共底座 `tests_nav_common.py`)
 - 5 个静态资源全 200:`/static/vendor/js/jquery-3.7.1.min.js`、`/static/vendor/css/all.min.css`、`/static/vendor/webfonts/fa-solid-900.woff2`、`/static/css/tailwind.gen.css`、`/static/bootstrap-shim.js`
 - 浏览器打开 `/nav/`:`typeof window.jQuery === 'function'`、过滤/零命中提示/清空还原/标签面板/添加站点弹窗全部可用、**console 无错误**
-- 首次访问自动按 `nav_data.DEFAULT_SITES` 播种内置站点(实测 88 个)
+- 首次访问自动按 `nav_data.DEFAULT_SITES` 播种内置站点(当前 10 个 AI 站点,单分类平铺)
 
 零额外配置:页面自带独立壳的 CSS/JS —— Tailwind v4 **预编译产物**
 (`assets/tailwind.css` → `nav/static/css/tailwind.gen.css`,改样式跑 `pnpm build:css`)+ 手写的
@@ -37,11 +37,11 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 
 ## 外观(全部本机 localStorage,不碰服务端)
 
-- 卡片布局六选一(设置 → 显示):`卡片`(默认)/`大图标`(无边框、悬停浮起,类 Flame,可再配每行最多 N、对齐方式、图标大小、间距四档细节)/`紧凑列表`(一行一项,类 Dashy)/`杂志`(两列宽卡 + 完整简介)/`极简`(纯文字行),键 `navLayout`。网格列数 `auto-fill` 自适应窗口宽度。
+- 卡片布局六选一(设置 → 显示):`卡片`(默认)/`大图标`(无边框、悬停浮起,类 Flame,可再配每行最多 N、对齐方式、图标大小、间距四档细节)/`媒体行`(左图标 + 站名/简介两行,类音乐播放器列表)/`杂志`(两列宽卡 + 完整简介)/`极简`(纯文字行)/`分栏`(分类成列,条目单行图标 + 名称),键 `navLayout`。网格列数 `auto-fill` 自适应窗口宽度。
 - 主题色:预设 6 色均为**明暗双档**(暗色主题自动切到提亮档,自定义取色器在暗色下自动 mix 提亮),统一驱动 `--nav-accent` token —— 卡片、目录、按钮(primary/outline-primary)、输入框聚焦、开关、badge、弹窗全部跟随,不再和 Bootstrap 蓝混排;键 `navAccent`,清空=跟随宿主主题。
 - **界面模式**(设置 → 显示,主控制):`浏览`(默认,露时钟/目录/搜索/最近)/`专注`(只留卡片,时钟/目录/搜索/最近全隐)。一键写好下面的显示开关,想单独调某项就展开「逐项微调」。模式本身不落键,当前档位由这些开关反推(所以刷新后仍然一致)。
   开关 = `navShowClock`(时钟问候,默认开)/`navShowToc`(左侧目录,默认开)/`navShowSearch`(居中大搜索框,默认开)/`navShowRecent`(最近使用,默认开)/`navShowUrl`(卡片详细网址,默认关)/`navShowActions`(常显卡片编辑/删除按钮,默认关:默认悬停卡片才出);存 `'1'`/`'0'`;逐项微调到与两个模式都不一致时,界面模式 行显示「当前:自定义(逐项微调过)」。旧键 `navShowEdit`/`navShowDelete` 任一为 1 会一次性迁移到 `navShowActions=1`。另有总开关 `navShowCardActions`(默认开):关掉后卡片右上角 ✎ / × 彻底不出现——悬停、常显、触屏都不出(`.hide-actions`),编辑/删除改走卡片右键菜单;它关着时「常显」开关置灰。
-- 主题皮肤七套(默认/极光/纸质/日落/水墨/简白/书房):`body[data-nav-theme]` 覆盖变量 + `!important` 表面模式,每套连圆角/边框/密度/字体一起换;皮肤按钮在 ⚙「外观」分区与设置面板双向同步,键 `navTheme`。浅色皮肤(纸质/日落/水墨/简白/书房)各有一套夜间版:深色档下保留强调色、衬线字体与纹理,只把纸白/米白换成同色系暗面——否则皮肤在 body 上的 token 与 `!important` 纸面会把「外观 → 明暗」整个压掉(2026-11-19 修)。极光本身是暗色皮肤,不参与夜间翻转。
+- 主题皮肤六套(默认/极光/纸质/水墨/书房/自定义):`body[data-nav-theme]` 覆盖变量 + `!important` 表面模式,每套连圆角/边框/密度/字体一起换;皮肤按钮在 ⚙「外观」分区与设置面板双向同步,键 `navTheme`。浅色皮肤(纸质/水墨/书房)各有一套夜间版:深色档下保留强调色、衬线字体与纹理,只把纸白/米白换成同色系暗面——否则皮肤在 body 上的 token 与 `!important` 纸面会把「外观 → 明暗」整个压掉(2026-11-19 修)。极光本身是暗色皮肤,不参与夜间翻转。
 - 快捷设置下拉(2026-11-19 重排):按 **外观**(明暗 / 皮肤 / 背景特效)、**排列**(6 种布局)、**显隐**(浏览/专注 + 左侧目录)三段分区,底部「全部设置 →」进右侧抽屉;`#navQuickSettingsMenu` 的 `auto-close=outside`,点分区内控件不收菜单。
 - 壁纸(设置 → 壁纸 独立 tab):图源三档(本机上传 / 🎲 picsum 随机 / 必应今日,走服务端代理 `api_nav_bing_bg` 规避 CORS)、遮罩浓度 0-90%(`#navWallMask`)、模糊度 0-30px(`#navWallLayer` 独立壁纸层,body 背景不能单独 filter)、下载原图;前端 canvas 取色出最多 5 色色片喂给主题色,可开「壁纸换色→主题色自动跟随」。键 `navBgSource`/`navWallMask`/`navWallBlur`/`navWallPalette`。
 - 顶部搜索引擎框:内置引擎清单配置在 `nav_data.NAV_SEARCH_ENGINES`(`{query}` 为占位符);用户也可在搜索框右侧 **+** 弹出的窗口里添加/删除自定义引擎(模板必须含 `{query}`,只存本机 `navEngines`,不进服务端与导出 JSON)。选中的引擎记住在本机(键 `navSearchEngine`),回车/点按钮在新标签页打开。
@@ -69,14 +69,14 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 - **目录抽屉(2026-11-19 修遮挡)**:① 抽屉**一律实底** `var(--bs-offcanvas-bg, var(--bs-body-bg)) !important` + `backdrop-filter: none`——壁纸规则会给 `.nav-toc` 85% 半透明 + 6px 模糊,常驻态没问题,但抽屉是压在正文上的覆盖层,半透明就会「卡片从目录里透出来」(用户截图「还遮挡」);② 推开量改为量 `.nav-toc` 的 `getBoundingClientRect().width`(「铺满 / 宽档」给目录挂 zoom,写死 280 时抽屉实际 330,卡片会被压住一截),真实宽度同时写进 `--toc-w` 给把手定位;③ **常驻形态不再显示左侧把手**——整块目录本来就看得见,那条小舌头只会压住正文左边;抽屉形态仍从目录齿轮切进去,切进去后把手才出现(收起 / 展开都用它)。
 - 删除可恢复:删站点成功后 8 秒内可在提示条点「撤销」原样恢复(名称/分类/小分类/简介/子页/备用网址/自定义图标/排序/点击数/是否内置全部带回,走 `/api/nav/delete/` 返回的整行 → `/api/nav/restore/`)。**删站点不再弹确认框**(2026-10-30):本来就能一键撤销的动作,反悔的机会放在做完之后,少一次点击。触屏设备(无悬停)上编辑 ✎ / 删除 × 按钮常显,否则根本没有操作入口。
 - **桌宠聊天窗口的显示开关与弹窗返场(2026-11-19)**:宠物设置新增 **💬 聊天** 页签,两个键只影响聊天窗口渲染——`navPetChatReasoning`(默认显示「思考详情」折叠行,设 `'0'` 隐藏整块,回复本体照常)、`navPetChatCopy`(默认 **不显示** 每条回复下的复制按钮,设 `'1'` 才出「复制回复 / 复制思考」);开关改完即时重绘,不用关窗重开。另一个坑:任何 Bootstrap 弹窗打开都会把聊天窗 `petChatWindowClose()` **永久收起**,所以在「宠物设置」里联动打开 AI 接口、返回后聊天窗就再也不回来(用户 2026-11-19 反馈「点其他设置返回就自动隐藏」)——现在改成 **让位 + 返场**:`petChatSuspendForModal()` 只记一笔并临时移除 `show`,最后一个弹窗 `hidden.bs.modal`(且没有别的 `.modal.show` / `modal-open`)时 `petChatWindowOpen(true)` 还原且**不抢焦点**;**宠物设置也一律让位**(原来唯一豁免,结果设置窗和聊天窗并排/半叠着互相压住,用户截图右半边就是被压住的聊天窗),齿轮浮层在进入任一个设置前先收起。用户自己点 ✕、或快捷 chip 主动开 AI 找站/AI 分类时的关闭不受影响。
-  设置弹窗另外两条 UI 收尾:① 兼容层给所有 `.modal-dialog` 挂 `overflow:auto`(为 resize 抓手),内容只要高 1px 就会站出一条系统白滚动条——宠物设置改成 `overflow: hidden !important`,滚动交给 `.modal-body`,并给 `.modal-body` 换成主题化细滚动条;② 页签加到 6 个(外观/互动/聊天/声音/提醒/天气),`flex-wrap: wrap` 防窄屏挤出省略号。
+  设置弹窗另外两条 UI 收尾:① 兼容层给所有 `.modal-dialog` 挂 `overflow:auto`(为 resize 抓手),内容只要高 1px 就会站出一条系统白滚动条——宠物设置改成 `overflow: hidden !important`,滚动交给 `.modal-body`,并给 `.modal-body` 换成主题化细滚动条;② 设置弹窗按用途合并为 3 组页签(外观与互动/聊天与声音/提醒与天气),保留 6 个原子 pane;`flex-wrap: wrap` 防窄屏挤出省略号。
 - **桌宠人设 / 记忆轮数 / 桌宠模型 / 碎碎念走 AI 搬到宠物设置(2026-11-19)**:这一栏原来塞在顶栏「AI 接口」弹窗里,但它只影响桌宠自己,和接口地址/模型不是一回事。现在放在 **宠物设置 → 💬 聊天**:`#petAiPersona` 文本域、`#petAiRounds` 数字(0–20,0 = 只记当前这句)、`#petAiModelPet` 桌宠模型(空 = 默认模型)、`#petAiWhisperOn` 开关(键 `navPetAiWhisper`,勾选即生效),外加「保存桌宠设置」小按钮(`#navPetPersonaSave`,提示行 `#navPetPersonaHint`)。打开设置时 `petPersonaLoad()` 从 `/api/nav/pet-ai/config/` 回填;保存只 POST `{persona, memory_rounds, model_pet}`,后端改为 **字段缺省不覆盖**——老写法无条件写 `base_url`/`model`,只发人设会把接口地址和模型清空,桌宠与「AI 找网站」一起失联。AI 接口弹窗只剩接口/默认模型/分类模型/检测/日志,底部注明这些项在宠物设置里改。同一页签底部还有「清空聊天记录（本机）」(`#navPetChatClearInSet`):只清 `navPetChatHistoryV1`,先走 `navConfirm` 确认(删了没有服务端副本),聊天窗开着就顺手重绘成空态并提示「已清空」。
 - **任务模型改为下拉可选(2026-11-19)**:分类模型 `#petAiModelClassify`(AI 接口 → 高级)和桌宠模型 `#petAiModelPet`(宠物设置 → 💬 聊天)都是「输入框 + ▾」,点 ▾ 从已检测到的模型里选;默认项只留一个 **「默认（跟随主模型）」**(空值),接口返回的 `default` / `默认` 条目会被 `petAiCleanModelList()` 剔掉并去重,避免同一个默认出现两次。手打自定义模型名仍然保留。两个下拉共用 `petAiRenderTaskModelMenus()`;宠物设置里没有接口地址框,打开时由 `petPersonaLoad()` 拿已存 `base_url` 走 `petAiPrefetchModels()` 让服务端补列表。按钮/菜单 id 分别是 `petAiClassifyModelBtn/Menu`、`petAiModelPetBtn/Menu`。
 - **多选批量条(2026-11-19 二级收纳)**:外露只有 打开 / 收藏 / 删除 / 取消 与「更多」;复制链接、全选可见、换分类(大类+小分类)、加标签、💤 休眠收进贴着操作条上沿的 `.ms-more-panel` 浮层,展开态在勾选变化时保留,「全部取消」后自动收起。所有动作 id(`navMsGoOpen/Star/Del/Copy/All/Cat/Tags/Arch`、`navMsCat`、`navMsSub`、`navMsTags`)不变。顶栏 `#navBulkToggle` 是 **32px 图标位**(图标 + `aria-label` / tooltip,不带文字)——图标位里再塞「多选」两个字会溢出,压住右边的「更多」。
 - **页内反馈层:全站没有浏览器原生弹窗**。“刚做完什么/哪里没做对”走 `window.navToast(msg)` 或 `window.navToast(msg, {label, fn, ms})`(页面底部浮层,可挂一个动作按钮,如「撤销」);需要用户拍板的**不可恢复**动作走 `window.navConfirm({title, body, confirmLabel, cancelLabel, danger, onOk})`,返回 `Promise<boolean>`。这一层定义在 `nav_sites.html` 的主脚本里(样式在同页样式区,颜色全走主题变量,11 套主题与暗色都能读),是自制的一层遮罩 + 卡片,**不借 Bootstrap Modal**;默认焦点在「取消」上(回车不许顺手确认破坏性动作)、Esc 与点遮罩都算取消、关闭后焦点还给触发它的按钮、「减少动效」偏好下不做动画。规矩:凡是删了能恢复的一律直接执行 + 带撤销的提示,只有删了不能恢复的(工具删除:文件会一起从库里移除,没有恢复通道)才弹这一层。拆到 `nav/static/js/*.js` 的模块经 `window.navToast` / `window.navConfirm` 取用并判存。整层零外部依赖,带着 `nav_sites.html` 移植就走。
 - 体检记录角标:**只有跑过「链接测活」之后**,打不开的主站卡片才多一枚「打不开」小角标,悬停显示原因(HTTP 404 / Timeout / 重定向无目标…)和距上次体检几天。它是**上次体检的读数,不是新检测**:页面打开时不测、不重试,也绝不改你的网址/备用网址/子页(搬家建议仍要你在弹窗里手动"加入备用"),重测一次即覆盖,没测过的条目保持原样。存 `NavSite.last_check_at`/`last_check_ok`/`last_check_note` 三字段,**不进导出 JSON**(体检是本机的事实,换机不该带走旧结论)。**准确率分级**:每条结果附 `verdict`(alive/dead/suspect) + `confidence`(0~100,2xx=100、404/410=95、3xx 无效=80、其他 4xx=60、5xx=45、网络错误 35~55、整批环境异常=15);整批返回 `accuracy` 与 `environment_suspect`。代理未开/断网导致整批网络失败时标「疑似」、不写 `last_check_ok=false` 也不进体检篮;「本机复测」同时复查服务器判通与无 HTTP 状态的网络失败,双向标记「本机不通」/「本机可连·服务器疑似误判」。
 - **全库体检分批 + 断点续测(2000 站量级)**:「全部填入并检测」不再一次性提交、也不再把 300 条之外的丢掉 —— 按 **32 条一批**顺序跑(8 并发 × 4 轮,单批最坏 4×单条超时,稳稳落在默认 60s 预算内),批完即渲染该批结果并更新进度条,逐批落库。跑动中可「停止」,已测的都已入库;中断(关页面/刷新/批请求失败)后弹窗里会出现「继续上次体检(剩 N 条)」,点击只补没测过的(判据:卡片 `data-check-at` 早于本次体检开始时间),已测的自动跳过 —— 断点状态只存一个 `localStorage` 时间戳(`navLinkCheckStartedAt`),1 小时内有效,不依赖服务端任务表。⚠️ 总预算不够的批次,没跑到的条目按「未测(预算不足)」黄标返回,**不写入体检记录**(不误报"打不开")——后端 `skipped` 标记 + 前端黄色角标是这条承诺的两半。续测只覆盖主站(子页没有时间戳),与"全库体检"语义一致。
-- **💤 休眠(2026-10-30,「删之前先收起来」)**:状态是 `NavSite.archived_at` 一个字段(迁移 `0011`),`/api/nav/archive/` `{id, on}` 只写这一列——名称/网址/子页/备用/标签/星标/点击数/体检记录一律不碰。休眠站**不进分类,也不进一切派生数据**(测活"填入该大类网址"、"加入备用"的站点映射、小分类提示都拿不到它),但仍在库里:顶栏计数照旧算它,写作「共 N 个站点 · 含休眠 M」。**入口三个**:卡片右键 / 触屏长按菜单「隐藏该站」(单条,成功即原地收起、8 秒内可撤销且不整页刷新,并同步「休眠中」列表与分类计数)、🩺 保养列表行末 💤(单条,带 8 秒撤销)、多选批量条「💤 休眠」(`/api/nav/batch/` 的 `archive`/`unarchive`)。**出口在抽屉「🩺 保养」页签下方**的「休眠中」列表(服务端渲染,打开页面零请求;自带小过滤,只影响显示)——「唤醒」放回原来的分类:目标分类还在页面上时走 `/api/nav/site-card/` 直接插回卡片、不整页刷新,分类已被收起或隐藏才退回刷新;卡片菜单/保养撤销同样就地放回卡片。休眠状态**随导出 JSON v10 一起走**(键 `archived`,ISO 时间串;缺键的 v9 及更早文件不清本机状态),否则换机即复活。`/api/nav/site-order/` 保存排序不会顺手清掉休眠站的 `order`(它们不在 DOM 里,与"隐藏分类不参与清空"同一条规矩)。
+- **💤 休眠(2026-10-30,「删之前先收起来」)**:状态是 `NavSite.archived_at` 一个字段(迁移 `0011`),`/api/nav/archive/` `{id, on}` 只写这一列——名称/网址/子页/备用/标签/星标/点击数/体检记录一律不碰。休眠站**不进分类,也不进一切派生数据**(测活"填入该大类网址"、"加入备用"的站点映射、小分类提示都拿不到它),但仍在库里:顶栏计数照旧算它,写作「共 N 个站点 · 含休眠 M」。**入口三个**:卡片右键 / 触屏长按菜单「隐藏该站」(单条,成功即原地收起、8 秒内可撤销且不整页刷新,并同步「休眠中」列表与分类计数)、🩺 保养列表行末 💤(单条,带 8 秒撤销)、多选批量条「💤 休眠」(`/api/nav/batch/` 的 `archive`/`unarchive`)。**出口在抽屉「🩺 保养」页签下方**的「休眠中」列表(服务端渲染,打开页面零请求;自带小过滤,只影响显示)——「唤醒」放回原来的分类:目标分类还在页面上时走 `/api/nav/site-card/` 直接插回卡片、不整页刷新,分类已被收起或隐藏才退回刷新;卡片菜单/保养撤销同样就地放回卡片。休眠状态**随导出 JSON v11 一起走**(键 `archived`,ISO 时间串;缺键的 v9 及更早文件不清本机状态),否则换机即复活。`/api/nav/site-order/` 保存排序不会顺手清掉休眠站的 `order`(它们不在 DOM 里,与"隐藏分类不参与清空"同一条规矩)。
 - **🩺 保养(体检篮抽屉的第二个页签,纯前端)**:两个轴——使用(超过 90 天没打开 / 收录超 30 天却从没记录到点击)与体检(从没体检 / 超 30 天)。读卡片 `data-clicks`/`data-check-at`/`data-created`/`data-cat` 加本机 `navRecent`/`navStars`,**不发任何请求、不新增后端与字段**;行内 ↗=打开并计入最近使用、☆=切换星标、死链行给「修」(打开那张卡的编辑弹窗)。诚实边界:`click_count` 没有时间戳、`navRecent` 只留 40 条,所以"点过但不知道多久前"单列「判断不了」,不拿点击数猜沉睡;点击统计是后加的,很早以前点过的站可能显示成从没点过。分档是纯函数 `window.navMaintenanceBuckets`,脚本可单独验。
 - **三级分组(展示层,不改模型)**:小分类名写成 **「设计素材 / 配色」** 或 **「设计素材 > 配色」**(两种分隔符都支持)时,该大类会渲染成 **大类 → 父级 → 子级** 三层;不含分隔符的大类完全走原有两级,存量数据零影响(向后兼容)。规则:① **只拆第一层**——`A / B / C` 得到父级 `A`、子级 `B / C`;② 父级或子级拆出来为空(如 ` / x`、`x / `)时不拆,整串当普通小分类;③ 同一大类下混用没问题——无分隔符的小分类(如 `精选`)直接成为父级,其站点直属显示在父级下;④ 折叠状态沿用完整 subcat 串作键(如 `自定义/精选 / 入门`),与站点数据一致。
   - 左侧目录在三级模式下**只列父级**(锚点指向父块),避免 2000 站时 TOC 条目爆炸;子级在正文里可见,搜索/标签过滤同样能命中。
@@ -84,7 +84,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 - **三级分类表单(2026-11-12)**:添加/编辑站点不再要求手写分隔符 —— 表单拆成「二级分类 + 三级」两个输入(均可选),提交时前端合成 `二级 / 三级`,后端 `subcat2` 走 `_compose_nav_subcat` 再合成一次(API 直连也生效):
   - 只填三级 → 按二级存;只填二级 → 与旧数据完全一致;编辑时自动按分隔符回填两格
   - 二级 datalist 列该大类已有的父级,三级 datalist 只列所选二级下的子级;手改二级会立刻换候选
-  - 存储仍是 `NavSite.subcat` 一个字段,渲染、折叠键、导出 v10、拖拽换分类**零迁移**
+  - 存储仍是 `NavSite.subcat` 一个字段,渲染、折叠键、导出 v11、拖拽换分类**零迁移**
   - 总长压在字段上限 50 内(`_compose_nav_subcat` 负责截断,优先保住三级)
   - 视图侧实现:`NAV_SUBCAT_SEPS` 常量 + `_nav_split_subcat()` + `nav_sites` 里为含分隔符的大类额外构建 `group['tree']`(同时把 `group['items']` 置空省内存);模板按 `{% if group.tree %}` 走三级分支,否则走原两级分支。
 - **站内搜索性能(2000 站量级预备)**:`navApplyFilter` 已索引化 —— 首次过滤时把卡片 haystack(`data-search` 小写)、标签(`data-tags` JSON)与「小分类/大类 → 所含卡片」层级建成一份内存索引,之后每次输入只跑纯字符串匹配(`navFilterHits`,不碰 DOM)+ 差异写 display(只写变化项),不再整树遍历 + 全量 `getAttribute`。2000 站单次过滤:单词语义实测约 0.2ms;3 词 AND + 2 标签 AND 组合约 9ms(仍在单帧预算内)。索引失效做**数量 + 元素身份**双重校验:删除/撤销(数量变)、删 1 增 1 或编辑换节点(数量不变但节点被替换)都会自动重建,不依赖调用方手动刷新;新增/编辑/导入保存均走整页刷新,索引天然重建。⚠️ 清空还原仍走**过滤前的内联样式快照**(`navApplyFilter.snap`,Map 按元素记录),**不许**改用 `:visible` 判断 —— 2026-10-04 曾因此清空后全白;契约由 `nav/tests_nav_sites.py::NavFilterIndexTests` / `NavTagCloudTests` 锁定。
@@ -101,7 +101,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 ## 页面与 API 契约
 
 - 页面:`/nav/`(GET,`ensure_csrf_cookie`,AJAX 从 cookie 读 csrftoken 发 `X-CSRFToken` 头)
-- APIs(均 POST + JSON,除注明外返回 `{status:'success'|'error', message?}`):
+- APIs(均 POST + JSON,除注明外返回 `{status:'ok'|'error', message?, ...}`):
   - `/api/nav/add/` `{name,url,category?,subcat?,description?,site_title?,favicon?,icon_text?,icon_color?,icon_size?,children?,alternates?,tags?}` → `{id}`
     (`tags` 为字符串数组,后端清洗:去空白/去重/最多 8 个/每个 ≤10 字;非数组按空处理)
   - `/api/nav/edit/` `{id, 同 add 字段}` | `/api/nav/delete/` `{id}` → `{site:被删整行}`
@@ -124,7 +124,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
   - `/api/nav/click/` `{id}`:卡片点击埋点,累加 `click_count`(设置 → 排序 的「按常用度排序」读它)
   - `/api/nav/export/`(GET 下载 JSON)/ `/api/nav/export-bookmark/`(GET 下载 Netscape 书签 HTML:
     大类 → 文件夹、小分类 → 子文件夹、直属站点挂大类下,供浏览器「导入收藏夹」读回;站点范围与 JSON 导出一致)
-    / `/api/nav/import/`(multipart `nav_file`,v1–v10 兼容,幂等 upsert)
+    / `/api/nav/import/`(multipart `nav_file`,v1–v11 兼容,幂等 upsert)
     **浏览器书签(.html)导入走前端解析**(DOMParser:文件夹层级 → 大类/小分类,三级及更深文件夹名拼接,
     没有文件夹的进「未分类」)→ 预览(新增/已存在/跳过计数)→ 仍由本端点落库,不新增服务端解析通道
   - `/api/nav/reset/`(恢复内置站点)
@@ -137,9 +137,9 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
   - 工具:`/api/nav/tools/upload/`(multipart `tool_file`+name/category/description)、
     `/api/nav/tools/edit/` `{id,name,category,description}`(只改这三项,主键与文件不动)、
     `/nav/tools/<pk>/`(GET 直接返回托管 HTML)、`/api/nav/tools/delete/` `{id}`
-- 导入导出 JSON 格式 v10:`{format:'pinsflora-nav', version:10, category_order, sites, tools}`;
+- 导入导出 JSON 格式 v11:`{format:'pinsflora-nav', version:11, category_order, sites, tools}`;
   内置站点**若与种子有差异**(改过名称/分类/图标等)也会导出,换机不再丢自定义修改;
-  站点行含 `children`/`alternates`/`tags`(v9 新增)/`archived`(v10 新增,休眠时间 ISO 串,正常显示为 `''`)/
+  站点行含 `children`/`alternates`/`tags`(v9 新增)/`archived`(v10 新增,休眠时间 ISO 串,正常显示为 `''`)/`note`(v11 新增,主人私用备注)/
   `order`(拖拽排序,未排序为 null)、
   `icon_text`/`icon_color`/`icon_size`(自定义图标)与 `click_count`(常用度)。
   **老文件缺新键时,本机已设的图标/点击数/标签/休眠状态保持不变**(不会被清零);
@@ -166,7 +166,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`(都有默认值)/`M
 
 ## 桌宠外部语料与前端治理(2026-11-10 ~ 11-11)
 
-- **零密钥兜底**:`nav/pet_sources.py` 串联 青云客 → 思知 → 土味情话。没配 AI Key 时对话与碎碎念自动降级,配了就走原来的 AI 链路;第三方推广句按 `_PET_AD_MARKERS` 直接丢弃(实测青云客会回「去奥龙霸斯淘宝店睇睇啦」)。
+- **零密钥兜底**:`nav/pet_sources.py` 走 思知 → 土味情话(均为 HTTPS)。没配 AI Key 时对话与碎碎念自动降级,配了就走原来的 AI 链路;第三方推广句按 `_PET_AD_MARKERS` 直接丢弃。
 - **天气第二行**:`/api/nav/pet-brief/` 一次返回「空气质量 + 明日预报」,源为 Open-Meteo air-quality / daily(与实况天气同经纬度,30 分钟缓存)。**没有用 WAQI** —— 其 demo token 实测对任何城市都返回同一座上海站点。
 - **桌宠天气卡片(2026-12-18)**:右键「🧭 导航帮手 → 🌤 问问天气」或 Ctrl+K 搜「天气」打开 `#navPetWeatherModal`,三页签「七日预报 / 未来 24 小时 / 日出日落」;降水概率低于 20% 不显示,图标全部内联 SVG + `--nav-wx-*` 变量(浅色/水墨/纸质皮肤都能读)。
   - 后端 `nav/pet_weather.py`:`weather()` 实况(中国气象局 `weather.cma.cn` 优先、Open-Meteo 兜底,10 分钟缓存,`stale-if-error` 12 小时);`forecast(lat,lon,name)` 预报(Open-Meteo 一次拿 7 天 + 24 小时 + 日出日落,30 分钟缓存;国内城市把 `days` 与气象局官方 `days` 按日期合并,文字/夜间转场/高低温用气象局、降水借 Open-Meteo,标 `daysSource:'cma'`;Open-Meteo 挂时降级 `source:'cma-fallback'` 用气象局七日 + 本地 `sun_times()` NOAA 公式推算日照,只缓存 5 分钟);`_cma_alarms()` 归一预警并按红橙黄蓝排序(最多 6 条)。

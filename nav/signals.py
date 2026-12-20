@@ -16,6 +16,7 @@ import threading
 from pathlib import Path
 
 from django.conf import settings
+from django.db import transaction
 from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
@@ -104,9 +105,7 @@ def _write_snapshot() -> None:
             pass
 
 
-def schedule_snapshot_refresh(**_kwargs) -> None:
-    if _is_testing():
-        return
+def _arm_snapshot_timer() -> None:
     global _timer
     with _timer_lock:
         if _timer is not None:
@@ -114,6 +113,13 @@ def schedule_snapshot_refresh(**_kwargs) -> None:
         _timer = threading.Timer(DEBOUNCE_SECONDS, _write_snapshot)
         _timer.daemon = True
     _timer.start()
+
+
+def schedule_snapshot_refresh(**_kwargs) -> None:
+    if _is_testing():
+        return
+    # 事务回滚时不该把一个基于未提交数据的快照刷出去;在提交成功后再起防抖计时器
+    transaction.on_commit(_arm_snapshot_timer)
 
 
 @receiver(post_save, sender=NavSite, dispatch_uid='nav-site-snapshot-save')

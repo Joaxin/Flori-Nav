@@ -4,13 +4,12 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import _NAV_META_UA, _guard_public_url, _json_body, _safe_get, logger
+from .views_nav_base import _NAV_META_UA, _guard_public_url, _json_body, _read_response_capped, _safe_get, logger
 from django.views.decorators.http import require_POST, require_http_methods
 
-from .models import NavSite, NavCategory, NavTool, NavAiConfig
+from .models import NavSite
 from django.conf import settings
 from django.http import HttpResponse, JsonResponse
-import json
 import re
 import requests
 import uuid
@@ -19,6 +18,8 @@ from urllib.parse import urlparse
 
 
 NAV_FAVICON_MAX_BYTES = 512 * 1024   # 图标本地化单张上限,防超大文件写盘
+NAV_BING_RAW_MAX = 8 * 1024 * 1024
+NAV_ICON_UPLOAD_MAX = 300 * 1024
 
 
 def _localize_one_favicon(url, proxy, ext_map, dest):
@@ -73,6 +74,7 @@ def api_nav_favicon_localize(request):
                'image/vnd.microsoft.icon': '.ico', 'image/svg+xml': '.svg', 'image/webp': '.webp'}
     rows = list(NavSite.objects.exclude(favicon__startswith='/nav-fav/')
                 .exclude(favicon__startswith='data:')
+                .order_by('id')
                 .values('id', 'url', 'favicon')[:200])
     dest = Path(settings.MEDIA_ROOT) / 'nav_favicons'
 
@@ -124,24 +126,32 @@ def api_nav_favicon_localize(request):
                          .exclude(favicon__startswith='data:').count()})
 
 
-@require_http_methods(["GET"])
-def api_nav_bing_bg(request):
-    """必应每日壁纸:服务端取 HPImageArchive(规避浏览器 CORS),返回可直接热链的 1080p 图址。"""
+def _bing_bg_meta():
+    """必应每日壁纸元数据(不经过 HttpResponse/JSON 二次解析),供两个端点共用。"""
     from django.core.cache import cache
     key = 'nav_bing_bg_v1'
     payload = cache.get(key)
-    if not payload:
-        try:
-            r = requests.get('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1',
-                             timeout=8, headers={'User-Agent': _NAV_META_UA})
-            base = r.json()['images'][0]
-            url = 'https://cn.bing.com' + base['urlbase'].replace('_UHD', '') + '_1920x1080.jpg'
-            payload = {'status': 'ok', 'url': url, 'copyright': base.get('copyright', '')}
-            cache.set(key, payload, 60 * 60 * 6)
-        except Exception as exc:   # 壁纸是锦上添花:接口变动/断网不该在日志里留白
-            logger.debug('必应壁纸获取失败:%s', exc)
-            return JsonResponse({'status': 'error',
-                                 'message': f'必应壁纸获取失败(网络或接口变动):{exc}'}, status=502)
+    if payload:
+        return payload
+    try:
+        r = requests.get('https://cn.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1',
+                         timeout=8, headers={'User-Agent': _NAV_META_UA})
+        base = r.json()['images'][0]
+        url = 'https://cn.bing.com' + base['urlbase'].replace('_UHD', '') + '_1920x1080.jpg'
+        payload = {'status': 'ok', 'url': url, 'copyright': base.get('copyright', '')}
+        cache.set(key, payload, 60 * 60 * 6)
+        return payload
+    except Exception as exc:   # 壁纸是锦上添花:接口变动/断网不该在日志里留白
+        logger.debug('必应壁纸获取失败:%s', exc)
+        return {'status': 'error', 'message': f'必应壁纸获取失败(网络或接口变动):{exc}'}
+
+
+@require_http_methods(["GET"])
+def api_nav_bing_bg(request):
+    """必应每日壁纸:服务端取 HPImageArchive(规避浏览器 CORS),返回可直接热链的 1080p 图址。"""
+    payload = _bing_bg_meta()
+    if payload.get('status') != 'ok':
+        return JsonResponse(payload, status=502)
     return JsonResponse(payload)
 
 
@@ -150,7 +160,7 @@ def api_nav_bing_bg_raw(request):
     """必应壁纸原图代理:同源输出图片字节,前端 canvas 取色不被跨域污染。"""
     from django.core.cache import cache
     import hashlib
-    meta = json.loads(api_nav_bing_bg(request).content)
+    meta = _bing_bg_meta()
     if meta.get('status') != 'ok':
         return JsonResponse({'status': 'error',
                              'message': meta.get('message', '获取失败')}, status=502)
@@ -161,10 +171,11 @@ def api_nav_bing_bg_raw(request):
     if not data:
         try:
             # 壁纸地址来自外部 JSON:逐跳校验,别让它 302 到内网
-            r = _safe_get(meta['url'], timeout=12, headers={'User-Agent': _NAV_META_UA})
+            r = _safe_get(meta['url'], timeout=12, headers={'User-Agent': _NAV_META_UA}, stream=True)
             r.raise_for_status()
-            data = r.content
-            if not data or len(data) > 8 * 1024 * 1024:
+            # 多读 1 字节用于判断是否超过上限;流式截断,不把几十 MB 原图整包读进内存
+            data = _read_response_capped(r, NAV_BING_RAW_MAX + 1)
+            if not data or len(data) > NAV_BING_RAW_MAX:
                 raise ValueError('图片大小异常')
         except Exception as exc:
             logger.debug('必应壁纸原图获取失败:%s', exc)
@@ -181,11 +192,13 @@ def api_nav_icon_upload(request):
     f = request.FILES.get('file')
     if not f:
         return JsonResponse({'status': 'error', 'message': '没有文件'}, status=400)
-    if f.size > 300 * 1024:
+    if f.size > NAV_ICON_UPLOAD_MAX:
         return JsonResponse({'status': 'error', 'message': '图片请小于 300KB'}, status=400)
+    # Content-Type 可能带参数(如 image/png; charset=binary),先去掉 ; 参数再匹配
+    raw_ctype = (f.content_type or '').split(';', 1)[0].strip().lower()
     ext = {'png': 'png', 'jpeg': 'jpg', 'jpg': 'jpg', 'webp': 'webp', 'svg+xml': 'svg',
            'svg': 'svg', 'x-icon': 'ico', 'vnd.microsoft.icon': 'ico'}.get(
-              (f.content_type or '').split('/')[-1].lower(), '')
+              raw_ctype.split('/')[-1], '')
     if not ext:
         return JsonResponse({'status': 'error', 'message': '仅支持 png/jpg/webp/svg/ico'}, status=400)
     import hashlib

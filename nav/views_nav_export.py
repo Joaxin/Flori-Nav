@@ -8,15 +8,38 @@ from .views_nav_base import owner_only, _nav_payload, _nav_real_description, _no
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_tools import _nav_tool_sanitize_text
 
-from .models import NavSite, NavCategory, NavTool, NavAiConfig
+from .models import NavSite, NavCategory, NavTool
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
-from django.db import IntegrityError, transaction
+from django.db import transaction
 from django.http import HttpResponse, JsonResponse
-from html import unescape as _html_unescape, escape as _html_escape
+from html import escape as _html_escape
 import base64
 import json
 import re
 import uuid
+
+
+NAV_IMPORT_MAX_BYTES = 32 * 1024 * 1024
+
+
+class _ImportFileCleanup:
+    """导入失败回滚时清掉本次新写入的工具文件(NavTool.file.save(..., save=True) 已落盘)。"""
+    def __enter__(self):
+        self.files = []
+        return self
+
+    def track(self, fieldfile):
+        if fieldfile:
+            self.files.append(fieldfile)
+
+    def __exit__(self, exc_type, exc, tb):
+        if exc_type is not None:
+            for f in self.files:
+                try:
+                    f.delete(save=False)
+                except Exception:
+                    pass
+        return False
 
 
 @require_http_methods(["GET"])
@@ -120,7 +143,15 @@ def nav_import(request):
         return JsonResponse({'status': 'error', 'message': '未找到上传的文件'}, status=400)
     if not file.name.lower().endswith('.json'):
         return JsonResponse({'status': 'error', 'message': '请上传 .json 文件'}, status=400)
+    if getattr(file, 'size', 0) > NAV_IMPORT_MAX_BYTES:
+        return JsonResponse({'status': 'error',
+                             'message': f'JSON 文件超过 {NAV_IMPORT_MAX_BYTES // 1024 // 1024}MB 上限'},
+                            status=400)
     raw = file.read()
+    if len(raw) > NAV_IMPORT_MAX_BYTES:
+        return JsonResponse({'status': 'error',
+                             'message': f'JSON 文件超过 {NAV_IMPORT_MAX_BYTES // 1024 // 1024}MB 上限'},
+                            status=400)
     text = None
     for encoding in ('utf-8-sig', 'gbk'):
         try:
@@ -166,110 +197,129 @@ def nav_import(request):
     }
     old_desc = {u: row.description for u, row in existing_rows.items()}
     existing_builtin_urls = {u for u, row in existing_rows.items() if row.is_builtin}
-    with transaction.atomic():
-        if wipe:
-            wiped_count = NavSite.objects.count()
-            NavSite.objects.all().delete()
-            existing_rows = {}
-            old_desc = {}
-            existing_builtin_urls = set()
-        to_create, to_update, by_url = [], [], {}
-        dirty_fields = set()
-        for item in sites:
-            if not isinstance(item, dict):
-                continue
-            name = (item.get('name') or '').strip()[:100]
-            url = _normalize_nav_url(item.get('url'))
-            if not name or not url:
-                continue
-            incoming_builtin = bool(item.get('is_builtin')) and url in builtin_urls
-            # 同 URL 命中内置站点时，仅自带 is_builtin: true 的本应用备份允许更新，防止内置分组被拆散。
-            if url in existing_builtin_urls and not incoming_builtin:
-                skipped_builtin += 1
-                continue
-            defaults = _site_defaults(item)
-            if incoming_builtin:
-                defaults['is_builtin'] = True
-            # 空串与「书签分类:xxx」占位文案不能覆盖已有真简介
-            desc_in = defaults['description']
-            if not desc_in or not _nav_real_description(desc_in):
-                old = old_desc.get(url)
-                if not desc_in and old:
-                    defaults.pop('description')          # 空串不覆盖任何非空简介
-                elif old and _nav_real_description(old):
-                    defaults.pop('description')          # 兜底文案不覆盖真简介
-            target = by_url.get(url)
-            if target is None:
-                target = existing_rows.get(url)
+    cleanup = _ImportFileCleanup()
+    with cleanup:
+        with transaction.atomic():
+            if wipe:
+                wiped_count = NavSite.objects.count()
+                NavSite.objects.all().delete()
+                existing_rows = {}
+                old_desc = {}
+                existing_builtin_urls = set()
+            to_create, to_update, by_url = [], [], {}
+            dirty_fields = set()
+            counted_urls = set()
+            seen_tool_names = set()
+            for item in sites:
+                if not isinstance(item, dict):
+                    continue
+                name = (item.get('name') or '').strip()[:100]
+                url = _normalize_nav_url(item.get('url'))
+                if not name or not url:
+                    continue
+                incoming_builtin = bool(item.get('is_builtin')) and url in builtin_urls
+                # 同 URL 命中内置站点时，仅自带 is_builtin: true 的本应用备份允许更新，防止内置分组被拆散。
+                if url in existing_builtin_urls and not incoming_builtin:
+                    skipped_builtin += 1
+                    continue
+                defaults = _site_defaults(item)
+                if incoming_builtin:
+                    defaults['is_builtin'] = True
+                # 空串与「书签分类:xxx」占位文案不能覆盖已有真简介
+                desc_in = defaults['description']
+                if not desc_in or not _nav_real_description(desc_in):
+                    old = old_desc.get(url)
+                    if not desc_in and old:
+                        defaults.pop('description')          # 空串不覆盖任何非空简介
+                    elif old and _nav_real_description(old):
+                        defaults.pop('description')          # 兜底文案不覆盖真简介
+                target = by_url.get(url)
                 if target is None:
-                    target = NavSite(url=url, **defaults)
-                    to_create.append(target)
-                    created_count += 1
+                    target = existing_rows.get(url)
+                    if target is None:
+                        target = NavSite(url=url, **defaults)
+                        to_create.append(target)
+                        if url not in counted_urls:
+                            created_count += 1
+                            counted_urls.add(url)
+                    else:
+                        for key, value in defaults.items():
+                            setattr(target, key, value)
+                        target.pk = None   # 走 INSERT ... ON CONFLICT(url) DO UPDATE,避开 pk 冲突
+                        existing_rows[url] = target
+                        to_update.append(target)
+                        if url not in counted_urls:
+                            updated_count += 1
+                            counted_urls.add(url)
+                    by_url[url] = target
                 else:
+                    # 同一批里重复 URL:按出现顺序覆盖前一条;计数只记一行,不重复累加
                     for key, value in defaults.items():
                         setattr(target, key, value)
-                    target.pk = None   # 走 INSERT ... ON CONFLICT(url) DO UPDATE,避开 pk 冲突
-                    existing_rows[url] = target
-                    to_update.append(target)
-                    updated_count += 1
-                by_url[url] = target
-            else:
-                # 同一批里重复 URL:按出现顺序覆盖前一条,计数与逐条 upsert 一致
-                for key, value in defaults.items():
-                    setattr(target, key, value)
-                updated_count += 1
-            dirty_fields.update(defaults.keys())
-        if to_create:
-            NavSite.objects.bulk_create(to_create)
-        if to_update and dirty_fields:
-            NavSite.objects.bulk_create(
-                to_update, update_conflicts=True, unique_fields=['url'],
-                update_fields=sorted(dirty_fields))
-        if created_count or updated_count or wiped_count:
-            try:
-                from .signals import schedule_snapshot_refresh
-                schedule_snapshot_refresh()
-            except Exception:
-                pass
-        for item in tools:
-            if not isinstance(item, dict):
-                continue
-            name = (item.get('name') or '').strip()[:100]
-            if not name:
-                continue
-            try:
-                raw = base64.b64decode(item.get('html_b64') or '')
-            except Exception as exc:   # 工具HTML不是合法 base64=整条工具被丢掉,影响导入结果
-                logger.warning('工具 HTML 不是合法 base64(name=%s):%s', name, exc)
-                continue
-            text = _nav_tool_sanitize_text(raw)
-            if text is None:
-                continue
-            # 统一转码为 UTF-8 落盘:服务端(nav_tool_open)只按 UTF-8 解,
-            # 存原始 GBK 字节会导致中文工具页打开必乱码
-            raw = text.encode('utf-8')
-            from django.core.files.base import ContentFile
-            tool = NavTool.objects.filter(name=name).first()
-            created = tool is None
-            if created:
-                tool = NavTool(name=name)
-            tool.category = (item.get('category') or '').strip()[:50] or '我的工具'
-            tool.description = (item.get('description') or '').strip()[:200]
-            tool.favicon = (item.get('favicon') or '').strip()[:2000]
-            tool.original_filename = (item.get('original_filename') or name)[:200]
-            tool.size = len(raw)
-            if tool.file:
-                tool.file.delete(save=False)   # 重复导入同名工具:清掉旧文件,避免磁盘孤儿
-            tool.file.save(f'{uuid.uuid4().hex}.html', ContentFile(raw), save=True)
-            if created:
-                created_count += 1
-            else:
-                updated_count += 1
-        if isinstance(category_order, list) and category_order:
-            pairs = _parse_category_order_items(category_order[:200])
-            if pairs:
-                _save_category_order(pairs)
-    return JsonResponse({'status': 'success', 'created': created_count, 'updated': updated_count, 'wiped': wiped_count, 'skipped_builtin': skipped_builtin})
+                dirty_fields.update(defaults.keys())
+            if to_create:
+                NavSite.objects.bulk_create(to_create, batch_size=200)
+            if to_update and dirty_fields:
+                NavSite.objects.bulk_create(
+                    to_update, batch_size=200, update_conflicts=True, unique_fields=['url'],
+                    update_fields=sorted(dirty_fields))
+            if created_count or updated_count or wiped_count:
+                try:
+                    from .signals import schedule_snapshot_refresh
+                    schedule_snapshot_refresh()
+                except Exception:
+                    pass
+            for item in tools:
+                if not isinstance(item, dict):
+                    continue
+                name = (item.get('name') or '').strip()[:100]
+                if not name:
+                    continue
+                try:
+                    raw = base64.b64decode(item.get('html_b64') or '')
+                except Exception as exc:   # 工具HTML不是合法 base64=整条工具被丢掉,影响导入结果
+                    logger.warning('工具 HTML 不是合法 base64(name=%s):%s', name, exc)
+                    continue
+                text = _nav_tool_sanitize_text(raw)
+                if text is None:
+                    continue
+                # 统一转码为 UTF-8 落盘:服务端(nav_tool_open)只按 UTF-8 解,
+                # 存原始 GBK 字节会导致中文工具页打开必乱码
+                raw = text.encode('utf-8')
+                from django.core.files.base import ContentFile
+                tool = NavTool.objects.filter(name=name).first()
+                created = tool is None
+                if created:
+                    tool = NavTool(name=name)
+                tool.category = (item.get('category') or '').strip()[:50] or '我的工具'
+                tool.description = (item.get('description') or '').strip()[:200]
+                tool.favicon = (item.get('favicon') or '').strip()[:2000]
+                tool.original_filename = (item.get('original_filename') or name)[:200]
+                tool.size = len(raw)
+                old_file = None
+                if tool.file and tool.file.name:
+                    old_file = (tool.file.storage, tool.file.name)
+                tool.file.save(f'{uuid.uuid4().hex}.html', ContentFile(raw), save=True)
+                cleanup.track(tool.file)
+                # 旧文件等事务提交后再删:中途回滚不会先把旧工具文件弄丢
+                if old_file and old_file[1] != tool.file.name:
+                    def _drop_old(storage=old_file[0], name=old_file[1]):
+                        try:
+                            storage.delete(name)
+                        except Exception:
+                            pass
+                    transaction.on_commit(_drop_old)
+                if name not in seen_tool_names:
+                    seen_tool_names.add(name)
+                    if created:
+                        created_count += 1
+                    else:
+                        updated_count += 1
+            if isinstance(category_order, list) and category_order:
+                pairs = _parse_category_order_items(category_order[:200])
+                if pairs:
+                    _save_category_order(pairs)
+    return JsonResponse({'status': 'ok', 'created': created_count, 'updated': updated_count, 'wiped': wiped_count, 'skipped_builtin': skipped_builtin})
 
 
 @require_POST
@@ -277,6 +327,12 @@ def nav_reset(request):
     count = _seed_nav_sites()
     # 「恢复内置站点」的语义是让它们重新可见:若这个分类之前被设为隐藏,
     # 只补数据会让页面继续空白,用户会以为恢复失败。
-    NavCategory.objects.filter(name=NAV_BUILTIN_CATEGORY, hidden=True).update(hidden=False)
-    return JsonResponse({'status': 'success', 'seeded': count, 'total': NavSite.objects.count()})
+    unhidden = NavCategory.objects.filter(name=NAV_BUILTIN_CATEGORY, hidden=True).update(hidden=False)
+    if unhidden:
+        try:
+            from .signals import schedule_snapshot_refresh
+            schedule_snapshot_refresh()   # .update() 不发信号,恢复显示后访客快照也要更新
+        except Exception:
+            pass
+    return JsonResponse({'status': 'ok', 'seeded': count, 'total': NavSite.objects.count()})
 

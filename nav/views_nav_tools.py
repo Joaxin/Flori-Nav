@@ -4,12 +4,13 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import _json_body, _parse_tool_meta, logger
+from .views_nav_base import NAV_META_READ_MAX, _json_body, _parse_tool_meta, logger, owner_only
 from django.views.decorators.http import require_POST, require_http_methods
 
-from .models import NavSite, NavCategory, NavTool, NavAiConfig
+from .models import NavTool
+from django.db import IntegrityError
 from django.http import HttpResponse, JsonResponse
-from django.shortcuts import render, get_object_or_404
+from django.shortcuts import get_object_or_404
 from django.urls import reverse
 import json
 import re
@@ -50,9 +51,15 @@ def nav_tool_upload(request):
         return JsonResponse({'status': 'error',
                              'message': f'文件超过 {NAV_TOOL_MAX_BYTES // 1024 // 1024}MB 上限'}, status=400)
     content = file.read()
-    if _nav_tool_sanitize_text(content) is None:
+    text = _nav_tool_sanitize_text(content)
+    if text is None:
         return JsonResponse({'status': 'error', 'message': '内容不是有效的文本 HTML'}, status=400)
-    meta = _parse_tool_meta(content[:400 * 1024])
+    # 统一转 UTF-8 落盘:GBK 上传直接存原字节时 nav_tool_open 按 UTF-8 解会乱码
+    content = text.encode('utf-8')
+    if len(content) > NAV_TOOL_MAX_BYTES:
+        return JsonResponse({'status': 'error',
+                             'message': f'文件超过 {NAV_TOOL_MAX_BYTES // 1024 // 1024}MB 上限'}, status=400)
+    meta = _parse_tool_meta(content[:NAV_META_READ_MAX])
     name = (request.POST.get('name') or '').strip()[:100] or meta['title'] or file.name
     if NavTool.objects.filter(name=name).exists():
         # 与 nav_tool_edit 同一条规则:导入按名称 upsert,本机重名的两个工具换机时会被塌缩成一个
@@ -72,7 +79,15 @@ def nav_tool_upload(request):
         return JsonResponse({'status': 'error',
                              'message': '当前部署为只读文件系统,无法保存上传的工具文件'},
                             status=503)
-    return JsonResponse({'status': 'success', 'id': tool.id})
+    except IntegrityError:
+        # exists() 与 INSERT 之间被并发上传同名工具:唯一约束兜底,别 500 也别留孤儿文件
+        try:
+            tool.file.delete(save=False)
+        except Exception:
+            pass
+        return JsonResponse({'status': 'error',
+                             'message': f'已有同名工具「{name}」,请改个名字再上传'}, status=400)
+    return JsonResponse({'status': 'ok', 'id': tool.id})
 
 
 @require_POST
@@ -98,22 +113,30 @@ def nav_tool_edit(request):
     tool.name = name
     tool.category = (data.get('category') or '').strip()[:50] or '我的工具'
     tool.description = (data.get('description') or '').strip()[:200]
-    tool.save(update_fields=['name', 'category', 'description'])
-    return JsonResponse({'status': 'success', 'id': tool.id})
+    try:
+        tool.save(update_fields=['name', 'category', 'description'])
+    except IntegrityError:
+        return JsonResponse({'status': 'error', 'message': '已有同名工具'}, status=400)
+    return JsonResponse({'status': 'ok', 'id': tool.id})
 
 
 @require_http_methods(["GET"])
+@owner_only
 def nav_tool_open(request, pk):
-    """读取托管的 HTML 文件直接返回。仅本机单用户使用,上传入口即本人管理。"""
+    """读取托管的 HTML 文件直接返回。配了写令牌时只有主人能打开托管工具。"""
     tool = get_object_or_404(NavTool, pk=pk)
     try:
         with tool.file.open('rb') as f:
             content = f.read()
-    except (FileNotFoundError, OSError):
+    except (FileNotFoundError, OSError, ValueError):
         return HttpResponse('工具文件已丢失,请删除后重新上传。', status=410, content_type='text/plain; charset=utf-8')
     if isinstance(content, str):
-        content = content.encode('utf-8')
-    text = content.decode('utf-8-sig', errors='replace')
+        text = content
+    else:
+        try:
+            text = content.decode('utf-8-sig')
+        except UnicodeDecodeError:
+            text = content.decode('gbk', errors='replace')
     response = HttpResponse(text, content_type='text/html; charset=utf-8')
     response['Cache-Control'] = 'no-store'
     # 托管 HTML 必须 sandbox 成不透明源：脚本可跑但读不到本站 cookie/localStorage、发不出带凭据的同源请求。
@@ -141,7 +164,7 @@ def nav_tool_delete(request):
     except Exception as exc:   # 文件已丢也要能删掉记录,但残留得留痕
         logger.warning('删除工具文件失败(id=%s):%s', pk, exc)
     tool.delete()
-    return JsonResponse({'status': 'success'})
+    return JsonResponse({'status': 'ok'})
 
 
 @require_http_methods(["GET"])
@@ -181,9 +204,9 @@ def nav_pwa_icon(request):
 
 @require_http_methods(["GET"])
 def nav_sw(request):
-    """极简 service worker:网络优先,断网时回退缓存(不缓存 /api/ 与 /admin/)。"""
+    """极简 service worker:只缓存 /static/ 静态资源,动态页面与接口一律走网络。"""
     js = """
-const CACHE = 'pinsflora-nav-v2';
+const CACHE = 'pinsflora-nav-v3';
 const CACHE_MAX = 300;
 self.addEventListener('install', (e) => { self.skipWaiting(); });
 self.addEventListener('activate', (e) => {
@@ -199,9 +222,9 @@ self.addEventListener('fetch', (e) => {
     if (req.method !== 'GET') return;
     const url = new URL(req.url);
     if (url.origin !== location.origin) return;
-    if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin/')) return;
-    // 图标是二进制且更新频繁(每次本地化都变),别让它把 300 条配额吃掉
-    if (url.pathname.startsWith('/nav-fav/')) return;
+    // 只缓存静态资源: /nav/ 主人页、/nav/tools/ 工具 HTML 都是带权限/个人内容的动态页面,
+    // 缓存后退出主人态或令牌变化可能从旧缓存里读到上一份页面;API 也不缓存。
+    if (!url.pathname.startsWith('/static/')) return;
     if (req.headers.get('range')) return;          // 分段请求(音视频)缓存会坏
     e.respondWith(
         fetch(req).then((resp) => {

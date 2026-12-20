@@ -20,6 +20,10 @@ class FastTestRunner(DiscoverRunner):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self._fast_skip_checks = False
+        # 测试用例的 DB 状态随 rollback 独立，整页缓存跨用例复用会耦合固定 pk /
+        # response.context 补发逻辑；在测试运行器统一切断，生产仍默认开启。
+        from django.conf import settings
+        settings.NAV_PAGE_CACHE = False
 
     def run_tests(self, test_labels, extra_tests=None, **kwargs):
         labels = list(test_labels or [])

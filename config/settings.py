@@ -221,6 +221,8 @@ MEDIA_ROOT = BASE_DIR / 'media'
 # ---------------------------------------------------------------------------
 NAV_BASE_TEMPLATE = 'nav/base.html'
 NAV_LINK_TOTAL_TIMEOUT = int(os.environ.get('NAV_LINK_TOTAL_TIMEOUT') or 60)
+# 首页/访客页整页渲染缓存；测试运行器会自动置 False，可用 NAV_PAGE_CACHE=0 手动关闭。
+NAV_PAGE_CACHE = os.environ.get('NAV_PAGE_CACHE', '1') != '0'
 
 LANGUAGE_CODE = 'zh-hans'
 TIME_ZONE = 'Asia/Shanghai'

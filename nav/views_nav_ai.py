@@ -9,18 +9,36 @@ from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_check import NAV_LINK_TOTAL_TIMEOUT, _nav_check_links, _nav_is_same_site, _nav_site_key
 
 from . import ai as ai_pipeline
-from .ai import AiNotConfigured  # noqa: E402  置于模块底部导入区之后,保持依赖方向干净
-from .models import NavSite, NavCategory, NavTool, NavAiConfig, NavAiCallLog, NavAiEndpoint
+from .ai import (  # noqa: E402  置于模块底部导入区之后,保持依赖方向干净
+    AI_RETRY_AFTER_MAX, AiNotConfigured, AiRateLimited, AiUpstreamError,
+    adapt_payload_after_400, response_error_text, response_has_hard_quota,
+    retry_after_seconds, retry_delay_for_response,
+)
+from .models import NavSite, NavCategory, NavAiConfig, NavAiCallLog, NavAiEndpoint
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.db import IntegrityError, transaction
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 from django.utils import timezone
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urlparse
 import requests
 import time
 
-# 探测模型遇到 429/5xx 时的单次退避秒数;测试里会 patch 成 0 以免空等。
+# 探测模型遇到队列忙 429/5xx 时的单次退避秒数;测试里会 patch 成 0 以免空等。
 AI_PROBE_RETRY_DELAY = 0.4
+
+
+def _nav_ai_error_response(exc):
+    """AI 异常细分:未配置 / 限流冷却 / 其他上游失败,别让前端把 429 当成没配置。"""
+    if isinstance(exc, AiRateLimited):
+        payload = {'status': 'error', 'code': 'ai_rate_limited', 'message': str(exc)}
+        if exc.retry_after is not None:
+            payload['retry_after'] = exc.retry_after
+        return JsonResponse(payload, status=429)
+    if isinstance(exc, AiUpstreamError):
+        return JsonResponse({'status': 'error', 'code': 'ai_upstream_error',
+                             'message': str(exc)}, status=502)
+    return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
+                         'message': str(exc)}, status=400)
 
 
 def _nav_ai_last_check(cfg):
@@ -230,19 +248,25 @@ def api_nav_ai_models(request):
     return JsonResponse({'status': 'ok', 'count': len(models), 'models': models})
 
 
-def _nav_ai_save_check(model, ok, latency_ms, message='', http_status=None):
-    """把最近一次探活结果写进单例配置(2026-11-19)。
+def _nav_ai_save_check(base_url, model, ok, latency_ms, message='', http_status=None):
+    """把探活结果写进单例诊断(仅当测的正是当前已保存的 base_url + model)。
 
-    之前「当前填的模型不可用,请改选」只在当次提示里出现,关掉弹窗就没了;
-    保存到库里之后,下次打开还能看到上次测的是哪个模型、为什么不可用。"""
+    测试下拉里的其它候选模型时不能污染当前配置的健康状态:否则失败一次其它模型,
+    首页就会把已配置好的 AI 入口误标成「接口异常」并藏掉增强触点。"""
     cfg = NavAiConfig.get_solo()
+    base = str(base_url or '').strip().rstrip('/')
+    model = str(model or '').strip()
+    if (str(cfg.base_url or '').strip().rstrip('/') != base
+            or str(cfg.model or '').strip() != model):
+        return False
     cfg.last_check_at = timezone.now()
     cfg.last_check_ok = bool(ok)
     cfg.last_check_ms = max(0, int(latency_ms or 0))
-    cfg.last_check_model = str(model or '')[:100]
+    cfg.last_check_model = model[:100]
     cfg.last_check_message = str(message or '')[:200]
     cfg.save(update_fields=['last_check_at', 'last_check_ok', 'last_check_ms',
                             'last_check_model', 'last_check_message', 'updated_at'])
+    return True
 
 
 @require_POST
@@ -270,47 +294,75 @@ def api_nav_ai_model_test(request):
         headers['Authorization'] = f'Bearer {key}'
     started = time.time()
 
-    def probe_fail(message, http_status=None):
+    def probe_fail(message, http_status=None, code=None, retry_after=None, stop_batch=False):
         latency = round((time.time() - started) * 1000)
-        _nav_ai_save_check(model, False, latency, message, http_status)
-        return JsonResponse({'status': 'ok', 'ok': False, 'http': http_status,
-                             'message': message[:160], 'latency_ms': latency})
+        _nav_ai_save_check(base, model, False, latency, message, http_status)
+        payload = {'status': 'ok', 'ok': False, 'http': http_status,
+                   'message': message[:160], 'latency_ms': latency}
+        if code:
+            payload['code'] = code
+        if retry_after is not None:
+            payload['retry_after'] = retry_after
+        if stop_batch:
+            payload['stop_batch'] = True
+        return JsonResponse(payload)
 
     payload = {'model': model,
                'messages': [{'role': 'user', 'content': '只回复 OK'}],
                'max_tokens': 8, 'temperature': 0}
-    # 探活失败（超时/连不上/429/5xx）重试一次：首次 10s，重试 15s，避免网关排队误判不可用。
+    # 探活失败（超时/连不上/队列忙 429/5xx）重试一次：首次 10s，重试 15s，避免网关排队误判不可用。
+    # 但长冷却 429（如 Retry-After: 4310 的免费池）与硬配额不重试：每打一次都在续冷却。
+    # 400 明确说某参数不支持（推理模型拒绝 temperature / max_tokens）时就地降级请求体再试。
     resp = None
     last_err = ''
-    for attempt in range(2):
+    attempt = 0
+    param_fallbacks = 0
+    while True:
         timeout_s = 10 if attempt == 0 else 15
         try:
             resp = requests.post(base + '/chat/completions', headers=headers,
-                                 json=payload, timeout=timeout_s)
+                                 json=dict(payload), timeout=timeout_s)
         except requests.Timeout:
             resp = None
             last_err = '超时(10s 没响应)' if attempt == 0 else '超时(重试 15s 仍没响应)'
-            continue
+            if attempt == 0:
+                attempt = 1
+                continue
+            break
         except requests.RequestException as exc:
             resp = None
             last_err = f'连不上:{exc}'
+            if attempt == 0:
+                attempt = 1
+                continue
+            break
+        if (resp.status_code == 400 and param_fallbacks < 2
+                and adapt_payload_after_400(payload, resp)):
+            param_fallbacks += 1
             continue
         if attempt == 0 and resp.status_code in (429, 500, 502, 503, 504):
-            last_err = f'HTTP {resp.status_code}'
-            time.sleep(AI_PROBE_RETRY_DELAY)
-            resp = None
-            continue
+            delay = retry_delay_for_response(resp, AI_PROBE_RETRY_DELAY)
+            if delay is not None:
+                last_err = f'HTTP {resp.status_code}'
+                if delay:
+                    time.sleep(delay)
+                attempt = 1
+                resp = None
+                continue
         break
     if resp is None:
         return probe_fail(last_err or '测试失败')
     latency = round((time.time() - started) * 1000)
     if resp.status_code != 200:
         message = f'HTTP {resp.status_code}'
-        try:
-            body = resp.json()
-            message = str(((body or {}).get('error') or {}).get('message') or message)
-        except ValueError:
-            pass
+        detail = response_error_text(resp)
+        if detail:
+            message = detail
+        if resp.status_code == 429:
+            ra = retry_after_seconds(resp)
+            stop = (response_has_hard_quota(resp) or ra is None or ra > AI_RETRY_AFTER_MAX)
+            return probe_fail(message, resp.status_code, code='rate_limited',
+                              retry_after=ra, stop_batch=stop)
         return probe_fail(message, resp.status_code)
     try:
         body = resp.json()
@@ -334,12 +386,13 @@ def api_nav_ai_model_test(request):
     tool_calls = msg_obj.get('tool_calls') if isinstance(msg_obj.get('tool_calls'), list) else []
     if not (content or reasoning or tool_calls):
         return probe_fail('返回内容为空')
-    _nav_ai_save_check(model, True, latency, '可用', 200)
+    _nav_ai_save_check(base, model, True, latency, '可用', 200)
     return JsonResponse({'status': 'ok', 'ok': True, 'http': 200, 'message': '可用',
                          'latency_ms': latency})
 
 
 @require_POST
+@owner_only
 def api_nav_ai_generate(request):
     """按大类/小类/场景生成网站候选(草稿,不入库)。同域名已有的候选直接剔除。"""
     data, err = _json_body(request)
@@ -367,7 +420,7 @@ def api_nav_ai_generate(request):
             sub_name=subcat, count=count,
             existing_sites=existing, sub_options=sub_options, meta_out=meta)
     except AiNotConfigured as exc:
-        return JsonResponse({'status': 'error', 'message': str(exc)}, status=400)
+        return _nav_ai_error_response(exc)
     # 同域名过滤:库里已有该域(含子域)的候选剔除
     all_hosts = [_nav_site_key(urlparse(u).hostname)
                  for u in NavSite.objects.values_list('url', flat=True)]
@@ -389,6 +442,7 @@ def api_nav_ai_generate(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_prompt(request):
     """「无 API 手动模式」第一步:构造与 API 管线完全一致的提示词,供复制到任意外部 AI。
 
@@ -422,6 +476,7 @@ def api_nav_ai_prompt(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_parse(request):
     """「无 API 手动模式」第二步:解析从外部 AI 复制回来的候选,返回草稿走既有预览测活导入。
 
@@ -456,12 +511,18 @@ def _nav_meta_best_effort(url, proxy=''):
         kwargs = {'timeout': 8, 'headers': {'User-Agent': _NAV_META_UA}}
         if proxy:
             kwargs['proxies'] = {'http': proxy, 'https': proxy}
+        kwargs['stream'] = True
         response = _safe_get(url, **kwargs)   # 逐跳校验,防 302 → 内网
         response.raise_for_status()
         final_url = response.url if isinstance(getattr(response, 'url', None), str) else url
         if urlparse(final_url).scheme not in ('http', 'https'):
+            try:
+                response.close()
+            except Exception:
+                pass
             return {}
-        meta = _parse_site_meta(final_url, response.content[:400 * 1024])
+        body = _read_response_capped(response, NAV_META_READ_MAX)
+        meta = _parse_site_meta(final_url, body)
         return meta if isinstance(meta, dict) else {}
     except Exception as exc:
         logger.debug('抓取站点 meta 失败 %s:%s', url, exc)
@@ -494,6 +555,7 @@ def _nav_fetch_meta_map(urls, proxy, budget=NAV_LINK_TOTAL_TIMEOUT):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_import(request):
     """AI 候选一键导入:逐条 去重 → 测活 → 抓标题/图标 → 入库。
     测活失败/重复的条目不入库,分桶返回让用户一眼看到结果。"""
@@ -512,8 +574,8 @@ def api_nav_ai_import(request):
         return JsonResponse({'status': 'error', 'message': 'sites 须为非空数组'}, status=400)
 
     # 1) 归一化 + 去重(库内同域 + 批内同域)
-    db_hosts = [_nav_site_key(urlparse(u).hostname)
-                for u in NavSite.objects.values_list('url', flat=True)]
+    db_urls = set(NavSite.objects.values_list('url', flat=True))
+    db_hosts = [_nav_site_key(urlparse(u).hostname) for u in db_urls]
     db_hosts = [h for h in db_hosts if h]
     candidates, seen_hosts = [], set()
     duplicates = []
@@ -530,7 +592,7 @@ def api_nav_ai_import(request):
         host = urlparse(url).hostname or ''
         host_key = _nav_site_key(host)
         dup_reason = ''
-        if NavSite.objects.filter(url=url).exists():
+        if url in db_urls:
             dup_reason = '网址已存在'
         elif host_key and any(_nav_is_same_site(host_key, h) for h in db_hosts):
             dup_reason = '已有同域名站点'
@@ -670,6 +732,7 @@ def _nav_classify_rows(parsed, items):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_classify_items(request):
     """取一批待分类站点(全部 / 未分类 / 指定大类),连同库里现有分类清单一并返回。"""
     data, err = _json_body(request)
@@ -726,9 +789,8 @@ def api_nav_ai_suggest(request):
         suggestion = ai_pipeline.assist_site({'name': name, 'url': url, 'description': desc},
                                              list(catalog), catalog, tags, icon_used,
                                              want_subs=want_subs, want_alts=want_alts)
-    except AiNotConfigured:
-        return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
-                             'message': '还没配置 AI 接口'}, status=400)
+    except AiNotConfigured as exc:
+        return _nav_ai_error_response(exc)
     except Exception as exc:   # 网络/超时/模型乱答:给人话,不抛 500
         logger.warning('nav_ai_suggest failed: %s', exc)
         return JsonResponse({'status': 'error',
@@ -739,6 +801,7 @@ def api_nav_ai_suggest(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_classify_batch(request):
     """接口模式:给一批站点分类。未配置 AI 时返回 code,前端据此切到手动模式。"""
     data, err = _json_body(request)
@@ -752,8 +815,7 @@ def api_nav_ai_classify_batch(request):
         parsed = ai_pipeline.classify_sites(items, list(catalog), catalog,
                                            _nav_classify_tag_vocab())
     except AiNotConfigured as exc:
-        return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
-                             'message': str(exc)}, status=400)
+        return _nav_ai_error_response(exc)
     except ValueError as exc:
         return JsonResponse({'status': 'error', 'message': f'AI 回复无法解析:{exc}',
                              'code': 'parse_failed'}, status=502)
@@ -762,6 +824,7 @@ def api_nav_ai_classify_batch(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_classify_prompt(request):
     """无 AI 配置时:只生成提示词(不调接口、不要求已配置),供复制到任意外部 AI。"""
     data, err = _json_body(request)
@@ -780,6 +843,7 @@ def api_nav_ai_classify_prompt(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_classify_parse(request):
     """把外部 AI 的回复解析成同样的建议行(容错围栏和前后废话)。"""
     data, err = _json_body(request)
@@ -801,6 +865,7 @@ def api_nav_ai_classify_parse(request):
 
 
 @require_POST
+@owner_only
 def api_nav_ai_classify_apply(request):
     """应用被采纳的分类变更:逐条校验,分类与小分类都没变的跳过(不写库)。"""
     data, err = _json_body(request)

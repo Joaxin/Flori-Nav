@@ -6,8 +6,8 @@
 「天气服务打不开」。同一时刻中国气象局 /api/now 返回 0.18s,而且是官方数据。
 
 三个实测结论(别再踩):
-- weather.cma.cn 证书链不完整,requests 用 verify=True 必 SSLError。该站只读公开
-  天气、不带任何凭据,这里固定走 http(实测 200);不向它发任何写请求。
+- weather.cma.cn 的 HTTPS 证书链现已完整(2026-12-20 复测 /api/station、/api/now、
+  /api/weather/view 均 200),全站统一走 https,不再保留明文 http。
 - /api/now 的 ?name= / ?lat=&lon= 参数**不生效**(无论传什么,都按出口 IP 返回当地站点,
   实测北京/广州/伦敦坐标全都回嘉兴 58452)。要按城市取天气,必须先自己查站点表。
 - 站点表 /api/station 一次给 2440 条(带经纬度/adcode,290KB/0.32s),本地按最近距离
@@ -30,7 +30,7 @@ from django.core.cache import cache
 
 from .views_nav_base import _NAV_META_UA, logger
 
-_CMA_BASE = 'http://weather.cma.cn'
+_CMA_BASE = 'https://weather.cma.cn'
 _CMA_STATION_URL = _CMA_BASE + '/api/station'
 _CMA_HEADERS = {'User-Agent': _NAV_META_UA, 'Referer': _CMA_BASE + '/'}
 _CMA_TIMEOUT = 3                  # 实况/预报各一次,3 秒足够(实测 0.18s)
@@ -194,7 +194,9 @@ def _now_ok(payload):
             dt = datetime.strptime(upd, '%Y/%m/%d %H:%M')
         except ValueError:
             return True
-        if (datetime.now() - dt).total_seconds() > 3 * 86400:
+        # weather.cma.cn 的 lastUpdate 是北京时间;服务器时区可能是 UTC,统一按东八区比较
+        cma_now = datetime.utcnow() + timedelta(hours=8)
+        if (cma_now - dt).total_seconds() > 3 * 86400:
             return False
     return True
 
@@ -461,7 +463,9 @@ def _wx_key(lat, lon, name=''):
     brief 端点想复用实况那一次的结果,就必须传和实况相同的 name,
     否则键不同(尾段空字符串)会重复打一次上游(2026-12-18 修)。
     """
-    return 'nav_pet_wx_v1:%.2f:%.2f:%s' % (float(lat), float(lon), str(name or '').strip()[:16])
+    import hashlib
+    name_hash = hashlib.sha1(str(name or '').strip()[:32].encode('utf-8')).hexdigest()[:12]
+    return 'nav_pet_wx_v1:%.2f:%.2f:%s' % (float(lat), float(lon), name_hash)
 
 
 _FRESH_COOLDOWN = 15              # fresh=1 手动刷新的冷却(秒):公网接口,别让人拿它当上游放大器
@@ -493,12 +497,55 @@ def weather_cached(lat, lon, name='', ttl=_WX_CACHE_TTL, fresh=False, cached_onl
             out['stale'] = True
             return out
         return None
-    if fresh and not cache.get(key + ':freshlock'):
-        cache.set(key + ':freshlock', 1, _FRESH_COOLDOWN)
-    else:
+    if fresh:
+        lock = key + ':freshlock'
+        if not cache.get(lock):
+            cache.set(lock, 1, _FRESH_COOLDOWN)
+            cache.set(key + ':refreshing', 1, 15)
+            try:
+                wx = weather(lat, lon, name)
+                if wx:
+                    cache.set(key, wx, ttl)
+                    cache.set(key + ':stale', wx, _WX_STALE_TTL)
+                    return wx
+                old = cache.get(key + ':stale')
+                if old is not None:
+                    out = dict(old)
+                    out['stale'] = True
+                    return out
+                return None
+            finally:
+                cache.delete(key + ':refreshing')
+        # 冷却窗口内又有人要求 fresh:可能是同一轮刷新里并发的 brief/forecast 先到了。
+        # 若实况刷新正在进行,等它写完新缓存(最多 3 秒),别把旧值当新值读走并缓存 30 分钟。
+        requested_at = int(time.time())
+        waited_refresh = False
+        if cache.get(key + ':refreshing'):
+            waited_refresh = True
+            for _ in range(30):
+                time.sleep(0.1)
+                if not cache.get(key + ':refreshing'):
+                    break
         cached = cache.get(key)
         if cached is not None:
+            if waited_refresh:
+                fetched = cached.get('fetched_at') if isinstance(cached, dict) else None
+                if isinstance(fetched, (int, float)) and fetched < requested_at:
+                    # 等到的刷新失败了(缓存还是等待前那份旧数据):按 stale 返回,调用方不写长缓存
+                    old = cache.get(key + ':stale') or cached
+                    out = dict(old)
+                    out['stale'] = True
+                    return out
             return cached
+        old = cache.get(key + ':stale')
+        if old is not None:
+            out = dict(old)
+            out['stale'] = True
+            return out
+        return None
+    cached = cache.get(key)
+    if cached is not None:
+        return cached
     wx = weather(lat, lon, name)
     if wx:
         cache.set(key, wx, ttl)
@@ -666,7 +713,7 @@ def _merge_days(cma_days, om_days):
     return out[:7]
 
 
-def _with_cma_days(fc, lat, lon, name=''):
+def _with_cma_days(fc, lat, lon, name='', fresh=False):
     """Open-Meteo 预报回来后,国内城市把 days 换成气象局官方 days + OM 降水概率(P12)。
 
     Open-Meteo 的 daily 没有 nightText(夜间天气),七日行悬浮提示就看不到「小雨转阴」;
@@ -674,7 +721,7 @@ def _with_cma_days(fc, lat, lon, name=''):
     通常已被实况那次填好(命中缓存零请求);拿不到 CMA 就原样返回,不耽误预报。
     """
     try:
-        wx = weather_cached(lat, lon, name)
+        wx = weather_cached(lat, lon, name, fresh=fresh)
     except Exception:
         wx = None
     cma = wx.get('days') if isinstance(wx, dict) else None
@@ -683,10 +730,12 @@ def _with_cma_days(fc, lat, lon, name=''):
     out = dict(fc)
     out['days'] = _merge_days(cma, fc.get('days'))
     out['daysSource'] = 'cma'
+    if isinstance(wx, dict) and wx.get('stale'):
+        out['_cmaStale'] = True
     return out
 
 
-def forecast(lat, lon, name=''):
+def forecast(lat, lon, name='', fresh=False):
     """预报总入口(2026-12-18 P4 / P12):优先 Open-Meteo(七日 + 24 小时 + 日出日落一次带回);
     国内城市的 days 再与气象局官方 days 合并(P12,文字/高低温更贴实况,还带回夜间文字)。
 
@@ -698,7 +747,7 @@ def forecast(lat, lon, name=''):
     fc = forecast_om(lat, lon)
     if fc:
         if in_china(lat, lon):
-            fc = _with_cma_days(fc, lat, lon, name)
+            fc = _with_cma_days(fc, lat, lon, name, fresh=fresh)
         return fc
     if not in_china(lat, lon):
         return None
@@ -743,9 +792,10 @@ def forecast_cached(lat, lon, name='', ttl=_FORECAST_CACHE_TTL, fresh=False):
         cached = cache.get(key)
         if cached is not None:
             return cached
-    fc = forecast(lat, lon, name)
+    fc = forecast(lat, lon, name, fresh=fresh)
     if fc:
-        ttl_eff = 300 if fc.get('source') == 'cma-fallback' else ttl
+        stale_cma = bool(fc.pop('_cmaStale', False))
+        ttl_eff = 300 if (fc.get('source') == 'cma-fallback' or stale_cma) else ttl
         cache.set(key, fc, ttl_eff)
         cache.set(key + ':stale', fc, _FORECAST_STALE_TTL)
         return fc
@@ -757,25 +807,25 @@ def forecast_cached(lat, lon, name='', ttl=_FORECAST_CACHE_TTL, fresh=False):
     return None
 
 
-_IPAPI_URL = 'http://ip-api.com/json/'      # 免费档只给 http,且 45 次/分钟
-_IPAPI_TIMEOUT = 3
+_IPWHO_URL = 'https://ipwho.is/'           # 免费 HTTPS,无需 key;ip-api 免费档仅 HTTP 已移除
+_IPWHO_TIMEOUT = 3
 
 
-def _ipapi_location():
-    """出口 IP 定位二手兜底(ip-api 免费档,无需 key)。失败返回 None。"""
+def _ipwho_location():
+    """出口 IP 定位二手兜底(ipwho.is,HTTPS,无需 key)。失败返回 None。"""
     try:
-        r = requests.get(_IPAPI_URL,
+        r = requests.get(_IPWHO_URL,
                          params={'lang': 'zh-CN',
-                                 'fields': 'status,country,regionName,city,lat,lon'},
-                         timeout=_IPAPI_TIMEOUT, headers={'User-Agent': _NAV_META_UA})
+                                 'fields': 'success,country,region,city,latitude,longitude'},
+                         timeout=_IPWHO_TIMEOUT, headers={'User-Agent': _NAV_META_UA})
         data = r.json()
     except Exception as exc:   # 网络/限流/非 JSON 一律当没有
-        logger.debug('ip-api 定位失败:%s', exc)
+        logger.debug('ipwho.is 定位失败:%s', exc)
         return None
-    if not isinstance(data, dict) or data.get('status') != 'success':
+    if not isinstance(data, dict) or data.get('success') is not True:
         return None
     try:
-        lat, lon = float(data.get('lat')), float(data.get('lon'))
+        lat, lon = float(data.get('latitude')), float(data.get('longitude'))
     except (TypeError, ValueError):
         return None
     if not (-90 <= lat <= 90 and -180 <= lon <= 180) or (abs(lat) < 1e-6 and abs(lon) < 1e-6):
@@ -783,8 +833,8 @@ def _ipapi_location():
     name = str(data.get('city') or '').strip()
     if not name:
         return None
-    return {'name': name, 'region': str(data.get('regionName') or '').strip(),
-            'lat': lat, 'lon': lon, 'source': 'ip-api'}
+    return {'name': name, 'region': str(data.get('region') or '').strip(),
+            'lat': lat, 'lon': lon, 'source': 'ipwho'}
 
 
 def ip_location():
@@ -793,7 +843,7 @@ def ip_location():
     主路用中国气象局 `/api/now` 无参数形态:实测它按出口 IP 返回当地站点,
     data.location 直接带 id/name/path/latitude/longitude(嘉兴出口回「浙江,嘉兴」)。
     这条不需要任何 key,和天气主源是同一家,顺带省掉一次境外请求。
-    次路 ip-api(免费档,45 次/分钟);两路都失败返回 None,由调用方让用户手动选城市。
+    次路 ipwho.is(HTTPS 免费档);两路都失败返回 None,由调用方让用户手动选城市。
     """
     data = _cma_data('/api/now', timeout=_CMA_TIMEOUT)
     loc = data.get('location') if isinstance(data, dict) else None
@@ -808,7 +858,7 @@ def ip_location():
             return {'name': str(loc.get('name') or '').strip(),
                     'region': path[1] if len(path) > 1 else '',
                     'lat': lat, 'lon': lon, 'source': 'cma-ip'}
-    return _ipapi_location()
+    return _ipwho_location()
 
 
 def cma_place(name):

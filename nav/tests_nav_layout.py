@@ -18,6 +18,8 @@ from .tests_nav_common import (
     nav_text,
     read_text,
     static_text,
+    cached_owner_page_html,
+    cached_guest_page_html,
     strip_js_comments,
     strip_css_comments,
     strip_html_comments,
@@ -92,7 +94,7 @@ def _tokens(cls):
     return set(cls.split()) if cls else set()
 
 
-class ModalSkeletonParityTests(TestCase):
+class ModalSkeletonParityTests(SimpleTestCase):
     """六对同用途浮层:访客 dialog/抽屉 class 与主人对齐。"""
 
     def test_pair_add_site_vs_guest_edit(self):
@@ -168,7 +170,7 @@ class ModalSkeletonParityTests(TestCase):
         self.assertIn("classList.add('show')", open_stats)
 
 
-class SharedGeometryTokensTests(TestCase):
+class SharedGeometryTokensTests(SimpleTestCase):
     """共享 GEOM_CSS 变量与类存在,且访客端不允许单写几何补丁。"""
 
     def test_shared_variables_defined(self):
@@ -411,7 +413,7 @@ class LegacyLayoutCleanupTests(TestCase):
 
     def test_template_layout_buttons_has_six(self):
         """模板排列按钮输出六个 data-layout,一个不少。"""
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         for layout in ('card', 'icon', 'list', 'mag', 'min', 'cols'):
             self.assertIn('data-layout="' + layout + '"', html)
 
@@ -446,7 +448,7 @@ class GuestSmallButtonsTests(TestCase):
         self.assertIn("classList.add('nav-guest-mode')", html)
 
 
-class UnifiedBulkbarTests(TestCase):
+class UnifiedBulkbarTests(SimpleTestCase):
     """#11:两端工具条同一套 fixed 吸底几何,退出靠右,禁用 / 0 项 / 多选簇让位在位。"""
 
     @classmethod
@@ -517,7 +519,7 @@ class UnifiedBulkbarTests(TestCase):
             self.assertIn('display: none !important', body)
 
 
-class CollapseVisibilityConflictTests(TestCase):
+class CollapseVisibilityConflictTests(SimpleTestCase):
     """「高级选项」折叠区靠 Bootstrap 的 .collapse + .show 展开。
 
     tailwind.gen.css 里有个同名工具类 .collapse{visibility:collapse},对非表格元素
@@ -739,7 +741,7 @@ class P0LayoutTocRegressionTests(TestCase):
     """防回归:布局六档 / 目录六档白名单不许被 preset 改造放宽或回退。"""
 
     def setUp(self):
-        self.html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.html = cached_owner_page_html()
         self.html = strip_html_comments(self.html)
         self.sites_js = strip_js_comments(static_text('js/nav-sites.js'))
         self.css = strip_css_comments(static_text('css/nav-sites.css'))
@@ -765,7 +767,7 @@ class P0WiringCssTests(TestCase):
     """模板 / CSS 接线契约:未接线时 skipTest,集成落盘后自动转为实跑。"""
 
     def setUp(self):
-        self.html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.html = cached_owner_page_html()
         self.css = static_text('css/nav-sites.css')
 
     def test_preset_script_loaded_in_head_before_body(self):

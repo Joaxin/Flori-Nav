@@ -4,7 +4,7 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import NAV_SITE_ORDER_MAX, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_children, _clean_nav_note, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _repair_split_builtins, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
+from .views_nav_base import NAV_SUBCAT_JOIN, NAV_SITE_ORDER_MAX, NAV_META_READ_MAX, _read_response_capped, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_favicon, _clean_nav_children, _clean_nav_note, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _repair_split_builtins, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_base import NAV_SEARCH_ENGINES
@@ -16,17 +16,13 @@ from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import F
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 from .page_cache import render_nav_page
-from django.shortcuts import render, get_object_or_404
 from django.template.loader import render_to_string
 from django.urls import reverse
 from django.utils import timezone
-from urllib.parse import urlparse, urljoin
-from pathlib import Path
+from urllib.parse import urlparse
 import json
-import requests
-import shutil
 
 
 def _collect_site_index(sites, include_links=True):
@@ -41,7 +37,7 @@ def _collect_site_index(sites, include_links=True):
     没有消费者;继续遍历全库拼它们纯属白付 CPU 和内存。
     """
     by_cat, cat_subs = {}, {}
-    cat_urls, cat_child_urls, site_map = {}, {}, {}
+    cat_urls, cat_child_urls, site_map, cat_seen = {}, {}, {}, {}
     for site in sites:
         by_cat.setdefault(site.category, {}).setdefault(site.subcat, []).append(site)
         if site.subcat:
@@ -56,8 +52,10 @@ def _collect_site_index(sites, include_links=True):
         urls = [site.url] + [a['url'] for a in (site.alternates or [])
                              if isinstance(a, dict) and a.get('url')]
         lst = cat_urls.setdefault(site.category, [])
+        seen = cat_seen.setdefault(site.category, set())
         for u in urls:
-            if u not in lst:
+            if u not in seen:
+                seen.add(u)
                 lst.append(u)
         chl = [c['url'] for c in (site.children or []) if isinstance(c, dict) and c.get('url')]
         if chl:
@@ -357,7 +355,7 @@ def api_nav_link_index(request):
     sites = NavSite.objects.filter(archived_at__isnull=True).order_by(
         F('order').asc(nulls_last=True), 'category', 'name')
     _, cat_urls, cat_child_urls, _, site_map = _collect_site_index(sites)
-    return JsonResponse({'catUrls': cat_urls, 'catChildUrls': cat_child_urls, 'siteMap': site_map},
+    return JsonResponse({'status': 'ok', 'catUrls': cat_urls, 'catChildUrls': cat_child_urls, 'siteMap': site_map},
                         json_dumps_params={'ensure_ascii': False})
 
 
@@ -496,10 +494,8 @@ def api_nav_site_tree(request):
 def api_nav_guest_scope(request):
     """主人后台切换游客页范围：public（全部未隐藏站点）/ builtin（仅内置站点）。
 
-    保存后立即重生成 `nav-public.json`。切换 builtin 前会把当前完整快照
-    备份到 nav/.cache/nav-public-full.json；如果 public 模式下库里没有可见站点
-    （例如本地库只剩隐藏分类里的内置站点），切回 public 时恢复这份完整快照，
-    避免一次范围切换把访客页写成空。
+    保存后立即重生成 `nav-public.json`。任一范围在库里没有可公开站点时直接 400，
+    绝不用旧文件或空快照覆盖访客页。
     """
     if not nav_is_owner(request):
         return JsonResponse({'status': 'error', 'message': '未授权'}, status=403)
@@ -517,50 +513,7 @@ def api_nav_guest_scope(request):
     except Exception as exc:
         logger.warning('切换游客页范围前读取站点失败:%s', exc)
         return JsonResponse({'status': 'error', 'message': f'读取站点失败：{exc}'}, status=500)
-
-    snapshot = Path(settings.BASE_DIR) / 'nav' / 'static' / 'guest' / 'nav-public.json'
-    full_cache = Path(settings.BASE_DIR) / 'nav' / '.cache' / 'nav-public-full.json'
-
-    # 切到内置模式前，先留一份完整快照；已有缓存不覆盖，避免第二次切换把完整版冲掉。
-    if scope == NavPublicConfig.SCOPE_BUILTIN and snapshot.exists():
-        if not full_cache.exists():
-            try:
-                full_cache.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(snapshot, full_cache)
-            except OSError as exc:
-                logger.warning('备份完整游客快照失败(部署目录可能只读):%s', exc)
-    # public 模式下库里没有可见站点：恢复上次完整快照，而不是写空。
-    elif scope == NavPublicConfig.SCOPE_PUBLIC and not payload.get('sites'):
-        if full_cache.exists():
-            cfg = NavPublicConfig.safe_current()
-            cfg.scope = scope
-            cfg.save()
-            snapshot_stale = False
-            try:
-                shutil.copy2(full_cache, snapshot)
-            except OSError as exc:
-                logger.warning('恢复完整游客快照失败(部署目录可能只读):%s', exc)
-                snapshot_stale = True
-            try:
-                cached = json.loads(full_cache.read_text(encoding='utf-8'))
-            except Exception:
-                cached = {}
-            body = {
-                'status': 'success',
-                'scope': scope,
-                'sites': len(cached.get('sites') or []),
-                'categories': len(cached.get('categories') or []),
-                'restored': True,
-            }
-            if snapshot_stale:
-                body['snapshot_stale'] = True
-                body['message'] = '已保存，但当前部署为只读文件系统，访客快照未能写入'
-            return JsonResponse(body)
-        return JsonResponse({
-            'status': 'error',
-            'message': '当前范围没有可公开的站点，已保留现有访客快照',
-        }, status=400)
-    elif not payload.get('sites'):
+    if not payload.get('sites'):
         return JsonResponse({
             'status': 'error',
             'message': '当前范围没有可公开的站点，已保留现有访客快照',
@@ -585,19 +538,11 @@ def api_nav_guest_scope(request):
         logger.warning('切换游客页范围后生成快照失败:%s', exc)
         snapshot_stale = True
 
-    if scope == NavPublicConfig.SCOPE_PUBLIC and not snapshot_stale:
-        try:
-            full_cache.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(snapshot, full_cache)
-        except OSError as exc:
-            logger.warning('保存完整游客快照缓存失败(部署目录可能只读):%s', exc)
-
     body = {
-        'status': 'success',
+        'status': 'ok',
         'scope': scope,
         'sites': len(payload.get('sites') or []),
         'categories': len(payload.get('categories') or []),
-        'restored': False,
     }
     if snapshot_stale:
         body['snapshot_stale'] = True
@@ -612,11 +557,13 @@ def nav_category_order(request):
     if err:
         return err
     items = data.get('order')
-    if not isinstance(items, list) or len(items) > 200:
-        return JsonResponse({'status': 'error', 'message': 'order 须为分类数组(≤200)'}, status=400)
+    if not isinstance(items, list) or not items or len(items) > 200:
+        return JsonResponse({'status': 'error', 'message': 'order 须为非空分类数组(≤200)'}, status=400)
     pairs = _parse_category_order_items(items)
+    if not pairs:
+        return JsonResponse({'status': 'error', 'message': 'order 里没有有效分类名'}, status=400)
     _save_category_order(pairs)
-    return JsonResponse({'status': 'success', 'saved': len(pairs)})
+    return JsonResponse({'status': 'ok', 'saved': len(pairs)})
 
 
 @require_POST
@@ -643,7 +590,13 @@ def api_nav_category_unhide(request):
     if not clean:
         return JsonResponse({'status': 'error', 'message': '没有有效分类名'}, status=400)
     updated = NavCategory.objects.filter(name__in=clean, hidden=True).update(hidden=False)
-    return JsonResponse({'status': 'success', 'updated': updated})
+    if updated:
+        try:
+            from .signals import schedule_snapshot_refresh
+            schedule_snapshot_refresh()   # .update() 不发信号
+        except Exception:
+            pass
+    return JsonResponse({'status': 'ok', 'updated': updated})
 
 
 @require_POST
@@ -659,7 +612,7 @@ def nav_subcat_rename(request):
         return err
     category = str(data.get('category') or '').strip()[:50]
     parent = str(data.get('parent') or '').strip()[:50]
-    new = str(data.get('new') or '').strip()[:50]
+    new = str(data.get('new') or '').strip()
     leaf = str(data.get('leaf') or '').strip()[:50]
     try:
         level = int(data.get('level') or 0)
@@ -667,41 +620,63 @@ def nav_subcat_rename(request):
         level = 0
     if level not in (2, 3) or not category or not parent or not new:
         return JsonResponse({'status': 'error', 'message': '分类/父级/新名称都不能为空'}, status=400)
+    if len(new) > 50:
+        return JsonResponse({'status': 'error', 'message': '名称过长(最多 50 字)'}, status=400)
+    if any(sep in new for sep in NAV_SUBCAT_SEPS):
+        return JsonResponse({'status': 'error', 'message': '名称不能包含分类分隔符'}, status=400)
     if level == 3 and not leaf:
         return JsonResponse({'status': 'error', 'message': '三级分类名不能为空'}, status=400)
     if (level == 2 and new == parent) or (level == 3 and new == leaf):
-        return JsonResponse({'status': 'success', 'renamed': 0})
+        return JsonResponse({'status': 'ok', 'renamed': 0})
 
     rows = list(NavSite.objects.filter(category=category).values_list('pk', 'subcat'))
     updates = {}
+    old_to_new = {}
+    untouched = set()
+    untouched_pairs = set()
     for pk, subcat in rows:
         old_parent, old_leaf = _nav_split_subcat(subcat)
-        if level == 2:
-            if old_parent != parent:
-                continue
-            new_sub = _compose_nav_subcat(new, old_leaf) if old_leaf else new[:50]
-        else:
-            if old_parent != parent or old_leaf != leaf:
-                continue
+        if level == 2 and old_parent == parent:
+            if old_leaf and len(new) + len(NAV_SUBCAT_JOIN) + len(old_leaf) > 50:
+                return JsonResponse({'status': 'error',
+                                     'message': f'名称过长：与「{old_leaf}」组合后超过 50 字上限'}, status=400)
+            new_sub = _compose_nav_subcat(new, old_leaf) if old_leaf else new
+        elif level == 3 and old_parent == parent and old_leaf == leaf:
+            if len(parent) + len(NAV_SUBCAT_JOIN) + len(new) > 50:
+                return JsonResponse({'status': 'error', 'message': '名称过长：与父级组合后超过 50 字上限'}, status=400)
             new_sub = _compose_nav_subcat(parent, new)
-        if new_sub != (subcat or ''):
+        else:
+            untouched.add(subcat or '')
+            untouched_pairs.add((old_parent, old_leaf))
+            continue
+        old_key = subcat or ''
+        old_to_new[old_key] = new_sub
+        if new_sub != old_key:
             updates[pk] = new_sub
     if not updates:
         return JsonResponse({'status': 'error', 'message': '没有找到这个分类，可能已被改名'}, status=404)
 
-    # 目标名已被同层别的分类占用时拒绝,避免静默合并。
-    for _, subcat in rows:
-        old_parent, old_leaf = _nav_split_subcat(subcat)
-        if level == 2:
-            if old_parent == new:
-                return JsonResponse({'status': 'error', 'message': f'二级分类「{new}」已存在'}, status=409)
-        elif old_parent == parent and old_leaf == new:
+    # 改名后多个旧分类塌缩成同一个名字,或撞上未参与改名的同层分类 → 拒绝,绝不静默合并。
+    changed_targets = {v for k, v in old_to_new.items() if v != k}
+    if len(changed_targets) < len([1 for k, v in old_to_new.items() if v != k]):
+        return JsonResponse({'status': 'error', 'message': '改名后多个子分类会重名，请缩短名称'}, status=409)
+    if changed_targets & untouched:
+        return JsonResponse({'status': 'error', 'message': '目标分类已存在'}, status=409)
+    for op, ol in untouched_pairs:
+        if level == 2 and op == new:
+            return JsonResponse({'status': 'error', 'message': f'二级分类「{new}」已存在'}, status=409)
+        if level == 3 and op == parent and ol == new:
             return JsonResponse({'status': 'error', 'message': f'三级分类「{new}」已存在'}, status=409)
 
     with transaction.atomic():
-        for pk, new_sub in updates.items():
-            NavSite.objects.filter(pk=pk).update(subcat=new_sub)
-    return JsonResponse({'status': 'success', 'renamed': len(updates)})
+        NavSite.objects.bulk_update(
+            [NavSite(pk=pk, subcat=new_sub) for pk, new_sub in updates.items()], ['subcat'])
+    try:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
+    except Exception:
+        pass
+    return JsonResponse({'status': 'ok', 'renamed': len(updates)})
 
 
 @require_POST
@@ -719,14 +694,22 @@ def nav_category_rename(request):
     if not old or not new:
         return JsonResponse({'status': 'error', 'message': 'old / new 都不能为空'}, status=400)
     if old == new:
-        return JsonResponse({'status': 'success', 'renamed': 0, 'name': new})
+        return JsonResponse({'status': 'ok', 'renamed': 0, 'name': new})
     if (NavSite.objects.filter(category=new).exists()
             or NavCategory.objects.filter(name=new).exists()):
         return JsonResponse({'status': 'error', 'message': f'分类「{new}」已存在'}, status=409)
-    with transaction.atomic():
-        renamed = NavSite.objects.filter(category=old).update(category=new)
-        NavCategory.objects.filter(name=old).update(name=new)
-    return JsonResponse({'status': 'success', 'renamed': renamed, 'name': new})
+    try:
+        with transaction.atomic():
+            renamed = NavSite.objects.filter(category=old).update(category=new)
+            NavCategory.objects.filter(name=old).update(name=new)
+    except IntegrityError:
+        return JsonResponse({'status': 'error', 'message': f'分类「{new}」已存在'}, status=409)
+    try:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
+    except Exception:
+        pass
+    return JsonResponse({'status': 'ok', 'renamed': renamed, 'name': new})
 
 
 @require_POST
@@ -797,16 +780,29 @@ def nav_site_order(request):
                                  'message': f'order 中有不属于{where}或已休眠的站点'},
                                 status=400)
     with transaction.atomic():
-        pos = 1
+        qs = NavSite.objects.filter(pk__in=ids, archived_at__isnull=True)
+        if category:
+            qs = qs.filter(category=category)
+            if group_scope:
+                qs = qs.filter(subcat=subcat)
+        by_id = {row.pk: row for row in qs}
+        pending = []
+        pos = 0
         for pk in ids:
-            qs = NavSite.objects.filter(pk=pk)
-            if category:
-                qs = qs.filter(category=category, archived_at__isnull=True)
-                if group_scope:
-                    qs = qs.filter(subcat=subcat)
-            if qs.update(order=pos):
-                pos += 1
-    result = {'status': 'success', 'saved': pos - 1, 'scope': category or 'all'}
+            row = by_id.get(pk)
+            if row is None:
+                continue
+            pos += 1
+            row.order = pos
+            pending.append(row)
+        if pending:
+            NavSite.objects.bulk_update(pending, ['order'])
+    try:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
+    except Exception:
+        pass
+    result = {'status': 'ok', 'saved': pos, 'scope': category or 'all'}
     if group_scope:
         result['subcat'] = subcat
     return JsonResponse(result)
@@ -834,20 +830,26 @@ def nav_fetch_meta(request):
                              'message': f'抓取失败:{reason}(可手动填写名称)'}, status=502)
     try:
         # _safe_get:302 到内网也要在跳到那一层时被拦住(裸 requests.get 会自动跟跳)
-        response = _safe_get(url, timeout=8, headers={'User-Agent': _NAV_META_UA})
+        response = _safe_get(url, timeout=8, headers={'User-Agent': _NAV_META_UA}, stream=True)
         response.raise_for_status()
     except Exception as exc:   # 外网失败是常态(墙/证书/超时),提示让用户手填即可
         logger.debug('抓取站点元信息失败 %s:%s', url, exc)
         return JsonResponse({'status': 'error', 'message': '抓取失败:无法访问该网址(可手动填写名称)'}, status=502)
     final_url = response.url or url
     if urlparse(final_url).scheme not in ('http', 'https'):
+        try:
+            response.close()
+        except Exception:
+            pass
         return JsonResponse({'status': 'error', 'message': '仅支持 http/https 网址'}, status=502)
-    meta = _parse_site_meta(final_url, response.content[:400 * 1024])
+    # 只流式读前 400KB(旧代码 response.content 会把几十 MB 直链整包读进内存)
+    body = _read_response_capped(response, NAV_META_READ_MAX)
+    meta = _parse_site_meta(final_url, body)
     # 同一次抓取顺带检测"内容新地址"(旧站放新域名公告之类),零额外请求
-    moved = _parse_moved_urls(final_url, _decode_nav_html(response.content[:NAV_MOVED_READ_MAX]))
+    moved = _parse_moved_urls(final_url, _decode_nav_html(body[:NAV_MOVED_READ_MAX]))
     if moved:
         meta['moved'] = moved
-    meta['status'] = 'success'
+    meta['status'] = 'ok'
     return JsonResponse(meta)
 
 
@@ -863,7 +865,7 @@ def nav_add(request):
     description = (data.get('description') or '').strip()[:200]
     note = _clean_nav_note(data.get('note'))
     site_title = (data.get('site_title') or '').strip()[:200]
-    favicon = (data.get('favicon') or '').strip()[:300]
+    favicon = _clean_nav_favicon(data.get('favicon'))
     icon_text = (data.get('icon_text') or '').strip()[:8]
     icon_color = _clean_icon_color(data.get('icon_color'))
     try:
@@ -887,7 +889,7 @@ def nav_add(request):
     except IntegrityError:
         # exists() 与 create() 之间仍可能被并发请求插入同 URL;唯一约束兜底,别把 500 抛给前端
         return JsonResponse({'status': 'error', 'message': '该网址已在导航中'}, status=400)
-    return JsonResponse({'status': 'success', 'id': obj.id})
+    return JsonResponse({'status': 'ok', 'id': obj.id})
 
 
 @require_POST
@@ -905,7 +907,7 @@ def nav_delete(request):
         return JsonResponse({'status': 'error', 'message': '条目未找到'}, status=404)
     row = dict(_site_row(obj), is_builtin=obj.is_builtin)
     obj.delete()
-    return JsonResponse({'status': 'success', 'site': row})
+    return JsonResponse({'status': 'ok', 'site': row})
 
 
 @require_POST
@@ -929,7 +931,7 @@ def nav_restore(request):
                                      **_site_defaults(item))
     except IntegrityError:
         return JsonResponse({'status': 'error', 'message': '该网址已重新添加,无需恢复'}, status=400)
-    return JsonResponse({'status': 'success', 'id': obj.id})
+    return JsonResponse({'status': 'ok', 'id': obj.id})
 
 
 @require_POST
@@ -958,7 +960,7 @@ def nav_edit(request):
     obj.description = (data.get('description') or '').strip()[:200]
     obj.note = _clean_nav_note(data.get('note'))
     obj.site_title = (data.get('site_title') or '').strip()[:200]
-    obj.favicon = (data.get('favicon') or '').strip()[:300]
+    obj.favicon = _clean_nav_favicon(data.get('favicon'))
     obj.icon_text = (data.get('icon_text') or '').strip()[:8]
     obj.icon_color = _clean_icon_color(data.get('icon_color'))
     try:
@@ -978,7 +980,7 @@ def nav_edit(request):
     except IntegrityError:
         # 同上:唯一 URL 在并发编辑时由数据库兜底
         return JsonResponse({'status': 'error', 'message': '该网址已在导航中'}, status=400)
-    return JsonResponse({'status': 'success', 'id': obj.id})
+    return JsonResponse({'status': 'ok', 'id': obj.id})
 
 
 @require_POST
@@ -1032,11 +1034,12 @@ def nav_move(request):
     obj.category = category
     obj.subcat = _compose_nav_subcat(data.get('subcat'), data.get('subcat2'))
     obj.save(update_fields=['category', 'subcat'])
-    return JsonResponse({'status': 'success', 'id': obj.id,
+    return JsonResponse({'status': 'ok', 'id': obj.id,
                          'category': obj.category, 'subcat': obj.subcat})
 
 
 @require_http_methods(['GET', 'POST'])
+@owner_only
 def api_nav_alt_swap(request):
     """体检篮"试备用"(2026-10-26 点单):GET ?id= 返回该站备用列表;
     POST {id, new_url} 把备用提升为主站,旧主站转入 alternates(可手动换回)。"""
@@ -1131,29 +1134,35 @@ def api_nav_batch(request):
         subcat = _compose_nav_subcat(data.get('subcat'), data.get('subcat2'))
         if not category:
             return JsonResponse({'status': 'error', 'message': '目标大类不能为空'}, status=400)
+        for s in sites:
+            s.category = category
+            s.subcat = subcat
         with transaction.atomic():
-            for s in sites:
-                s.category = category
-                s.subcat = subcat
-                s.save(update_fields=['category', 'subcat'])
+            NavSite.objects.bulk_update(sites, ['category', 'subcat'])
         return JsonResponse({'status': 'ok', 'updated': len(sites)})
     if action == 'tags':
         tags = data.get('tags')
         if not isinstance(tags, list):
             return JsonResponse({'status': 'error', 'message': 'tags 须为数组'}, status=400)
-        clean = [str(t).strip()[:30] for t in tags if str(t).strip()][:20]
+        clean = _clean_nav_tags(tags)
         if not clean:
             return JsonResponse({'status': 'error', 'message': '标签不能为空'}, status=400)
+        for s in sites:
+            # 与单站编辑同一套限制:单标签 <=10 字、每站 <=8 个;合并后超限截断而不是无限增长
+            s.tags = sorted(_clean_nav_tags(list(s.tags or []) + clean))
         with transaction.atomic():
-            for s in sites:
-                s.tags = sorted(set((s.tags or []) + clean))
-                s.save(update_fields=['tags'])
+            NavSite.objects.bulk_update(sites, ['tags'])
         return JsonResponse({'status': 'ok', 'updated': len(sites)})
     if action in ('archive', 'unarchive'):
         on = (action == 'archive')
         with transaction.atomic():
             NavSite.objects.filter(id__in=[s.pk for s in sites]).update(
                 archived_at=timezone.now() if on else None)
+        try:
+            from .signals import schedule_snapshot_refresh
+            schedule_snapshot_refresh()
+        except Exception:
+            pass
         return JsonResponse({'status': 'ok', 'updated': len(sites), 'archived': on})
     if action == 'delete':
         rows = []
@@ -1199,11 +1208,10 @@ def api_nav_hygiene(request):
     """GET:扫描全库可清理项(跟踪参数/尾斜杠/大写 host);POST {items:[{id, from}]} 应用。
     冲突保护:清理后的 URL 若与其他站点重复,该条跳过(去重合并是另一件事,不混进来)。"""
     if request.method == 'GET':
-        all_urls = {}
+        rows = list(NavSite.objects.only('id', 'name', 'url').order_by('id'))
+        all_urls = {s.url: s.id for s in rows}
         items = []
-        for s in NavSite.objects.all().order_by('id'):
-            all_urls[s.url] = s.id
-        for s in NavSite.objects.all().order_by('id'):
+        for s in rows:
             new = _hygiene_url(s.url)
             if new == s.url:
                 continue
@@ -1213,33 +1221,55 @@ def api_nav_hygiene(request):
             all_urls.pop(s.url, None)
             all_urls[new] = s.id
             items.append({'id': s.id, 'name': s.name, 'old': s.url, 'new': new})
-        return JsonResponse({'status': 'ok', 'scanned': len(items) and sum(1 for _ in NavSite.objects.values_list('id')) or 0, 'items': items[:500]})
+        return JsonResponse({'status': 'ok', 'scanned': len(rows), 'items': items[:500]})
     data, err = _json_body(request)
     if err:
         return err
     items = data.get('items')
     if not isinstance(items, list) or not items:
         return JsonResponse({'status': 'error', 'message': '没有要清理的条目'}, status=400)
+    clean_items = items[:500]
+    wanted = []
+    for it in clean_items:
+        if not isinstance(it, dict):
+            continue
+        try:
+            wanted.append(int(it.get('id') or 0))
+        except (TypeError, ValueError):
+            continue
+    by_id = NavSite.objects.in_bulk(wanted)
+    existing_urls = set(NavSite.objects.values_list('url', flat=True))
     applied = 0
+    pending = []
     with transaction.atomic():
-        for it in items[:500]:
+        for it in clean_items:
             if not isinstance(it, dict):
                 continue
             try:
                 sid = int(it.get('id') or 0)
             except (TypeError, ValueError):
                 continue
-            s = NavSite.objects.filter(id=sid).first()
+            s = by_id.get(sid)
             if not s or s.url != it.get('from'):
                 continue   # 页面打开期间数据变过,跳过防误改
             cleaned = _hygiene_url(s.url)
             if cleaned == s.url:
                 continue
-            if NavSite.objects.filter(url=cleaned).exclude(id=s.id).exists():
+            if cleaned in existing_urls and cleaned != s.url:
                 continue   # 清理后会和其他站撞车 → 跳过(去重合并是另一件事)
+            existing_urls.discard(s.url)
+            existing_urls.add(cleaned)
             s.url = cleaned
-            s.save(update_fields=['url'])
+            pending.append(s)
             applied += 1
+        if pending:
+            NavSite.objects.bulk_update(pending, ['url'])
+    if pending:
+        try:
+            from .signals import schedule_snapshot_refresh
+            schedule_snapshot_refresh()
+        except Exception:
+            pass
     return JsonResponse({'status': 'ok', 'applied': applied})
 
 
@@ -1269,6 +1299,7 @@ def _nav_dup_key(url):
 
 
 @require_http_methods(['GET', 'POST'])
+@owner_only
 def api_nav_duplicates(request):
     """重复站点(2026-12-05):GET 按归一化 URL 找库内重复;POST {keep, drop[]} 保留一条、其余休眠。
 
@@ -1319,13 +1350,22 @@ def api_nav_duplicates(request):
         return JsonResponse({'status': 'error', 'message': '保留项网址无法归一化'}, status=400)
     now = timezone.now()
     archived = []
+    pending = []
     with transaction.atomic():
-        for s in NavSite.objects.filter(id__in=drop_ids):
+        for s in NavSite.objects.filter(id__in=drop_ids, archived_at__isnull=True):
             if _nav_dup_key(s.url) != key:
                 continue   # 页面打开期间数据变过:只合并同一个键,绝不误休眠别的站
             s.archived_at = now
-            s.save(update_fields=['archived_at'])
+            pending.append(s)
             archived.append(s.id)
+        if pending:
+            NavSite.objects.bulk_update(pending, ['archived_at'])
+    if pending:
+        try:
+            from .signals import schedule_snapshot_refresh
+            schedule_snapshot_refresh()
+        except Exception:
+            pass
     return JsonResponse({'status': 'ok', 'kept': keep, 'archived': archived})
 
 
@@ -1346,16 +1386,16 @@ def api_nav_click(request):
 
 
 def _nav_order_scope(site):
-    """同一展示分组内的其它站点:大类 +(有二级时)二级,空二级单独一组。"""
-    qs = NavSite.objects.filter(category=site.category)
+    """同一展示分组内的其它站点:大类 +(有二级时)二级,空二级单独一组;休眠站不参与排序。"""
+    qs = NavSite.objects.filter(category=site.category, archived_at__isnull=True)
     qs = qs.filter(subcat=site.subcat) if site.subcat else qs.filter(subcat='')
     return qs.exclude(pk=site.pk)
 
 
 def _nav_order_rows(site):
-    """按当前顺序返回整组(id, order):None 排最后,便于找邻居。"""
+    """按当前顺序返回整组(id, order):None 排最后,便于找邻居;休眠站不参与排序。"""
     from django.db.models import F
-    qs = NavSite.objects.filter(category=site.category)
+    qs = NavSite.objects.filter(category=site.category, archived_at__isnull=True)
     qs = qs.filter(subcat=site.subcat) if site.subcat else qs.filter(subcat='')
     return list(qs.order_by(F('order').asc(nulls_last=True), 'id').values_list('id', 'order'))
 
@@ -1394,10 +1434,10 @@ def nav_site_pin(request):
                 [NavSite(pk=pk, order=(i + 1) * NAV_ORDER_STEP) for i, pk in enumerate(seq)],
                 ['order'])
         site.order = (1 if where == 'top' else len(seq)) * NAV_ORDER_STEP
-        return JsonResponse({'status': 'success', 'order': site.order, 'renumbered': True})
+        return JsonResponse({'status': 'ok', 'order': site.order, 'renumbered': True})
 
     site.save(update_fields=['order'])
-    return JsonResponse({'status': 'success', 'order': site.order})
+    return JsonResponse({'status': 'ok', 'order': site.order})
 
 
 @require_POST
@@ -1421,7 +1461,7 @@ def nav_site_swap(request):
     idx = ids.index(site.pk)
     swap_with = idx - 1 if direction == 'up' else idx + 1
     if swap_with < 0 or swap_with >= len(rows):
-        return JsonResponse({'status': 'success', 'moved': False})
+        return JsonResponse({'status': 'ok', 'moved': False})
 
     orders = {pk: order for pk, order in rows}
     a, b = site.pk, rows[swap_with][0]
@@ -1440,4 +1480,9 @@ def nav_site_swap(request):
         else:
             NavSite.objects.filter(pk=a).update(order=ob)
             NavSite.objects.filter(pk=b).update(order=oa)
-    return JsonResponse({'status': 'success', 'moved': True})
+    try:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
+    except Exception:
+        pass
+    return JsonResponse({'status': 'ok', 'moved': True})

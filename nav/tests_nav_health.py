@@ -252,8 +252,7 @@ class NavClickStatTests(TestCase):
         data-site-item + data-id → 选择器全页零匹配,端点从未被前端调用,click_count 恒 0,
         「按常用度排序」空转;测试直接 POST 端点所以一直全绿。两边属性名必须一致。"""
         NavSite.objects.create(name='S', url='https://s.com', category='设计资源')
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('js/nav-sites.js'))
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         ai_js = _find_ai_js()
         self.assertRegex(html, r'data-site-item data-id="\d+"')       # 卡片包装侧(模板)
         self.assertIn("closest('[data-site-item]')", ai_js)           # 委托侧(已拆到 find-ai.js)
@@ -383,8 +382,7 @@ class NavLinkBatchQueueTests(TestCase):
         self.assertIsNone(self.slow.last_check_at)      # 端点这层也没落库
 
     def _page(self):
-        return (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+        return self.client.get(reverse('nav_sites')).content.decode('utf-8')
 
     def test_card_exposes_check_timestamp(self):
         """卡片要带 data-check-at 且是 Unix 秒(续测靠它判断"这条已测过");没测过的输出空串
@@ -418,8 +416,7 @@ class NavLinkBatchQueueTests(TestCase):
 
     def test_legacy_300_truncation_removed(self):
         """旧行为把 300 条之外的直接丢掉;分批后不许再截断。"""
-        html = self._page()
-        self.assertNotIn('urls.slice(0, 300)', html)
+        self.assertNotIn('urls.slice(0, 300)', _lt_js())
 
     def test_frontend_renders_skipped_as_not_tested(self):
         lt_js = _lt_js()
@@ -443,8 +440,7 @@ class NavHealthBasketTests(TestCase):
     """体检篮(叼走死链)+ 健康总览 + 点击热力 + Alt+1~9 直达 + 桌宠朗读:契约双源断言。"""
 
     def test_page_marks(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('js/nav-sites.js'))
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         # 抽屉与顶栏入口
         for frag in ('id="navBasketDrawer"', 'id="navBasketBtn"', 'id="navBasketCount"',
                      'id="navBasketList"', 'id="navHealthList"',
@@ -573,14 +569,13 @@ class NavBatchHygieneOldestTests(TestCase):
                       'navBulkToggle', 'site-bulk-check', 'navMsGoOpen', 'navMsGoStar',
                       'navMsGoCopy', 'navMsGoAll', 'navMsMoreBtn', 'navMsMore', 'ms-more-panel'):
             self.assertIn(frag, js, frag)
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('js/nav-sites.js'))
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         for frag in ('id="navBatchUrls"', 'js/batch.js', 'id="ltOldest"', '最旧 50 条', 'id="navHygieneTabBtn"', 'id="navHygieneList"', 'id="navBulkToggle"'):
             self.assertIn(frag, html, frag)
         lt = _lt_js()
         for frag in ('ltOldest', "data-check-at"):
             self.assertIn(frag, lt, frag)
-        self.assertIn('shiftKey', html)   # 一键三开在主脚本
+        self.assertIn('shiftKey', static_text('js/nav-sites.js'))   # 一键三开在主脚本
 
 
 class NavLinkAiPanelTests(TestCase):

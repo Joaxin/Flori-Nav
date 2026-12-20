@@ -34,6 +34,8 @@ from .tests_nav_common import (
     nav_text,
     read_text,
     static_text,
+    cached_owner_page_html,
+    cached_guest_page_html,
     strip_js_comments,
     strip_css_comments,
     strip_html_comments,
@@ -376,7 +378,7 @@ class NavSiteTests(TestCase):
         # 内置站点现在平铺(无二级分类),目录里的 toc-sub 需要一个带小分类的站点
         NavSite.objects.create(name='测试', url='https://toc.example', category='测试分类', subcat='子类')
         response = self.client.get(reverse('nav_sites'))
-        page = response.content.decode('utf-8') + static_text('js/nav-sites.js')
+        page = response.content.decode('utf-8')
         # 左侧目录:每个分类一个锚点 + 与分组 id 对应
         self.assertContains(response, 'id="navToc"')
         self.assertContains(response, 'href="#navCat1"')
@@ -432,20 +434,21 @@ class NavSiteTests(TestCase):
         self.assertNotContains(response, 'id="navSiteOrderBar"')
         self.assertContains(response, 'data-site-item data-id=')
         # 布局美化 A+B+C:目录 scroll-spy 高亮(JS 在 stars-filter.js)/ 首字母图标兜底 / 搜索空状态
-        self.assertIn('navTocSpy', _stars_js())
+        stars_js = _stars_js()
+        self.assertIn('navTocSpy', stars_js)
         # 样式已外置到 css/nav-sites.css(2026-11-07):断言目标改为静态文件
-        self.assertIn('.nav-toc a.active', static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))   # 样式已外置到 static/css
-        self.assertIn('navFavFail', page)
-        self.assertIn('fav-letter', page)
+        self.assertIn('.nav-toc a.active', _css('css/nav-sites.css'))   # 样式已外置到 static/css
+        self.assertIn('navFavFail', stars_js)
+        self.assertIn('fav-letter', stars_js)
         self.assertContains(response, 'id="navNoResult"')
         # 顶部两行合并:搜索引擎框与星标/最近 chips 同行 + 折叠箭头悬停弱化
         self.assertContains(response, 'id="navQuickRow"')
-        self.assertIn('.cheve, .toc-cheve { opacity: 0;', static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+        self.assertIn('.cheve, .toc-cheve { opacity: 0;', _css('css/nav-sites.css'))
         # 三种布局的 URL 显隐全部受"显示详细网址"开关控制(紧凑列表曾常显,是回归)
         self.assertIn('.nav-hub.lyr-list .site-card .site-url { display: none; }',
-                      static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+                      _css('css/nav-sites.css'))
         self.assertIn('.nav-hub.lyr-list.show-url .site-card .site-url',
-                      static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+                      _css('css/nav-sites.css'))
         # 添加站点弹窗:多 tab 完整表单 + 小分类按大类联动数据
         self.assertIn('sfAddTab', page)
         self.assertIn('siteFormPanes', page)
@@ -458,7 +461,7 @@ class NavSiteTests(TestCase):
         # #5:目录齿轮从标题旁移除;目录显隐/形态/样式/层级显隐并入主设置抽屉「布局 → 目录」,
         # 控件 id(#tocSettingsMenu 容器及各开关)保留,绑定不受影响。
         self.assertNotContains(response, 'id="tocSettingsBtn"')
-        self.assertIn('navTocCollapsed', page)
+        self.assertIn('navTocCollapsed', static_text('js/nav-sites.js'))
         self.assertContains(response, 'id="tocSettingsMenu"')
         self.assertIn('tocExpandSubs', page)
         self.assertIn('tocCollapseSubs', page)
@@ -1127,8 +1130,7 @@ class NavThreeLevelGroupTests(TestCase):
         self.assertIsNone(g['tree'])
         self.assertEqual([('', 1), ('欧洲', 1)],
                          [(sub, len(sites)) for sub, sites in g['items']])
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertNotIn('class="nav-sub2 mb-2"', html)   # 没有 leaf 块(裸 'nav-sub2' 会被 CSS/JS 命中)
 
     def test_parent_without_leaf_is_direct_group(self):
@@ -1180,16 +1182,14 @@ class NavThreeLevelGroupTests(TestCase):
         for i, name, _ in g['sub_links']:
             node = next(n for n in g['tree'] if n['parent'] == name)
             self.assertTrue(node['anchor'].endswith('_%d' % i), node['anchor'])
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn(f'id="{g["tree"][0]["anchor"]}"', html)
         self.assertIn(f'href="#{g["tree"][0]["anchor"]}"', html)
 
     def test_leaf_blocks_carry_full_subcat_for_collapse_state(self):
         NavSite.objects.create(name='L1', url='https://l1.example', category='自定义',
                                subcat='物流 > 空运')
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('data-collapse-id="自定义/物流"', html)
         self.assertIn('data-collapse-id="自定义/物流 / 空运"', html)
 
@@ -1277,7 +1277,7 @@ class NavMoveTests(TestCase):
 
     def test_move_to_category_clears_subcat(self):
         resp = self._post_json('api_nav_move', {'id': NavSite.objects.get().id, 'category': '国内大模型'})
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
         obj = NavSite.objects.get()
         self.assertEqual('国内大模型', obj.category)
         self.assertEqual('', obj.subcat)
@@ -1287,7 +1287,7 @@ class NavMoveTests(TestCase):
                                 data=_json.dumps({'id': NavSite.objects.get().id,
                                                    'category': '国内大模型', 'subcat': '配色'}),
                                 content_type='application/json')
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
         obj = NavSite.objects.get()
         self.assertEqual('国内大模型', obj.category)
         self.assertEqual('配色', obj.subcat)
@@ -1363,10 +1363,9 @@ class NavRestoreTests(TestCase):
 
     def test_page_wires_undo_action(self):
         """契约:删除回调真的引用撤销端点,提示条带动作按钮(不是只删不给回)。"""
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('/api/nav/restore/', html)
-        self.assertIn('nav-toast-act', html)
+        self.assertIn('nav-toast-act', static_text('js/nav-sites.js'))
 
 
 class NavTagsTests(TestCase):
@@ -1435,8 +1434,7 @@ class NavTagsTests(TestCase):
     def test_card_renders_tags_for_search_and_chips(self):
         NavSite.objects.create(name='C', url='https://c.example', category='自定义',
                                description='desc', tags=['设计素材'])
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         # data-tags 用 JSON 数组(2026-10-16 起):空格分隔无法表示含空格标签("设计 素材"),
         # 单引号包属性 + Django 自动转义,前端 JSON.parse
         self.assertIn("""data-tags='["设计素材"]'""", html)
@@ -1459,20 +1457,21 @@ class NavTagCloudTests(TestCase):
         from .views import _seed_nav_sites
         _seed_nav_sites()
 
-    def _page(self):
-        # 标签云/过滤/星标 JS 已拆到 stars-filter.js(第五刀):断言目标改为"浏览器实际加载的全部内容"
-        return (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+    def _html(self):
+        return self.client.get(reverse('nav_sites')).content.decode('utf-8')
+
+    def _js(self):
+        return _stars_js()
 
     def test_card_data_tags_is_json_array(self):
         """含空格标签必须原样保住(旧空格分隔会把它拆成两个标签)。"""
         NavSite.objects.create(name='C', url='https://c.example', category='自定义',
                                tags=['设计 素材', '免费'])
-        html = self._page()
+        html = self._html()
         self.assertIn("""data-tags='["设计 素材","免费"]'""", html)
 
     def test_page_renders_tag_cloud_panel(self):
-        html = self._page()
+        html = self._html()
         for frag in ('id="navTagCloudList"', 'id="navTagSelCount"', 'id="navTagClearBtn"',
                      'id="navTagFilterMenu"', 'id="navTagFilterBtn"',
                      'data-bs-auto-close="outside"'):
@@ -1480,49 +1479,50 @@ class NavTagCloudTests(TestCase):
         self.assertIn('多选 = 同时满足', html)
 
     def test_cloud_functions_and_state_exist(self):
-        html = self._page()
+        js = self._js()
         for frag in ('const navSelectedTags = new Set();', 'function navTagToggle(t)',
                      'function navTagClear()', 'function navTagCloudData()',
                      'function navTagCloudRender()', 'function navTagCloudSync()'):
-            self.assertIn(frag, html)
+            self.assertIn(frag, js)
 
     def test_filter_combines_search_words_and_selected_tags(self):
         """组合过滤核心:搜索词 AND 已选标签,任一非空即进入过滤态。"""
-        html = self._page()
-        self.assertIn('const filtering = words.length > 0 || sel.length > 0;', html)
-        self.assertIn("$('.nav-hub').toggleClass('searching', filtering);", html)
-        self.assertIn('navFilterHits(idx.items, words[w]', html)
-        self.assertIn('if (!hits) hits = new Array(idx.items.length).fill(true);', html)
-        self.assertIn('if (hits[i] && idx.items[i].tags.indexOf(tag) < 0) hits[i] = false;', html)
-        self.assertIn('const noHit = filtering && visible === 0;', html)
-        self.assertIn("$('#navNoResult').toggleClass('d-none', !noHit);", html)
+        js = self._js()
+        self.assertIn('const filtering = words.length > 0 || sel.length > 0;', js)
+        self.assertIn("$('.nav-hub').toggleClass('searching', filtering);", js)
+        self.assertIn('navFilterHits(idx.items, words[w]', js)
+        self.assertIn('if (!hits) hits = new Array(idx.items.length).fill(true);', js)
+        self.assertIn('if (hits[i] && idx.items[i].tags.indexOf(tag) < 0) hits[i] = false;', js)
+        self.assertIn('const noHit = filtering && visible === 0;', js)
+        self.assertIn("$('#navNoResult').toggleClass('d-none', !noHit);", js)
 
     def test_search_words_are_split_with_and(self):
-        html = self._page()
-        self.assertIn('const words = q ? q.split(/\\s+/).filter(Boolean) : [];', html)
+        js = self._js()
+        self.assertIn('const words = q ? q.split(/\\s+/).filter(Boolean) : [];', js)
 
     def test_index_parses_tags_json(self):
-        html = self._page()
-        self.assertIn("tags = JSON.parse(this.getAttribute('data-tags') || '[]');", html)
+        js = self._js()
+        self.assertIn("tags = JSON.parse(this.getAttribute('data-tags') || '[]');", js)
 
     def test_legacy_fill_channel_removed(self):
         """旧通道(navTagFill 填搜索框 / navRenderTagMenu 下拉)必须彻底移除,别留两套。"""
-        html = self._page()
-        self.assertNotIn('navTagFill', html)
-        self.assertNotIn('navRenderTagMenu', html)
+        js = self._js()
+        self.assertNotIn('navTagFill', js)
+        self.assertNotIn('navRenderTagMenu', js)
 
     def test_tag_cloud_self_cleans_stale_selection(self):
-        html = self._page()
-        self.assertIn('navSelectedTags.forEach(function(t) { if (!alive.has(t)) { navSelectedTags.delete(t); pruned = true; } });', html)
-        self.assertIn('if (pruned) navApplyFilter();', html)
+        js = self._js()
+        self.assertIn('navSelectedTags.forEach(function(t) { if (!alive.has(t)) { navSelectedTags.delete(t); pruned = true; } });', js)
+        self.assertIn('if (pruned) navApplyFilter();', js)
 
     def test_tag_cloud_css_and_toggle_binding(self):
-        html = self._page()
-        self.assertIn('.tagcloud-item.on { background: var(--nav-accent, #5850ec);', html)
-        self.assertIn("$('#navTagFilterMenu').on('show.bs.dropdown', navTagCloudRender);", html)
-        self.assertIn("$('#navTagClearBtn').on('click', function(e) { e.stopPropagation(); navTagClear(); });", html)
+        js = self._js()
+        css = static_text('css/nav-sites.css')
+        self.assertIn('.tagcloud-item.on { background: var(--nav-accent, #5850ec);', css)
+        self.assertIn("$('#navTagFilterMenu').on('show.bs.dropdown', navTagCloudRender);", js)
+        self.assertIn("$('#navTagClearBtn').on('click', function(e) { e.stopPropagation(); navTagClear(); });", js)
         # 顶栏按钮有选中时亮起:关掉面板也看得见过滤生效中
-        self.assertIn("$('#navTagFilterBtn').toggleClass('btn-primary', !!n).toggleClass('btn-outline-secondary', !n);", html)
+        self.assertIn("$('#navTagFilterBtn').toggleClass('btn-primary', !!n).toggleClass('btn-outline-secondary', !n);", js)
 
     def test_dropdown_shim_fires_show_event(self):
         """标签云面板靠 'show.bs.dropdown' 懒渲染 → shim 的 dropdown 必须派发该事件。
@@ -1553,9 +1553,7 @@ class NavFilterIndexTests(TestCase):
     """
 
     def _page(self):
-        # 标签云/过滤/星标 JS 已拆到 stars-filter.js(第五刀):断言目标改为"浏览器实际加载的全部内容"
-        return (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        return _stars_js()
 
     def test_index_functions_exist(self):
         html = self._page()
@@ -1580,15 +1578,19 @@ class NavFilterIndexTests(TestCase):
         高亮在 stars-filter.js(nav-search.js 的 highlight 是下拉选中态,不是关键词标记);
         空态推荐同样在 stars-filter.js,挂到模板 #navNoResultRecs。
         """
-        html = self._page()
+        js = self._page()
         for frag in ("mark.className = 'nav-search-mark'",
                      "document.createElement('mark')",
                      'function navHighlightCard(card, re)',
                      "'.site-title', '.site-meta', '.site-desc', '.site-url', '.site-tagchip'",
                      'function navEmptyRecs()', 'function navRenderEmptyRecs(show)',
-                     'navRenderEmptyRecs(noHit)',
-                     'id="navNoResultRecs"', '.nav-search-mark', '.nav-empty-rec'):
-            self.assertIn(frag, html)
+                     'navRenderEmptyRecs(noHit)'):
+            self.assertIn(frag, js)
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        self.assertIn('id="navNoResultRecs"', html)
+        css = static_text('css/nav-sites.css')
+        for frag in ('.nav-search-mark', '.nav-empty-rec'):
+            self.assertIn(frag, css)
 
     def test_snapshot_restore_contract(self):
         """快照还原契约:Map 按元素记录、清空 forEach 还原后释放,不许改回 :visible 判断。"""
@@ -1678,12 +1680,10 @@ class NavArchiveTests(TestCase):
         return json.loads(m.group(1)) if m else {}
 
     def test_archive_hides_the_card_and_every_derived_list(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('data-url="https://sleep.example"', html)      # 改前:卡片在分类里
         self.assertEqual(200, self._post({'id': self.slow.id, 'on': True}).status_code)
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         # 归档清单段自身按新面板契约渲染 data-id/data-url/data-name/data-cat;
         # 主列表隐藏断言剔除该段,只查分类主区(派生数据仍由下方两个 island 断言兜底)
         arch_start = html.find('<div id="navArchiveList">')
@@ -1720,8 +1720,7 @@ class NavArchiveTests(TestCase):
         obj = NavSite.objects.get(pk=self.slow.pk)
         self.assertIsNone(obj.archived_at)
         self.assertFalse(obj.is_archived)
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('data-url="https://sleep.example"', html)
         self.assertNotIn('休眠中(1)', html)
 
@@ -1780,8 +1779,7 @@ class NavArchiveTests(TestCase):
     def test_frontend_contract(self):
         # 先休眠一条:休眠行是 {% for %} 渲染的,库里没有休眠站时页面只有 {% empty %} 提示
         self._post({'id': self.slow.id, 'on': True})
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8')
-                + static_text('css/nav-sites.css') + static_text('js/nav-sites.js') + _stars_js())
+        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         m = re.search(r'<script id="navHealthUrls" type="application/json">(.*?)</script>', html, re.S)
         self.assertIn('"archive": "%s"' % reverse('api_nav_archive'), m.group(1))
         for frag in ('id="navArchiveWrap"', 'id="navArchiveQ"', 'arch-wake', 'navArchiveTitle',
@@ -1907,7 +1905,7 @@ class NavSubcatRenameTests(TestCase):
         self.assertEqual('P > L2', NavSite.objects.get(name='子二').subcat)
 
 
-class NavContextMenuContractTests(TestCase):
+class NavContextMenuContractTests(SimpleTestCase):
     """卡片右键菜单(2026-11-10 起;2026-11-13 收口成唯一一套 card-menu.js)。
 
     约定:动作复用现有 .site-edit / .site-del 的 click 处理器,不另写一套编辑/删除逻辑;
@@ -1959,7 +1957,7 @@ class NavContextMenuContractTests(TestCase):
         self.assertIn('max-height: calc(100vh - 16px)', css)
 
 
-class NavSearchBangContractTests(TestCase):
+class NavSearchBangContractTests(SimpleTestCase):
     """搜索前缀(2026-11-10):/g 关键词、!bd 关键词直接换引擎,不改用户已选引擎。"""
 
     def test_js_parses_bang_prefix(self):
@@ -2044,14 +2042,14 @@ class NavInlineSiteSortContractTests(TestCase):
         _seed_nav_sites()
 
     def test_category_menu_has_sort_entry_and_script(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertIn('data-cat-act="sort"', html)
         self.assertIn('排序本分类站点', html)
         self.assertIn('js/nav-site-sort.js', html)
         # 分类标题旁直接露拖拽按钮(访客态不渲染)
         self.assertIn('nav-cat-sort', html)
         self.assertIn('排序这个分类', html)
-        guest = self.client.get('/nav/guest/').content.decode('utf-8')
+        guest = cached_guest_page_html()
         self.assertNotIn('nav-cat-sort', guest)
 
     def test_js_contract_is_group_scoped_and_lazy_aware(self):
@@ -2132,7 +2130,7 @@ class NavMaintenanceSiteTreeContractTests(TestCase):
         _seed_nav_sites()
 
     def test_owner_has_three_level_cascade_and_tree_config(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         for frag in ('id="siteOrderCatSelect"', 'id="siteOrderGroupSelect"',
                      'id="siteOrderLeafSelect"', 'id="siteOrderScopeHint"',
                      'id="siteOrderHiddenTip"', '/api/nav/site-tree/',
@@ -2153,7 +2151,7 @@ class NavMaintenanceSiteTreeContractTests(TestCase):
         self.assertIn('if (IS_GUEST) {', js)
 
 
-class NavDragAutoSaveContractTests(TestCase):
+class NavDragAutoSaveContractTests(SimpleTestCase):
     """拖拽即存(2026-11-10):松手后自动保存,失败按拖前快照回滚。"""
 
     def test_js_debounces_and_autosaves(self):
@@ -2414,7 +2412,7 @@ class SparseOrderTests(TestCase):
         self.assertLessEqual(NAV_SITE_ORDER_MAX, 500)
 
 
-class ComposeSubcatTests(TestCase):
+class ComposeSubcatTests(SimpleTestCase):
     """二级/三级 → 存储串。"""
 
     def test_parent_and_leaf_joined(self):
@@ -2522,7 +2520,7 @@ class Subcat3RenderTests(TestCase):
         self.assertIn('视频 / 图生视频', html)      # navCatSubs JSON 里带完整串,前端再拆两级
 
 
-class NavDupKeyTests(TestCase):
+class NavDupKeyTests(SimpleTestCase):
     def test_same_page_different_spelling(self):
         a = _nav_dup_key('https://example.com/a')
         for variant in ('http://example.com/a/', 'https://www.example.com/a/',
@@ -2889,7 +2887,7 @@ class LinkFixPermissionTests(TestCase):
                                               'name': '权限站改'}]},
                      HTTP_X_NAV_WRITE_TOKEN=self.TOKEN)
         self.assertEqual(200, resp.status_code)
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
 
 
 class LinkFixValidationTests(TestCase):
@@ -3030,7 +3028,7 @@ class LinkFixSnapshotTests(TestCase):
         self.assertEqual('快照站', site.name)
 
 
-class LinkFixGuestGateTests(TestCase):
+class LinkFixGuestGateTests(SimpleTestCase):
     """访客闸门白名单是 GET 只读清单;本端点不得出现在 GUEST_PUBLIC_GET 段内。"""
 
     def test_not_in_guest_public_get_whitelist(self):

@@ -4,16 +4,16 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import (_NAV_META_UA, _clean_nav_children, _clean_nav_tags, _guard_public_url,
-                             _json_body, _normalize_nav_url, logger)
-from django.views.decorators.http import require_POST, require_http_methods
+from .views_nav_base import (_NAV_META_UA, _clean_nav_children, _clean_nav_tags,
+                             _follow_public_redirects, _json_body, _normalize_nav_url, logger)
+from django.views.decorators.http import require_POST
 
-from .models import NavSite, NavCategory, NavTool, NavAiConfig
+from .models import NavSite
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.conf import settings
-from django.http import HttpResponse, JsonResponse
+from django.http import JsonResponse
 from django.utils import timezone
-from html import unescape as _html_unescape, escape as _html_escape
+from html import unescape as _html_unescape
 from urllib.parse import urlparse, urljoin
 import re
 import requests
@@ -211,33 +211,18 @@ def _nav_check_link(url, proxy, timeout=None):
               'allow_redirects': False, 'stream': True}
     if proxy:
         kwargs['proxies'] = {'http': proxy, 'https': proxy}
-    current, hops, exhausted, resp = url, 0, False, None
     try:
-        while True:
-            try:
-                _guard_public_url(current)
-            except ValueError as exc:
-                # 拦截不是"测活失败":单列 blocked,前端可按"已拦截"提示,也不写体检记录
-                if resp is not None:
-                    resp.close()
-                entry['error'] = str(exc)
-                entry['blocked'] = True
-                entry['verdict'] = 'blocked'
-                entry['ms'] = int((time.perf_counter() - started) * 1000)
-                return entry
-            resp = requests.get(current, **kwargs)
-            if not 300 <= resp.status_code < 400:
-                break
-            # 只认字符串 Location:没有/形状不对就是"跳转无目标",浏览器里同为白页
-            location = resp.headers.get('Location') if hasattr(resp.headers, 'get') else ''
-            if not isinstance(location, str) or not location.strip():
-                break
-            if hops >= NAV_LINK_REDIRECT_MAX:
-                exhausted = True
-                break
-            resp.close()
-            hops += 1
-            current = urljoin(current, location.strip())
+        try:
+            resp, current, _hops, exhausted = _follow_public_redirects(
+                url, lambda current: requests.get(current, **kwargs),
+                NAV_LINK_REDIRECT_MAX, allow_fake_ip=bool(proxy))
+        except ValueError as exc:
+            # 拦截不是"测活失败":单列 blocked,前端可按"已拦截"提示,也不写体检记录
+            entry['error'] = str(exc)
+            entry['blocked'] = True
+            entry['verdict'] = 'blocked'
+            entry['ms'] = int((time.perf_counter() - started) * 1000)
+            return entry
         try:
             code = resp.status_code
             entry['status'] = code
@@ -361,7 +346,7 @@ def nav_link_check(request):
         # 落库失败不影响这一轮的测活结果给用户(角标少更新一次而已)
         logger.warning('体检结果落库失败:%s', exc)
     accuracy, env_suspect = _nav_batch_accuracy(results)
-    return JsonResponse({'status': 'success', 'results': results,
+    return JsonResponse({'status': 'ok', 'results': results,
                          'accuracy': accuracy, 'environment_suspect': env_suspect})
 
 
@@ -500,7 +485,7 @@ def nav_link_adopt(request):
     obj.alternates = _clean_nav_children(
         (obj.alternates or []) + [{'name': name, 'url': url}])
     obj.save(update_fields=['alternates'])   # 同上:别顺手把旧的 click_count 写回去
-    return JsonResponse({'status': 'success', 'id': obj.id, 'alternates': obj.alternates})
+    return JsonResponse({'status': 'ok', 'id': obj.id, 'alternates': obj.alternates})
 
 
 NAV_LINK_FIX_MAX = 50   # 链接修复单批条数上限
@@ -534,7 +519,14 @@ def nav_link_fix(request):
             status=400)
     overwrite = bool(data.get('overwrite', False))
 
-    existing = {site.id: site for site in NavSite.objects.all()}
+    wanted_ids = set()
+    for raw in raw_items:
+        if isinstance(raw, dict):
+            try:
+                wanted_ids.add(int(raw.get('id')))
+            except (TypeError, ValueError):
+                pass
+    existing = NavSite.objects.in_bulk(wanted_ids)
     batch_targets = {}   # 本批次已占用的新网址 → 先到先得
     results = []
     updated = 0
@@ -589,6 +581,8 @@ def nav_link_fix(request):
                 if field not in raw:
                     continue
                 new_val = _link_fix_text(raw, field, limit)
+                if field in ('name', 'category') and not new_val:
+                    continue                    # 名称/大类不允许被空串清掉(尤其是 overwrite 模式)
                 old_val = getattr(obj, field) or ''
                 if overwrite or not old_val:
                     if new_val != old_val:
@@ -621,5 +615,5 @@ def nav_link_fix(request):
         updated += 1
         results.append(result)
 
-    return JsonResponse({'status': 'success', 'updated': updated, 'failed': failed, 'results': results})
+    return JsonResponse({'status': 'ok', 'updated': updated, 'failed': failed, 'results': results})
 

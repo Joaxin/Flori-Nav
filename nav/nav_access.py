@@ -23,7 +23,6 @@ from urllib.parse import urlparse
 
 from django.conf import settings
 from django.http import JsonResponse
-from django.shortcuts import render
 from .page_cache import render_nav_page
 from django.views.decorators.http import require_POST
 
@@ -65,16 +64,6 @@ def _public_snapshot_path():
     return Path(settings.BASE_DIR) / 'nav' / 'static' / 'guest' / 'nav-public.json'
 
 
-def _load_public_snapshot():
-    """读公开快照,不碰数据库。文件缺失/损坏时返回空结构,访客页显示空态。"""
-    try:
-        with open(_public_snapshot_path(), 'r', encoding='utf-8') as fp:
-            data = json.load(fp)
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
-
-
 def _guest_site_row(site, index):
     """快照字段 → 自用版卡片模板需要的字段。
 
@@ -92,12 +81,15 @@ def _guest_site_row(site, index):
     row['check_failed'] = False
     row['check_tip'] = ''
     row['created_at'] = None
-    row['host'] = urlparse(row.get('url') or '').netloc
-    favicon = (row.get('favicon') or '').strip()
     try:
-        hostname = urlparse(row.get('url') or '').hostname or ''
+        parsed_url = urlparse(row.get('url') or '')
+        hostname = parsed_url.hostname or ''
     except ValueError:
         hostname = ''
+    # 与 NavSite.host 同口径:hostname(不含端口)且去掉 www.
+    row['host'] = hostname[4:] if hostname.startswith('www.') else hostname
+    raw_fav = row.get('favicon')
+    favicon = raw_fav.strip() if isinstance(raw_fav, str) else ''
     # 与 NavSite.fav_url 同一套两级来源:快照里的 favicon 大多为空(主人页靠
     # favicon.im 现取),访客行必须自己补上，否则卡片只剩站名没有图标。
     row['fav_url'] = favicon or (
@@ -116,13 +108,15 @@ def _split_guest_subcat(name):
     for sep in GUEST_SUBCAT_SEPS:
         if sep in name:
             parent, leaf = name.split(sep, 1)
-            return parent.strip(), leaf.strip()
+            parent, leaf = parent.strip(), leaf.strip()
+            if parent and leaf:
+                return parent, leaf
     return name, ''
 
 
 def _guest_subcat_tree(subs, group_index):
     """与 nav.views_nav_sites._build_subcat_tree 同一套两级/三级的展示结构。"""
-    if not any(sep in s for s in subs if s for sep in GUEST_SUBCAT_SEPS):
+    if not any(_split_guest_subcat(s)[1] for s in subs if s):
         return None
     parents = {}
     for s in sorted(k for k in subs if k):
@@ -257,7 +251,7 @@ def nav_login(request):
     token = _nav_write_token()
     if not token:
         # 没配令牌 = 本来就不分角色,告诉前端"重新打开就是自用版",别让人以为密码错了
-        return JsonResponse({'status': 'success', 'owner': True, 'token_required': False})
+        return JsonResponse({'status': 'ok', 'owner': True, 'token_required': False})
 
     supplied = ''
     if 'application/json' in (request.content_type or ''):
@@ -275,7 +269,7 @@ def nav_login(request):
     if not _token_eq(supplied, token):
         return JsonResponse({'status': 'error', 'message': '密码不对'}, status=403)
 
-    response = JsonResponse({'status': 'success', 'owner': True})
+    response = JsonResponse({'status': 'ok', 'owner': True})
     response.set_cookie(NAV_WRITE_TOKEN_COOKIE, token,
                         max_age=NAV_WRITE_TOKEN_MAX_AGE,
                         httponly=True,              # 前端不读它,只给服务端认人
@@ -287,6 +281,6 @@ def nav_login(request):
 @require_POST
 def nav_logout(request):
     """退出主人态:清 cookie,回到访客视图(网址仍然不变)。"""
-    response = JsonResponse({'status': 'success', 'owner': False})
+    response = JsonResponse({'status': 'ok', 'owner': False})
     response.delete_cookie(NAV_WRITE_TOKEN_COOKIE)
     return response

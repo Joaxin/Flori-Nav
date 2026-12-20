@@ -10,11 +10,12 @@ import pathlib
 import re
 
 from django.conf import settings
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 
 from .models import NavSite
-from .tests_nav_common import nav_text, static_text
+from .tests_nav_common import (cached_guest_page_html, cached_owner_page_html,
+                               nav_text, static_text)
 
 
 class NavCardMarkupTests(TestCase):
@@ -175,7 +176,7 @@ class NavCardMarkupTests(TestCase):
         self.assertIn("if (tocStyleSaved === 'cards')", js)
 
 
-class SearchBoxMarkupTests(TestCase):
+class SearchBoxMarkupTests(SimpleTestCase):
     """超级搜索框(2026-11-13):站内过滤与全网搜索合成一个入口。
 
     旧结构是 Bootstrap input-group 四段拼接(引擎 select | 输入 | 紫方块 | 尾巴的「+」),
@@ -294,12 +295,12 @@ class ExportNestingTests(TestCase):
 
 class AddSiteKeepOpenTests(TestCase):
     def test_keep_open_control_exists(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertIn('id="addSiteKeepOpen"', html)
         self.assertIn('保存后继续添加', html)
         self.assertIn('addSiteKeepOpen', static_text('js/nav-sites.js'))
 
-class CardVirtualizationTests(TestCase):
+class CardVirtualizationTests(SimpleTestCase):
     def test_offscreen_cards_skip_rendering(self):
         css = static_text('css/nav-sites.css')
         self.assertIn('content-visibility: auto', css)
@@ -309,12 +310,12 @@ class CardVirtualizationTests(TestCase):
 
 class NoLeakedTemplateSyntaxTests(TestCase):
     def test_page_has_no_raw_template_markers(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertNotIn('{#', html)
         self.assertNotIn('{%', html)
         self.assertNotIn('{{', html)
 
-class ScrollLockShiftTests(TestCase):
+class ScrollLockShiftTests(SimpleTestCase):
     def test_scrollbar_gutter_reserved(self):
         css = static_text('css/nav-sites.css')
         self.assertIn('scrollbar-gutter: stable', css)
@@ -327,7 +328,7 @@ class ScrollLockShiftTests(TestCase):
 
 class CardMenuTests(TestCase):
     def test_right_click_menu_replaces_drag(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         js = static_text('js/card-menu.js')
         self.assertIn('js/card-menu.js', html)
         self.assertIn('navCardMenu', js)
@@ -347,7 +348,7 @@ class UrlDisplayAndImportDescTests(TestCase):
         css = static_text('css/nav-sites.css')
         self.assertIn('text-overflow: ellipsis', css)
         self.assertIn('.nav-hub.url-wrap .site-card .site-url', css)
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertIn('id="setUrlMode"', html)
         self.assertIn('完整换行', html)
 
@@ -362,7 +363,7 @@ class UrlDisplayAndImportDescTests(TestCase):
         self.assertIn('description: desc,', js)
         self.assertIn("description: it.description || ''", js)
 
-class BookmarkFallbackDescTests(TestCase):
+class BookmarkFallbackDescTests(SimpleTestCase):
     def test_chrome_export_no_longer_writes_folder_fallback(self):
         """2026-12-05:导入不再把「书签分类:xxx」写进简介(卡片会多一行废话)。
         前缀常量仍保留,只用于把旧数据认成"没有真简介"。"""
@@ -372,7 +373,7 @@ class BookmarkFallbackDescTests(TestCase):
         self.assertIn("description: desc,", js)
         self.assertIn("holder.textContent", js)
 
-class FetchDescriptionTests(TestCase):
+class FetchDescriptionTests(SimpleTestCase):
     def test_edit_form_has_fetch_description_button(self):
         js = static_text('js/nav-sites.js')
         self.assertIn('f-fetch-desc', js)
@@ -384,7 +385,7 @@ class ImportMetaToggleTests(TestCase):
     """导入时抓 meta description 是可选开关(2026-11-12):默认关,勾了才抓。"""
 
     def test_switch_lives_in_bookmark_preview(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertIn('id="bmMetaWrap"', html)
         self.assertIn('id="bmFetchMeta"', html)
         self.assertIn('抓取网站简介', html)
@@ -413,7 +414,7 @@ class ImportMergeAndProgressTests(TestCase):
     """导入预览:同域名合并询问、简介列、方框勾选、两段式进度、取消提示。"""
 
     def test_merge_prompt_exists(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         for el in ('bmMergeWrap', 'bmMergeText', 'bmMergeGroup'):
             self.assertIn('id="%s"' % el, html)
         self.assertIn('合并为一个站点', html)
@@ -449,7 +450,7 @@ class ImportMergeAndProgressTests(TestCase):
         self.assertIn('bmAbortAll', js)
 
 
-class UsedClassCoverageTests(TestCase):
+class UsedClassCoverageTests(SimpleTestCase):
     """模板里用到的类名,必须能在编译产物里找到规则。
 
     背景(2026-11-12):本站的 Bootstrap 样式是用 Tailwind `@apply` 自己实现的「兼容层」,
@@ -477,28 +478,33 @@ class UsedClassCoverageTests(TestCase):
     def _escaped(cls, tok):
         return ''.join(('\\' + ch) if ch in cls.ESCAPED_CHARS else ch for ch in tok)
 
+    @staticmethod
+    def _defined_classes(css):
+        """一次扫描 CSS 取类名集合；同时认出 `.py-1\\.5` 这种 Tailwind 转义写法。"""
+        out = set()
+        for m in re.finditer(r'\.((?:\\.|[A-Za-z_-])(?:\\.|[A-Za-z0-9_/-])*)', css):
+            out.add(re.sub(r'\\(.)', r'\1', m.group(1)))
+        return out
+
     def test_every_used_class_has_a_rule(self):
         base = pathlib.Path(__file__).resolve().parent
         css = '\n'.join((base / 'static' / 'css' / name).read_text(encoding='utf-8')
                         for name in ('tailwind.gen.css', 'nav-sites.css'))
+        global_classes = self._defined_classes(css)
         missing = {}
         for path in (base / 'templates' / 'nav').rglob('*.html'):
             text = path.read_text(encoding='utf-8')
             # 游客页是自包含单页：样式写在页内 <style>，不依赖主站 CSS。
             # 对这类模板把自身的内联样式一起算进规则来源，否则会误报“未定义”。
             inline_css = '\n'.join(re.findall(r'(?s)<style[^>]*>(.*?)</style>', text))
-            page_css = css + '\n' + inline_css
+            defined = global_classes | self._defined_classes(inline_css)
             for attr in re.finditer(r'class="([^"]*)"', text):
                 raw = attr.group(1)
                 if '{' in raw or '}' in raw:
                     continue                      # 动态类名:JS 里另有约定
                 line = text[:attr.start()].count('\n') + 1
                 for tok in raw.split():
-                    if tok.startswith(self.ICON) or tok in self.HOOKS:
-                        continue
-                    if re.search(r'\.' + re.escape(tok) + r'(?![A-Za-z0-9_-])', page_css):
-                        continue
-                    if re.search(r'\.' + re.escape(self._escaped(tok)) + r'(?![A-Za-z0-9_-])', page_css):
+                    if tok.startswith(self.ICON) or tok in self.HOOKS or tok in defined:
                         continue
                     missing.setdefault(tok, []).append('%s:%d' % (path.name, line))
         self.assertFalse(
@@ -507,7 +513,7 @@ class UsedClassCoverageTests(TestCase):
             + '\n'.join('  .%s  ← %s' % (k, '、'.join(v[:3])) for k, v in sorted(missing.items())))
 
 
-class NoBrowserTailwindTests(TestCase):
+class NoBrowserTailwindTests(SimpleTestCase):
     """浏览器版 Tailwind 运行时(275 KB,页面内实时编译)已于 2026-11-12 删除。
 
     换成了预编译的 `css/tailwind.gen.css`(80 KB)。这条守卫防的是"哪天又把它挂回去":
@@ -535,7 +541,7 @@ class SettingsDataActionsTests(TestCase):
     """
 
     def test_actions_live_in_settings_maintenance(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertIn('id="navDataMenu"', html)
         self.assertIn('id="navDataCard"', html)
         sort_tab = html.split('id="setTabSort"', 1)[1].split('id="navBasketDrawer"', 1)[0]
@@ -558,7 +564,7 @@ class SettingsFormFactorTests(TestCase):
     """
 
     def test_toggle_group_lives_in_header(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         self.assertIn('id="navSetFormGroup"', html)
         self.assertIn('data-set-form="drawer"', html)
         self.assertIn('data-set-form="center"', html)
@@ -581,7 +587,7 @@ class AiClassifyUiTests(TestCase):
     """AI 分类 + 标签的前端契约:只列建议调整的条目、每行一个采纳开关、没配接口走提示词。"""
 
     def test_toolbar_and_modal_exist(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         # 内联 onclick 已改为 data-on-click 委托(2026-11-14)
         self.assertIn('data-on-click="navAiClassifyOpen"', html)
         for el in ('navAiClassifyModal', 'nacScope', 'nacGo', 'nacManual', 'nacPaste', 'nacResult'):
@@ -619,7 +625,7 @@ class SiteMapDescriptionFlagTests(TestCase):
         self.assertNotIn('d', data['https://fallback.example'])
 
 
-class RadiusTokenTests(TestCase):
+class RadiusTokenTests(SimpleTestCase):
     """圆角只能来自 --nav-r-* 四档(2026-11-13)。
 
     改之前全站散着 11 个圆角值,同一张卡片在四种布局里是 12/10/14/14 —— 单看都不丑,
@@ -683,7 +689,7 @@ class RadiusTokenTests(TestCase):
         self.assertIn('.nav-hub .site-card { box-shadow: none; }', css)
 
 
-class AccentColorContractTests(TestCase):
+class AccentColorContractTests(SimpleTestCase):
     """强调色只能走 --accent / --nav-accent 变量体系(2026-11-18)。
 
     起因:用户标签 chips 硬编码 rgba(88,80,236,*) 靛蓝,日落等未定义
@@ -806,7 +812,7 @@ class NavTooltipDropdownTests(TestCase):
         self.assertIn('switching', js)
 
 
-class BackgroundFxVisibilityTests(TestCase):
+class BackgroundFxVisibilityTests(SimpleTestCase):
     """背景特效层必须"真看得见"(2026-11-14 回归)。
 
     历史问题:杂志主题的 --fx-a 被写成 none、--fx-b 只剩 alpha .10,而且圆心写在
@@ -892,7 +898,7 @@ class DGroupStructureTests(TestCase):
 
     # ---- D1 添加站点弹窗:标签区无纵向滚动,简介 / 三级分类独占整行 ----
     def test_tag_cloud_has_no_inline_scroll(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         m = re.search(r'<div id="navTagCloudList"[^>]*>', html)
         self.assertIsNotNone(m, '标签云容器缺失')
         self.assertNotIn('overflow', m.group(0))
@@ -908,7 +914,7 @@ class DGroupStructureTests(TestCase):
 
     # ---- D2 权限边界:访客态保留「排序」tab(本机排序),隐藏管理员开关;文案分区 ----
     def test_guest_keeps_sort_tab_but_hides_admin_switches(self):
-        guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        guest = cached_guest_page_html()
         # 2026-12-12:本机排序是访客合法能力,最后一个 tab 与主人端对齐(只改文案)
         self.assertIn('id="tabBtn-sort"', guest)
         self.assertIn('本机排序', guest)
@@ -918,31 +924,31 @@ class DGroupStructureTests(TestCase):
         self.assertNotIn('id="navQuizSave"', guest)
 
     def test_owner_keeps_maintenance_admin(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('id="tabBtn-sort"', owner)
         self.assertIn('id="navFavLocalBtn"', owner)
         self.assertIn('id="navResetBtn"', owner)
 
     def test_mode_copy_boundary_labels(self):
-        guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        guest = cached_guest_page_html()
         self.assertIn('访客模式（本机暂存）', guest)
         self.assertIn('严格只读', guest)
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('管理员系统维护', owner)
 
     # ---- D3 入口瘦身:排列只留三档;导入导出归一个菜单 ----
     def test_layout_group_keeps_six_presets(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         for preset in ('card', 'icon', 'list', 'mag', 'min', 'cols'):
             self.assertIn('data-layout="%s"' % preset, owner)
 
     def test_import_export_one_menu(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('id="navDataMenu"', owner)
 
     # ---- D4 壁纸死胡同:清除按钮 + 图源 / 上传区单组 ----
     def test_wallpaper_clear_and_source_block(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('id="navBgClear"', owner)
         self.assertIn('class="nav-wall-source"', owner)
         theme_js = static_text('js/theme.js')
@@ -950,7 +956,7 @@ class DGroupStructureTests(TestCase):
 
     # ---- D5 设置布局:展开折叠收进目录齿轮;目录子项 data 钩子;拖拽手柄;无源码黑话 ----
     def test_expand_collapse_in_toc_gear(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('id="navExpandAll"', owner)
         self.assertIn('id="navCollapseAll"', owner)
         # 2026-11-23:用户嫌内容区顶部那排按钮碍眼,整组搬进目录齿轮;主区不再有 bar
@@ -964,21 +970,21 @@ class DGroupStructureTests(TestCase):
         self.assertNotIn('id="navCollapseAll"', content_seg)
 
     def test_toc_child_hooks_present(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('data-toc-child', owner)
 
     def test_order_row_has_drag_handle(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('cat-order-handle', owner)
 
     def test_no_source_path_jargon(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertNotIn('nav/nav_data.py', owner)
         self.assertNotIn('DEFAULT_SITES', owner)
 
     # ---- D6 主区栅格容器类 ----
     def test_grid_container_classes(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         self.assertIn('class="nav-cols" id="navGroups"', owner)
 
     # ---- D7 多选:复选框定位 + 操作簇让位 CSS ----
@@ -989,7 +995,7 @@ class DGroupStructureTests(TestCase):
 
     # ---- D8 表单:识别标题/图标 与 简介抓取 职责边界说明 ----
     def test_form_fetch_boundary_note(self):
-        owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        owner = cached_owner_page_html()
         # 2026-12-12:识别按钮移进网址框并改成「智能识别」,底部那条只讲旧范围的说明不再需要。
         self.assertNotIn('「识别标题/图标」只回填名称与图标', owner)
         self.assertIn('智能识别', static_text('js/nav-sites.js'))
@@ -1039,7 +1045,7 @@ class NavCatDragOrderTests(TestCase):
         self.assertIn('navCatOrder', js)
 
 
-class NavCrumbRemovedTests(TestCase):
+class NavCrumbRemovedTests(SimpleTestCase):
     """2026-12-19:「我的 HTML 工具」下的全局面包屑和上下文无关又占一行，整块移除。"""
 
     def test_breadcrumb_is_completely_removed(self):
@@ -1087,7 +1093,7 @@ class DeferredScriptLoadingTests(TestCase):
         self.assertIn("addEventListener('load', bootPet", tpl)
 
 
-class LinkIndexOnDemandTests(TestCase):
+class LinkIndexOnDemandTests(SimpleTestCase):
     """2026-12-11: 测活索引不再内联首页,改开弹窗时拉 /api/nav/link-index/。"""
 
     def test_template_no_longer_inlines_link_index(self):
@@ -1112,7 +1118,7 @@ class LinkIndexOnDemandTests(TestCase):
         self.assertIn('ltEnsureIndex().then(function() { ltFill(c); })', js)
 
 
-class JsBuildPipelineTests(TestCase):
+class JsBuildPipelineTests(SimpleTestCase):
     """2026-12-11: 构建期把本地 JS 压到 nav/static_min,模板 URL 不变。
 
     关键约束:压缩只在构建期开启;本地开发/测试不设 NAV_MINIFIED_JS,继续用可读源码。

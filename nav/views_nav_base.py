@@ -5,13 +5,13 @@
 """
 
 
-from .models import NavSite, NavCategory, NavTool, NavAiConfig
+from .models import NavSite, NavCategory, NavTool
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
-from django.db import IntegrityError, transaction
-from django.http import HttpResponse, JsonResponse
+from django.db import transaction
+from django.http import JsonResponse
 from django.utils import timezone
 from functools import wraps
-from html import unescape as _html_unescape, escape as _html_escape
+from html.parser import HTMLParser
 from urllib.parse import urlparse, urljoin
 import base64
 import ipaddress
@@ -55,7 +55,7 @@ def _nav_allow_private_net():
     return raw in ('1', 'true', 'yes', 'on')
 
 
-def _nav_ip_is_public(raw_ip):
+def _nav_ip_is_public(raw_ip, allow_fake_ip=False):
     """单个 IP 是否公网可直连:私有/环回/链路本地/保留/组播/未指定 一律不算。
 
     IPv6 走同一套判定(ipaddress 的 IPv6Address 同样带这些属性);
@@ -71,6 +71,10 @@ def _nav_ip_is_public(raw_ip):
     if mapped is not None:
         candidates.append(mapped)
     for ip in candidates:
+        # Clash/Surge TUN Fake-IP 常用 198.18.0.0/15(RFC 2544 基准网段,非内网业务段);
+        # 只有显式走代理出口时才放行,直连场景仍按非公网拒绝。
+        if allow_fake_ip and ip.version == 4 and ip in _NAV_FAKE_IP_NET:
+            continue
         if (ip.is_private or ip.is_loopback or ip.is_link_local
                 or ip.is_reserved or ip.is_multicast or ip.is_unspecified
                 or not ip.is_global):
@@ -78,7 +82,10 @@ def _nav_ip_is_public(raw_ip):
     return True
 
 
-def _guard_public_url(url, allow_private=False):
+_NAV_FAKE_IP_NET = ipaddress.ip_network('198.18.0.0/15')
+
+
+def _guard_public_url(url, allow_private=False, allow_fake_ip=False):
     """出站请求的 SSRF 防护:只放行 http/https,且域名解析出的每个 IP 都必须是公网地址。
 
     测活/图标本地化/元信息抓取都是"用户给个网址,服务器去取",不设防就成了内网探针
@@ -107,12 +114,73 @@ def _guard_public_url(url, allow_private=False):
     except (socket.gaierror, OSError):
         return url
     for info in infos:
-        if not _nav_ip_is_public(info[4][0]):
+        if not _nav_ip_is_public(info[4][0], allow_fake_ip=allow_fake_ip):
             raise ValueError('不允许访问内网地址')
     return url
 
 
 NAV_SAFE_REDIRECT_MAX = 3
+
+
+def _redirect_target(current, response):
+    """返回 3xx 响应 Location 解析后的绝对 URL；没有字符串 Location 时返回 None。"""
+    location = response.headers.get('Location') if hasattr(response.headers, 'get') else ''
+    if not isinstance(location, str) or not location.strip():
+        return None
+    return urljoin(current, location.strip())
+
+
+def _verify_connected_peer(response):
+    """连接建立后再核对实际对端 IP，缓解 DNS 重绑定（校验时公网、请求时变内网）。
+
+    只检查已建立连接的真实 socket 对端：走代理/本地自测(allow_fake_ip 或
+    NAV_ALLOW_PRIVATE_NET=1)时由调用方跳过。轻量 Mock 响应拿不到真实 peer 时放行。
+    """
+    raw = getattr(response, 'raw', None)
+    conn = getattr(raw, 'connection', None)
+    sock = getattr(conn, 'sock', None)
+    if sock is None:
+        return
+    try:
+        peer = sock.getpeername()
+    except Exception:
+        return
+    if not isinstance(peer, tuple) or not peer or not isinstance(peer[0], str):
+        return
+    if not _nav_ip_is_public(peer[0]):
+        try:
+            response.close()
+        finally:
+            raise ValueError('不允许访问内网地址')
+
+
+def _follow_public_redirects(url, fetch, max_hops, allow_fake_ip=False):
+    """手动逐跳跟随重定向，每跳请求前重新做 SSRF 校验。
+
+    `fetch(url)` 发单跳请求（必须 allow_redirects=False），返回
+    `(final_response, final_url, hops, exhausted)`；exhausted=True 表示最后一跳
+    仍是带 Location 的 3xx 且已达到 max_hops，调用方决定报错或按 3xx 处理。
+    中间跳的响应在此关闭，最终响应由调用方读取并关闭。
+    """
+    current = url
+    hops = 0
+    check_peer = not allow_fake_ip and not _nav_allow_private_net()
+    while True:
+        if allow_fake_ip:
+            _guard_public_url(current, allow_fake_ip=True)   # 走代理时放行 Clash Fake-IP 网段
+        else:
+            _guard_public_url(current)                        # 每一跳之前都判:首跳 + 每次 Location
+        response = fetch(current)
+        if check_peer:
+            _verify_connected_peer(response)                  # 防校验后 DNS 重绑到内网
+        target = _redirect_target(current, response)
+        if target is None:
+            return response, current, hops, False
+        if hops >= max_hops:
+            return response, current, hops, True
+        response.close()
+        current = target
+        hops += 1
 
 
 def _safe_get(url, max_hops=None, **kwargs):
@@ -128,22 +196,16 @@ def _safe_get(url, max_hops=None, **kwargs):
     import requests
 
     hops = NAV_SAFE_REDIRECT_MAX if max_hops is None else max_hops
-    current = url
     options = dict(kwargs)
     options['allow_redirects'] = False      # 自己跟,才能逐跳校验
-    response = None
-    for _ in range(hops + 1):
-        _guard_public_url(current)          # 每一跳之前都判:首跳 + 每次 Location
-        response = requests.get(current, **options)
-        if not (300 <= response.status_code < 400):
-            return response
-        location = response.headers.get('Location') if hasattr(response.headers, 'get') else ''
-        if not isinstance(location, str) or not location.strip():
-            return response                   # 3xx 但没有目标:交给调用方当普通响应处理
-        if response is not None:
-            response.close()
-        current = urljoin(current, location.strip())
-    raise ValueError('重定向层数过多')
+    # 走代理时放行 Clash Fake-IP 网段;其它场景直连按严格公网判定。
+    response, _current, _hops, exhausted = _follow_public_redirects(
+        url, lambda current: requests.get(current, **options), hops,
+        allow_fake_ip=bool(options.get('proxies')))
+    if exhausted:
+        response.close()
+        raise ValueError('重定向层数过多')
+    return response
 
 
 def owner_only(view):
@@ -188,11 +250,6 @@ def _seed_nav_sites():
     """
     urls = [item['url'] for item in DEFAULT_SITES]
     existing = {site.url: site for site in NavSite.objects.filter(url__in=urls)}
-    # SQLite 空库首次播种固定 pk(1..N)，保证测试回滚重建后整页缓存命中；
-    # PostgreSQL 序列不随显式 pk 前移，仅 SQLite 且表为空时启用。
-    from django.db import connection
-    fixed_pks = (connection.vendor == 'sqlite' and not existing
-                 and not NavSite.objects.exists())
     creates, updates = [], []
     fields = ['name', 'category', 'subcat', 'description', 'tags', 'children',
               'alternates', 'is_builtin']
@@ -208,15 +265,14 @@ def _seed_nav_sites():
                 'alternates': _clean_nav_children(item.get('alternates')),
                 'is_builtin': True}
         if row is None:
-            pk = (len(creates) + 1) if fixed_pks else None
-            creates.append(NavSite(pk=pk, url=item['url'], **vals) if pk else
-                          NavSite(url=item['url'], **vals))
+            creates.append(NavSite(url=item['url'], **vals))
         else:
             for key, value in vals.items():
                 setattr(row, key, value)
             updates.append(row)
     if creates:
-        NavSite.objects.bulk_create(creates)
+        # 空库并发首次访问可能同时播种:唯一 url 冲突的行忽略,避免第二个请求 500
+        NavSite.objects.bulk_create(creates, ignore_conflicts=True)
     if updates:
         NavSite.objects.bulk_update(updates, fields)
     if creates or updates:
@@ -268,11 +324,72 @@ def _repair_split_builtins(sites=None):
     return repaired
 
 
+NAV_META_READ_MAX = 400 * 1024   # 抓取 HTML 元信息最多读这么多字节,防止大文件直链打爆内存
+
+
+def _read_response_capped(response, limit=NAV_META_READ_MAX):
+    """流式读取响应体,最多读 limit 字节并关闭响应;不做无上限的 response.content。"""
+    chunks, total = [], 0
+    try:
+        iterator = response.iter_content(chunk_size=8192)
+        for chunk in iterator:
+            if not chunk:
+                continue
+            chunks.append(chunk)
+            total += len(chunk)
+            if total >= limit:
+                break
+    except (AttributeError, TypeError):
+        pass
+    finally:
+        try:
+            response.close()
+        except Exception:
+            pass
+    raw = b''.join(chunks)[:limit] if chunks else b''
+    if not raw:
+        # 兼容离线测试里只配置了 .content 的轻量 mock(真实流式响应走到这里时不会重复下载)
+        try:
+            content = getattr(response, 'content', b'')
+        except Exception:
+            content = b''
+        if isinstance(content, (bytes, bytearray)):
+            raw = bytes(content)[:limit]
+    return raw
+
+
 def _normalize_nav_url(url):
+    """站点 URL 归一化:仅接受 http/https;其它 scheme 返回 '' 由调用方报错。
+
+    历史行为是把 ftp:// / mailto: 等直接拼上 https:// 存成 `https://ftp://...`;
+    手填、导入、子页、恢复删除都走这里,入口统一拦截。
+    省略 scheme 的 `example.com` / `example.com:8080/x` 仍自动补 https://。
+    """
     url = (url or '').strip()
-    if url and not url.startswith(('http://', 'https://')):
-        url = 'https://' + url
-    return url[:300]
+    if not url:
+        return ''
+    low = url.lower()
+    if low.startswith(('http://', 'https://')):
+        return url[:300]
+    if '://' in url or url.startswith('//'):
+        return ''
+    m = re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:(.*)$', url)
+    if m and not re.match(r'^\d+(?:[/?#]|$)', m.group(1)):
+        return ''       # mailto:/javascript:/data:/ftp: 等无 // 的 scheme
+    return ('https://' + url)[:300]
+
+
+def _clean_nav_favicon(raw, limit=300):
+    """站点图标地址清洗:只允许 http(s)、本地 /nav-fav/、data:image/;其余(含 javascript:)清空。"""
+    v = str(raw or '').strip()[:limit]
+    low = v.lower()
+    if not v:
+        return ''
+    if low.startswith(('http://', 'https://')) or v.startswith('/nav-fav/'):
+        return v
+    if low.startswith('data:image/') and ';base64,' in low:
+        return v
+    return ''
 
 
 def _clean_nav_children(raw):
@@ -313,11 +430,18 @@ def _clean_nav_note(raw):
 
 
 def _save_category_order(pairs):
-    """整体替换分类排序表。pairs 为 [(分类名, 是否隐藏), ...]。"""
+    """整体替换分类排序表。pairs 为 [(分类名, 是否隐藏), ...];空列表直接忽略,绝不整表清空。"""
+    if not pairs:
+        return
     with transaction.atomic():   # delete 与 bulk_create 之间崩溃会清空排序表
         NavCategory.objects.all().delete()
         NavCategory.objects.bulk_create(
             [NavCategory(name=n[:50], order=i, hidden=bool(h)) for i, (n, h) in enumerate(pairs)])
+    try:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()   # bulk_create 不发 post_save;事务提交后再刷访客快照
+    except Exception:
+        pass
 
 
 def _parse_category_order_items(items):
@@ -345,6 +469,10 @@ def _builtin_customized(site, seed):
         return True
     if (site.children != _clean_nav_children(seed.get('children'))
             or site.alternates != _clean_nav_children(seed.get('alternates'))):
+        return True
+    if list(site.tags or []) != _clean_nav_tags(seed.get('tags')):
+        return True
+    if site.order is not None or site.archived_at is not None:
         return True
     if site.note:
         # 备注只可能是主人手写的,内置站点有了备注也算「改过」,否则换机时随内置一起被跳过
@@ -430,7 +558,7 @@ def _site_defaults(item):
                 'subcat': (item.get('subcat') or '').strip()[:50],
                 'description': (item.get('description') or '').strip()[:200],
                 'site_title': (item.get('site_title') or '').strip()[:200],
-                'favicon': (item.get('favicon') or '').strip()[:300],
+                'favicon': _clean_nav_favicon(item.get('favicon')),
                 'children': _clean_nav_children(item.get('children')),
                 'alternates': _clean_nav_children(item.get('alternates'))}
     if 'icon_text' in item or 'icon_color' in item or 'icon_size' in item:
@@ -496,22 +624,59 @@ def _nav_payload():
             'sites': sites, 'tools': tools}
 
 
-_NAV_META_TITLE_RE = re.compile(r'<title[^>]*>(.*?)</title>', re.I | re.S)
+class _HeadMetaParser(HTMLParser):
+    """轻量 <head> 解析器:属性顺序/引号混用/HTML 实体交给标准库 HTMLParser。
 
+    只提取 title、首个 icon link 的 href、description、og:description;
+    遇到 </head> 或 <body> 提前结束,不解析整页正文。
+    """
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.title_parts = []
+        self.title_present = False
+        self.in_title = False
+        self.icon_href = ''
+        self.description = ''
+        self.og_description = ''
+        self.done = False
 
-_NAV_ICON_HREF1_RE = re.compile(r'<link\b[^>]*rel=["\'][^"\']*icon[^"\']*["\'][^>]*?href=["\']([^"\']+)["\']', re.I)
+    def handle_starttag(self, tag, attrs):
+        if self.done:
+            return
+        tag = tag.lower()
+        if tag == 'body':
+            self.done = True
+            return
+        if tag == 'title' and not self.title_present:
+            self.in_title = True
+            self.title_present = True
+            return
+        attrs = {str(k).lower(): (v or '') for k, v in attrs}
+        if tag == 'link' and not self.icon_href:
+            rel = attrs.get('rel', '').lower()
+            href = attrs.get('href', '').strip()
+            if href and 'icon' in rel:
+                self.icon_href = href
+        elif tag == 'meta':
+            name = (attrs.get('name') or attrs.get('property') or '').strip().lower()
+            content = attrs.get('content', '')
+            if name == 'description' and content and not self.description:
+                self.description = content
+            elif name == 'og:description' and content and not self.og_description:
+                self.og_description = content
 
+    def handle_endtag(self, tag):
+        if self.done:
+            return
+        tag = tag.lower()
+        if tag == 'title':
+            self.in_title = False
+        elif tag in ('head', 'body'):
+            self.done = True
 
-_NAV_ICON_HREF2_RE = re.compile(r'<link\b[^>]*href=["\']([^"\']+)["\'][^>]*?rel=["\'][^"\']*icon[^"\']*["\']', re.I)
-
-
-_NAV_DESC_NAME_RE = re.compile(r'<meta\b[^>]*(?:name|property)=["\']description["\'][^>]*?content=["\']([^"\']*)["\']', re.I)
-
-
-_NAV_DESC_NAME2_RE = re.compile(r'<meta\b[^>]*content=["\']([^"\']*)["\'][^>]*?(?:name|property)=["\']description["\']', re.I)
-
-
-_NAV_OGDESC_RE = re.compile(r'<meta\b[^>]*(?:name|property)=["\']og:description["\'][^>]*?content=["\']([^"\']*)["\']', re.I)
+    def handle_data(self, data):
+        if self.in_title and not self.done:
+            self.title_parts.append(data)
 
 
 _NAV_META_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36'
@@ -527,39 +692,38 @@ def _decode_nav_html(raw_bytes):
 
 
 def _parse_site_meta(final_url, raw_bytes):
-    """从首页 HTML 提取标题和 favicon 绝对地址(纯解析,便于离线测试)。"""
-    text = _decode_nav_html(raw_bytes)
-    title = ''
-    m = _NAV_META_TITLE_RE.search(text)
-    if m:
-        title = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', '', m.group(1))).strip()[:200]
-    favicon = ''
-    m = _NAV_ICON_HREF1_RE.search(text) or _NAV_ICON_HREF2_RE.search(text)
-    if m:
-        href = m.group(1).strip()
-        if href.startswith('data:'):
-            href = ''
-        favicon = urljoin(final_url, href)[:300] if href else ''
-    description = ''
-    m = (_NAV_DESC_NAME_RE.search(text) or _NAV_DESC_NAME2_RE.search(text)
-         or _NAV_OGDESC_RE.search(text))
-    if m:
-        description = re.sub(r'\s+', ' ', _html_unescape(m.group(1))).strip()[:200]
+    """从首页 HTML 提取标题/favicon 绝对地址/简介(纯解析,便于离线测试)。"""
+    parser = _HeadMetaParser()
+    try:
+        parser.feed(_decode_nav_html(raw_bytes))
+        parser.close()
+    except Exception:
+        pass
+    title = re.sub(r'\s+', ' ', ''.join(parser.title_parts)).strip()[:200]
+    href = parser.icon_href.strip()
+    if href.lower().startswith('data:'):
+        href = ''
+    favicon = urljoin(final_url, href)[:300] if href else ''
+    desc = parser.description or parser.og_description
+    description = re.sub(r'\s+', ' ', desc).strip()[:200]
     return {'title': title, 'favicon': favicon, 'description': description}
 
 
 def _parse_tool_meta(raw_bytes):
     """从上传的单文件工具 HTML 提取标题/简介/图标;图标只认 data:image 或绝对 http(s) 地址(相对路径对本地文件无意义)。"""
     meta = _parse_site_meta('https://nav-tool.local/', raw_bytes)
-    text = _decode_nav_html(raw_bytes)
+    parser = _HeadMetaParser()
+    try:
+        parser.feed(_decode_nav_html(raw_bytes))
+        parser.close()
+    except Exception:
+        pass
     favicon = ''
-    m = _NAV_ICON_HREF1_RE.search(text) or _NAV_ICON_HREF2_RE.search(text)
-    if m:
-        href = m.group(1).strip()
-        if href.startswith('data:image/') and len(href) <= 2000:
-            favicon = href
-        elif href.startswith(('http://', 'https://')):
-            favicon = href[:2000]
+    href = parser.icon_href.strip()
+    if href.lower().startswith('data:image/') and len(href) <= 2000:
+        favicon = href
+    elif href.startswith(('http://', 'https://')):
+        favicon = href[:2000]
     meta['favicon'] = favicon
     return meta
 

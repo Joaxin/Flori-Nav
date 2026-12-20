@@ -184,7 +184,7 @@ class NavWriteTokenTests(TestCase):
     def test_header_token_allows_write(self):
         resp = self._add(HTTP_X_NAV_WRITE_TOKEN=self.TOKEN)
         self.assertEqual(200, resp.status_code)
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
 
     def test_cookie_token_allows_write(self):
         self.client.cookies['nav_token'] = self.TOKEN
@@ -245,12 +245,36 @@ class NavOwnerOnlyEndpointTests(TestCase):
                 self.assertEqual(200, resp.status_code)
 
     def test_ai_write_endpoints_require_owner(self):
-        for name in ('api_nav_ai_config', 'api_nav_ai_models',
-                     'api_nav_ai_model_test', 'api_nav_ai_endpoint_delete'):
+        names = (
+            'api_nav_ai_config', 'api_nav_ai_models', 'api_nav_ai_model_test',
+            'api_nav_ai_endpoint_delete', 'api_nav_ai_generate', 'api_nav_ai_prompt',
+            'api_nav_ai_parse', 'api_nav_ai_import', 'api_nav_ai_suggest',
+            'api_nav_ai_classify_items', 'api_nav_ai_classify_batch',
+            'api_nav_ai_classify_prompt', 'api_nav_ai_classify_parse',
+            'api_nav_ai_classify_apply', 'api_nav_pet_chat', 'api_nav_pet_quick',
+            'api_nav_pet_whisper',
+        )
+        for name in names:
             with self.subTest(name=name):
                 resp = self.client.post(reverse(name), data='{}',
                                         content_type='application/json')
                 self.assertEqual(403, resp.status_code)
+
+    def test_ai_write_endpoints_accept_owner_token(self):
+        names = (
+            'api_nav_ai_generate', 'api_nav_ai_prompt', 'api_nav_ai_parse',
+            'api_nav_ai_import', 'api_nav_ai_suggest', 'api_nav_ai_classify_items',
+            'api_nav_ai_classify_batch', 'api_nav_ai_classify_prompt',
+            'api_nav_ai_classify_parse', 'api_nav_ai_classify_apply',
+            'api_nav_pet_chat', 'api_nav_pet_quick', 'api_nav_pet_whisper',
+        )
+        with mock.patch('nav.views_nav_pet.pet_sources.sweet_nothing', return_value='兜底碎碎念'):
+            for name in names:
+                with self.subTest(name=name):
+                    resp = self.client.post(reverse(name), data='{}',
+                                            content_type='application/json',
+                                            HTTP_X_NAV_WRITE_TOKEN=self.TOKEN)
+                    self.assertNotEqual(403, resp.status_code)
 
 
 class NavDeployHardeningTests(TestCase):

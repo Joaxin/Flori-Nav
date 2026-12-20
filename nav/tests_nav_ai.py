@@ -8,7 +8,7 @@ import json
 
 from .ai import (AiNotConfigured, build_classify_prompts, build_site_prompts, parse_classify_result)
 from unittest.mock import patch
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from .ai import _clean_assist_links, build_site_assist_prompts, parse_site_assist
 from .models import NavAiConfig, NavCategory, NavSite
@@ -18,6 +18,8 @@ from .tests_nav_common import (
     nav_text,
     read_text,
     static_text,
+    cached_owner_page_html,
+    cached_guest_page_html,
     strip_js_comments,
     strip_css_comments,
     strip_html_comments,
@@ -62,7 +64,7 @@ class NavFetchMetaTests(TestCase):
         html = ('<html><head><title>  示例 &amp; 公司\n第二行 </title>'
                 '<link rel="shortcut icon" href="/icons/site.png">')
         meta = _parse_site_meta('https://example.com/x', html.encode('utf-8'))
-        self.assertEqual('示例 &amp; 公司 第二行', meta['title'])
+        self.assertEqual('示例 & 公司 第二行', meta['title'])
         self.assertEqual('https://example.com/icons/site.png', meta['favicon'])
         # href 在 rel 前面的写法 + 绝对地址 + data: URI 忽略
         html2 = '<html><head><link href="https://cdn.a.com/fav.ico" rel="icon">'
@@ -673,11 +675,49 @@ class NavAiModelsTests(TestCase):
 
     def test_model_probe_reports_quota_error(self):
         r = self._resp(429, {'error': {'message': 'Free usage limit reached'}})
-        with mock.patch('nav.views_nav_ai.requests.post', return_value=r):
+        with mock.patch('nav.views_nav_ai.requests.post', return_value=r) as post:
             data = self._post_test({'base_url': 'http://x.example/v1',
                                     'model': 'our-free-model/x'}).json()
         self.assertFalse(data['ok'])
         self.assertIn('Free usage limit reached', data['message'])
+        self.assertEqual(1, post.call_count)          # 硬配额不重试，打第二次只会继续踩冷却
+        self.assertTrue(data['stop_batch'])
+        self.assertEqual('rate_limited', data['code'])
+
+    def test_model_probe_long_retry_after_fails_fast_and_stops_batch(self):
+        r = self._resp(429, {'error': {'message': 'rate limited'}})
+        r.headers = {'Retry-After': '4310'}
+        with mock.patch('nav.views_nav_ai.requests.post', return_value=r) as post, \
+                mock.patch('nav.views_nav_ai.time.sleep'):
+            data = self._post_test({'base_url': 'http://x.example/v1', 'model': 'm'}).json()
+        self.assertFalse(data['ok'])
+        self.assertEqual(1, post.call_count)          # 长冷却不盲重试
+        self.assertEqual(4310, data['retry_after'])
+        self.assertTrue(data['stop_batch'])
+        self.assertEqual('rate_limited', data['code'])
+
+    def test_model_probe_400_unsupported_temperature_retries_without_it(self):
+        bad = self._resp(400, {'error': {'message': "Unsupported parameter: 'temperature'"}})
+        good = self._resp(200, {'choices': [{'message': {'content': 'OK'}}]})
+        with mock.patch('nav.views_nav_ai.requests.post',
+                        side_effect=[bad, good]) as post:
+            data = self._post_test({'base_url': 'http://x.example/v1', 'model': 'reasoning'}).json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(2, post.call_count)
+        self.assertNotIn('temperature', post.call_args_list[1].kwargs['json'])
+        self.assertIn('max_tokens', post.call_args_list[1].kwargs['json'])
+
+    def test_model_probe_400_unsupported_max_tokens_switches_field(self):
+        bad = self._resp(400, {'error': {'message': "Unsupported parameter: 'max_tokens'"}})
+        good = self._resp(200, {'choices': [{'message': {'content': 'OK'}}]})
+        with mock.patch('nav.views_nav_ai.requests.post',
+                        side_effect=[bad, good]) as post:
+            data = self._post_test({'base_url': 'http://x.example/v1', 'model': 'new-model'}).json()
+        self.assertTrue(data['ok'])
+        self.assertEqual(2, post.call_count)
+        sent = post.call_args_list[1].kwargs['json']
+        self.assertNotIn('max_tokens', sent)
+        self.assertEqual(8, sent.get('max_completion_tokens'))
 
     def test_model_probe_rejects_empty_or_error_body(self):
         """200 也可能是假成功:choices 为空 / 200 里带 error 都不能算可用。"""
@@ -732,14 +772,27 @@ class NavAiModelsTests(TestCase):
         self.assertIn('petAiFmtAt(new Date(d.last_check_at).getTime())', js)
 
     def test_model_test_cache_is_persisted(self):
-        """测试结果要存 localStorage,下次打开不重复测(用户明确要求)。"""
+        """测试结果要存 localStorage,下次打开不重复测(用户明确要求);
+        缓存 1 小时过期、按 Key 指纹隔离,遇到限流冷却中途停止。"""
         from pathlib import Path
         js = static_text('js/pet.js')
         for token in ('PET_AI_TEST_LS', 'navPetAiModelTestV1', 'petAiWriteTestCache',
                       'petAiReadTestCache', '已存本机，无需重测',
                       'petAiTestThenSave', '✗ 当场复测没通过，未保存',
                       '正在批量测试模型，等它跑完再点保存',
+                      'PET_AI_TEST_TTL', 'petAiTestKeySig', 'petAiTestKeySigNow',
+                      'petAiRememberSavedKeySig', 'keySig',
+                      'stop_batch', '已停止后续测试', '测试全部 ',
                       'if (modelMenu) modelMenu.addEventListener'):
+            self.assertIn(token, js)
+        self.assertIn('PET_AI_TEST_TTL = 60 * 60 * 1000', js)
+
+    def test_guest_ai_respects_retry_after_and_drops_unsupported_params(self):
+        js = static_text('js/nav-guest-ai.js')
+        for token in ('Retry-After', 'err.retryAfter > 2', 'guestRetryDelay',
+                      'payload.max_completion_tokens', 'delete payload.temperature',
+                      '长冷却直接失败', 'GUEST_HARD_QUOTA_RE', 'stopBatch',
+                      '已停止后续测试', '测试全部 '):
             self.assertIn(token, js)
 
     def test_model_switch_autofill_and_pass_ttl(self):
@@ -761,28 +814,48 @@ class NavAiModelsTests(TestCase):
         self.assertIn("String(key || '')", js)
 
     def test_config_modal_exposes_detector(self):
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         for token in ('id="petAiModelsBtn"', 'id="petAiModelMenu"',
                       'id="petAiTestModelsBtn"', 'id="petAiSaveHint"',
                       'id="petAiModelBtn"', 'api/nav/ai/models/',
                       'api/nav/ai/model-test/'):
             self.assertIn(token, html)
 
-    def test_model_probe_persists_diagnosis(self):
-        """探活结果要落库(2026-11-19):关掉弹窗后还能看到上次是哪个模型、为什么不可用。"""
+    def test_model_probe_diagnosis_only_updates_active_config(self):
+        """探活结果落库,但只认当前已保存的 base_url + model;测候选模型不污染 active 诊断。"""
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url = 'http://x.example/v1'
+        cfg.model = 'auto/deepseek'
+        cfg.save()
         ok_body = {'choices': [{'message': {'content': 'OK'}}]}
         with mock.patch('nav.views_nav_ai.requests.post', return_value=self._resp(200, ok_body)):
-            self._post_test({'base_url': 'http://x.example/v1', 'model': 'auto/deepseek'})
-        cfg = NavAiConfig.get_solo()
+            r = self._post_test({'base_url': 'http://x.example/v1', 'model': 'auto/deepseek'}).json()
+        self.assertTrue(r['ok'])
+        cfg.refresh_from_db()
         self.assertTrue(cfg.last_check_ok)
         self.assertEqual('auto/deepseek', cfg.last_check_model)
         self.assertIsNotNone(cfg.last_check_at)
         self.assertGreaterEqual(cfg.last_check_ms, 0)
 
+        # 探一个未保存的候选模型且失败:当次响应提示失败,但不覆盖 active 配置的诊断
         quota = self._resp(429, {'error': {'message': 'Free usage limit reached'}})
+        quota.headers = {'Retry-After': '3600'}
         with mock.patch('nav.views_nav_ai.requests.post', return_value=quota):
-            self._post_test({'base_url': 'http://x.example/v1', 'model': 'our-free-model/x'})
-        cfg = NavAiConfig.get_solo()
+            r2 = self._post_test({'base_url': 'http://x.example/v1', 'model': 'our-free-model/x'}).json()
+        self.assertFalse(r2['ok'])
+        cfg.refresh_from_db()
+        self.assertTrue(cfg.last_check_ok)
+        self.assertEqual('auto/deepseek', cfg.last_check_model)
+
+        # 当前配置的模型自己 429:才落库并影响首页 AI 入口显隐
+        cfg.model = 'our-free-model/x'
+        cfg.save()
+        quota2 = self._resp(429, {'error': {'message': 'Free usage limit reached'}})
+        quota2.headers = {'Retry-After': '3600'}
+        with mock.patch('nav.views_nav_ai.requests.post', return_value=quota2):
+            r3 = self._post_test({'base_url': 'http://x.example/v1', 'model': 'our-free-model/x'}).json()
+        self.assertFalse(r3['ok'])
+        cfg.refresh_from_db()
         self.assertFalse(cfg.last_check_ok)
         self.assertIn('Free usage limit reached', cfg.last_check_message)
         data = self.client.get(reverse('api_nav_ai_config')).json()
@@ -790,8 +863,7 @@ class NavAiModelsTests(TestCase):
         self.assertEqual('our-free-model/x', data['last_check_model'])
 
     def test_config_modal_exposes_task_models_and_logs(self):
-        from pathlib import Path
-        html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        html = cached_owner_page_html()
         for token in ('id="petAiModelClassify"',
                       'id="petAiClassifyModelBtn"', 'id="petAiClassifyModelMenu"',
                       '默认（跟随主模型）',
@@ -906,14 +978,25 @@ class NavAiCallLogTests(TestCase):
     """调用日志:成功/失败都记一条摘要,环形保留不无限增长。"""
 
     def test_log_trims_to_keep_limit(self):
-        from .ai import NAV_AI_LOG_KEEP, log_call
+        from .ai import log_call
         from .models import NavAiCallLog
-        for i in range(NAV_AI_LOG_KEEP + 6):
-            log_call('site', 'm%d' % i, True, 10, 200, 'ok')
-        self.assertEqual(NAV_AI_LOG_KEEP, NavAiCallLog.objects.count())
+        with mock.patch('nav.ai.NAV_AI_LOG_KEEP', 5):
+            for i in range(11):
+                log_call('site', 'm%d' % i, True, 10, 200, 'ok')
+        self.assertEqual(5, NavAiCallLog.objects.count())
         # 留下的是最新的那批
-        self.assertEqual('m%d' % (NAV_AI_LOG_KEEP + 5),
-                         NavAiCallLog.objects.order_by('-id').first().model)
+        self.assertEqual('m10', NavAiCallLog.objects.order_by('-id').first().model)
+
+    def test_response_error_text_prefers_clean_structured_message(self):
+        from .ai import response_error_text
+        r = mock.Mock(status_code=429, text='{"error":{"message":"Free usage limit reached","code":"quota"}}')
+        r.json.return_value = {'error': {'message': 'Free usage limit reached', 'code': 'quota'}}
+        txt = response_error_text(r)
+        self.assertEqual('Free usage limit reached quota', txt)
+        self.assertNotIn('"error"', txt)
+        raw = mock.Mock(status_code=502, text='gateway down')
+        raw.json.side_effect = ValueError('not json')
+        self.assertEqual('gateway down', response_error_text(raw))
 
     def test_chat_logs_success_with_task_and_model(self):
         from .ai import chat_with_meta
@@ -955,6 +1038,86 @@ class NavAiCallLogTests(TestCase):
             with self.assertRaises(AiNotConfigured):
                 chat_with_meta([])
         self.assertEqual(1, post.call_count)
+
+    def _cfg_patch(self):
+        return mock.patch('nav.ai.get_config', return_value={
+            'base_url': 'http://x/v1', 'api_key': 'k', 'model': 'm',
+            'model_classify': '', 'model_pet': ''})
+
+    def test_chat_long_retry_after_429_fails_fast(self):
+        from .ai import AiRateLimited, chat_with_meta
+        bad = mock.Mock(status_code=429, text='rate limited')
+        bad.headers = {'Retry-After': '4310'}
+        bad.json.return_value = {'error': {'message': 'rate limited'}}
+        with self._cfg_patch(), \
+                mock.patch('nav.ai.requests.post', return_value=bad) as post, \
+                mock.patch('nav.ai.time.sleep') as sleep:
+            with self.assertRaises(AiRateLimited) as ctx:
+                chat_with_meta([])
+        self.assertEqual(1, post.call_count)
+        self.assertEqual(4310, ctx.exception.retry_after)
+        sleep.assert_not_called()
+
+    def test_chat_hard_quota_429_fails_fast(self):
+        from .ai import AiRateLimited, chat_with_meta
+        bad = mock.Mock(status_code=429, text='Free usage limit reached')
+        bad.headers = {}
+        bad.json.return_value = {'error': {'message': 'Free usage limit reached'}}
+        with self._cfg_patch(), \
+                mock.patch('nav.ai.requests.post', return_value=bad) as post, \
+                mock.patch('nav.ai.time.sleep') as sleep:
+            with self.assertRaises(AiRateLimited):
+                chat_with_meta([])
+        self.assertEqual(1, post.call_count)
+        sleep.assert_not_called()
+
+    def test_chat_short_retry_after_429_waits_and_retries(self):
+        from .ai import chat_with_meta
+        busy = mock.Mock(status_code=429, text='queue full')
+        busy.headers = {'Retry-After': '1'}
+        busy.json.return_value = {'error': {'message': 'queue full'}}
+        good = mock.Mock(status_code=200)
+        good.json.return_value = {'choices': [{'message': {'content': 'ok'}}]}
+        with self._cfg_patch(), \
+                mock.patch('nav.ai.requests.post', side_effect=[busy, good]) as post, \
+                mock.patch('nav.ai.time.sleep') as sleep:
+            meta = chat_with_meta([])
+        self.assertEqual('ok', meta['content'])
+        self.assertEqual(2, post.call_count)
+        sleep.assert_called_once_with(1.0)
+
+    def test_chat_400_unsupported_temperature_falls_back(self):
+        from .ai import chat_with_meta
+        bad = mock.Mock(status_code=400, text="Unsupported parameter: 'temperature' is not supported with this model.")
+        bad.headers = {}
+        bad.json.return_value = {}
+        good = mock.Mock(status_code=200)
+        good.json.return_value = {'choices': [{'message': {'content': 'ok'}}]}
+        with self._cfg_patch(), \
+                mock.patch('nav.ai.requests.post', side_effect=[bad, good]) as post:
+            meta = chat_with_meta([], task='classify')
+        self.assertEqual('ok', meta['content'])
+        self.assertEqual(2, post.call_count)
+        first = post.call_args_list[0].kwargs['json']
+        second = post.call_args_list[1].kwargs['json']
+        self.assertEqual(0.2, first['temperature'])
+        self.assertEqual(8000, second['max_tokens'])
+        self.assertNotIn('temperature', second)
+
+    def test_chat_400_unsupported_max_tokens_falls_back(self):
+        from .ai import chat_with_meta
+        bad = mock.Mock(status_code=400, text="Unsupported parameter: 'max_tokens' is not supported with this model.")
+        bad.headers = {}
+        bad.json.return_value = {}
+        good = mock.Mock(status_code=200)
+        good.json.return_value = {'choices': [{'message': {'content': 'ok'}}]}
+        with self._cfg_patch(), \
+                mock.patch('nav.ai.requests.post', side_effect=[bad, good]) as post:
+            meta = chat_with_meta([], task='site')
+        self.assertEqual('ok', meta['content'])
+        second = post.call_args_list[1].kwargs['json']
+        self.assertNotIn('max_tokens', second)
+        self.assertEqual(4000, second.get('max_completion_tokens'))
 
     def test_logs_endpoint_lists_recent(self):
         from .models import NavAiCallLog
@@ -999,8 +1162,20 @@ class NavAiJsonRepairTests(TestCase):
             rows = classify_sites([{'name': 'A', 'url': 'https://a.example'}], ['设计'])
         self.assertEqual('设计', rows[0]['category'])
 
+    def test_extract_json_array_takes_first_valid_array(self):
+        from .ai import extract_json_array
+        self.assertEqual([{'a': 1}], extract_json_array('前言\n```json\n[{"a":1}]\n```\n尾注 [1]'))
+        self.assertEqual([{'b': 2}], extract_json_array('[不是JSON] 后面才是 [{"b":2}]'))
 
-class ClassifyPromptTests(TestCase):
+    def test_classify_sites_whitelist_filters_invented_tags(self):
+        from .ai import classify_sites
+        raw = _json.dumps([{'i': 1, 'category': '设计', 'subcat': '', 'tags': ['免费', '自造词']}])
+        with mock.patch('nav.ai.chat', return_value=raw):
+            rows = classify_sites([{'name': 'A', 'url': 'https://a.example'}], ['设计'], tags=['免费'])
+        self.assertEqual(['免费'], rows[0]['tags'])
+
+
+class ClassifyPromptTests(SimpleTestCase):
     def test_prompt_carries_categories_tags_and_rows(self):
         items = [{'name': 'Figma', 'url': 'https://figma.com', 'category': '设计',
                   'tags': ['免费']}]
@@ -1061,7 +1236,7 @@ class ClassifyPromptTests(TestCase):
             parse_classify_result('模型拒绝回答', 3)
 
 
-class SitePromptTests(TestCase):
+class SitePromptTests(SimpleTestCase):
     """「AI 找网站」提示词契约(2026-11-18 改版)。
 
     人设从旧版行业导航编辑改为通用选站编辑，领域由当次场景决定；
@@ -1123,6 +1298,8 @@ class ClassifyBatchTests(TestCase):
                                 data=_json.dumps(payload), content_type='application/json')
 
     def test_batch_returns_rows_with_tags_and_old_values(self):
+        NavSite.objects.create(name='语料站', url='https://corpus.example',
+                               category='AI 工具', tags=['国产'])
         fake = _json.dumps([{'i': 1, 'category': 'AI 工具', 'subcat': '对话',
                              'tags': ['国产', '免费']}])
         items = [{'id': 7, 'name': '豆包', 'url': 'https://doubao.com', 'category': '未分类',
@@ -1137,11 +1314,32 @@ class ClassifyBatchTests(TestCase):
         self.assertEqual('AI 工具', row['category'])
         self.assertEqual(['国产', '免费'], row['tags'])
 
+    def test_batch_filters_tags_outside_vocabulary(self):
+        fake = _json.dumps([{'i': 1, 'category': 'AI 工具', 'subcat': '对话',
+                             'tags': ['免费', '模型自造词']}])
+        items = [{'id': 7, 'name': '豆包', 'url': 'https://doubao.com', 'category': '未分类'}]
+        with mock.patch('nav.ai.chat', return_value=fake):
+            data = self._post({'items': items}).json()
+        self.assertEqual(['免费'], data['rows'][0]['tags'])
+
     def test_batch_reports_not_configured_code(self):
         with mock.patch('nav.ai.chat', side_effect=AiNotConfigured('还没配接口')):
             resp = self._post({'items': [{'id': 1, 'name': 'x', 'url': 'https://x.example'}]})
         self.assertEqual(400, resp.status_code)
         self.assertEqual('ai_not_configured', resp.json()['code'])
+
+    def test_batch_reports_rate_limited_and_upstream_separately(self):
+        from .ai import AiRateLimited, AiUpstreamError
+        items = [{'id': 1, 'name': 'x', 'url': 'https://x.example'}]
+        with mock.patch('nav.ai.chat', side_effect=AiRateLimited('冷却中', retry_after=4310)):
+            resp = self._post({'items': items})
+        self.assertEqual(429, resp.status_code)
+        self.assertEqual('ai_rate_limited', resp.json()['code'])
+        self.assertEqual(4310, resp.json()['retry_after'])
+        with mock.patch('nav.ai.chat', side_effect=AiUpstreamError('网关炸了', http_status=502)):
+            resp = self._post({'items': items})
+        self.assertEqual(502, resp.status_code)
+        self.assertEqual('ai_upstream_error', resp.json()['code'])
 
     def test_batch_rejects_empty_items(self):
         self.assertEqual(400, self._post({'items': []}).status_code)
@@ -1255,7 +1453,7 @@ class ClassifyBuiltinGuardTests(TestCase):
         self.assertEqual(('内置网站', ''), (self.builtin.category, self.builtin.subcat))
 
 
-class AssistPromptContractTests(TestCase):
+class AssistPromptContractTests(SimpleTestCase):
     def test_prompt_carries_catalog_tags_and_icons(self):
         system, user = build_site_assist_prompts(
             {'name': '豆包', 'url': 'https://www.doubao.com', 'description': '字节的 AI 助手'},
@@ -1289,7 +1487,7 @@ class AssistPromptContractTests(TestCase):
         self.assertNotIn('国外版', user)
 
 
-class AssistParseTests(TestCase):
+class AssistParseTests(SimpleTestCase):
     def test_parse_keeps_region_entry_names(self):
         raw = ('[{"category":"AI 工具","alts":['
                '{"name":"国内版","url":"https://cn.example.com","tag":"国内"},'
@@ -1377,7 +1575,7 @@ class AssistApiTests(TestCase):
         self.assertIn('名称或网址', r.json()['message'])
 
 
-class SiteAssistRegionLinkUiTests(TestCase):
+class SiteAssistRegionLinkUiTests(SimpleTestCase):
     """添加站点 UI:AI 入口开关移出折叠区、显式说明国内外入口，并自动给主站去重。"""
 
     def test_owner_and_guest_forms_expose_region_links(self):

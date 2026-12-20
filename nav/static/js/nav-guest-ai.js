@@ -328,6 +328,24 @@
     }
     AiError.prototype = Object.create(Error.prototype);
 
+    var GUEST_HARD_QUOTA_RE = /free usage limit|usage limit reached|quota exhausted|insufficient_quota|exceeded your current quota|free model quota|免费额度|额度已用|配额用尽/;
+    var GUEST_UNSUPPORTED_RE = /unsupported|not supported|unrecognized|unknown|not allowed|does not support/;
+
+    function parseRetryAfter(resp) {
+        var raw = '';
+        try {
+            raw = resp && resp.headers && resp.headers.get
+                ? (resp.headers.get('Retry-After') || resp.headers.get('retry-after') || '') : '';
+        } catch (e) { raw = ''; }
+        raw = String(raw || '').trim();
+        if (!raw) return null;
+        var n = Number(raw);
+        if (isFinite(n) && n >= 0) return n;
+        var t = Date.parse(raw);
+        if (!isNaN(t)) return Math.max(0, (t - Date.now()) / 1000);
+        return null;
+    }
+
     function fetchChat(messages, opts) {
         opts = opts || {};
         var logTask = opts.task || 'chat';
@@ -353,19 +371,34 @@
             if (c.apiKey) headers.Authorization = 'Bearer ' + c.apiKey;
             var timeout = opts.timeout || 90;
 
-            function once() {
+            function guestRetryDelay(err) {
+                if (!err || !err.httpStatus) return -1;
+                if ([429, 500, 502, 503, 504].indexOf(err.httpStatus) === -1) return -1;
+                if (err.httpStatus === 429) {
+                    var low = String(err.retryBody || '');
+                    if (GUEST_HARD_QUOTA_RE.test(low)) return -1;
+                    if (err.retryAfter != null) {
+                        if (err.retryAfter > 2) return -1;   // 长冷却直接失败，不替免费池续期
+                        return Math.max(250, Math.round(err.retryAfter * 1000));
+                    }
+                }
+                return 500;
+            }
+            function once(payload) {
                 var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
                 var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, timeout * 1000) : null;
                 return fetch(url, {
-                    method: 'POST', headers: headers, body: JSON.stringify(body),
+                    method: 'POST', headers: headers, body: JSON.stringify(payload),
                     signal: ctrl ? ctrl.signal : undefined
                 }).then(function (resp) {
                     if (timer) clearTimeout(timer);
                     if (resp.status === 200) return resp.json();
                     return resp.text().then(function (txt) {
-                        var e = new AiError('接口返回 ' + resp.status + '(模型 ' + body.model + '):'
+                        var e = new AiError('接口返回 ' + resp.status + '(模型 ' + payload.model + '):'
                             + String(txt || '').slice(0, 180), 'http');
                         e.httpStatus = resp.status;
+                        e.retryAfter = parseRetryAfter(resp);
+                        e.retryBody = String(txt || '').toLowerCase();
                         throw e;
                     });
                 }).catch(function (err) {
@@ -377,11 +410,39 @@
                         + '本机网关(Ollama / one-api)一般可在设置里放行跨域。', 'cors');
                 });
             }
-            return once().catch(function (err) {
-                var retry = err && err.httpStatus && [429, 500, 502, 503, 504].indexOf(err.httpStatus) !== -1;
-                if (!retry) throw err;
-                return new Promise(function (res) { setTimeout(res, 500); }).then(once);
-            }).then(function (data) {
+            function request(payload, allowTransient) {
+                return once(payload).catch(function (err) {
+                    if (err && err.httpStatus === 400) {
+                        var low = String(err.retryBody || '');
+                        var unsupported = GUEST_UNSUPPORTED_RE.test(low);
+                        if (unsupported && low.indexOf('temperature') !== -1
+                                && Object.prototype.hasOwnProperty.call(payload, 'temperature')) {
+                            delete payload.temperature;
+                            return request(payload, allowTransient);
+                        }
+                        if (unsupported && low.indexOf('max_tokens') !== -1
+                                && Object.prototype.hasOwnProperty.call(payload, 'max_tokens')) {
+                            payload.max_completion_tokens = payload.max_tokens;
+                            delete payload.max_tokens;
+                            return request(payload, allowTransient);
+                        }
+                        if (unsupported && low.indexOf('max_completion_tokens') !== -1
+                                && Object.prototype.hasOwnProperty.call(payload, 'max_completion_tokens')) {
+                            delete payload.max_completion_tokens;
+                            return request(payload, allowTransient);
+                        }
+                    }
+                    if (allowTransient) {
+                        var delay = guestRetryDelay(err);
+                        if (delay >= 0) {
+                            return new Promise(function (res) { setTimeout(res, delay); })
+                                .then(function () { return request(payload, false); });
+                        }
+                    }
+                    throw err;
+                });
+            }
+            return request(body, true).then(function (data) {
                 var msg = data && data.choices && data.choices[0] && data.choices[0].message;
                 var content = msg && (msg.content || msg.reasoning_content || msg.reasoning);
                 if (!content) throw new AiError('接口返回内容为空');
@@ -718,28 +779,74 @@
         var c = cfg();
         var started = Date.now();
         var target = String(model || '').trim() || c.model;
-        if (!c.baseUrl) return Promise.resolve({ ok: false, model: target, elapsed_ms: 0, error: '还没填接口地址' });
+        if (!c.baseUrl) return Promise.resolve({ ok: false, model: target, elapsed_ms: 0, error: '还没填接口地址', stopBatch: false });
         var headers = { 'Content-Type': 'application/json' };
         if (c.apiKey) headers.Authorization = 'Bearer ' + c.apiKey;
-        var body = { model: target, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, temperature: 0 };
-        return fetch(c.baseUrl + '/chat/completions', {
-            method: 'POST', headers: headers, body: JSON.stringify(body)
-        }).then(function (r) {
-            if (r.ok) return { ok: true, model: target, elapsed_ms: Date.now() - started, error: '' };
-            return r.text().then(function (txt) {
-                throw new AiError('返回 ' + r.status + ':' + String(txt || '').slice(0, 120), 'http');
+        var payload = { model: target, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, temperature: 0 };
+        function attempt() {
+            return fetch(c.baseUrl + '/chat/completions', {
+                method: 'POST', headers: headers, body: JSON.stringify(payload), cache: 'no-store'
+            }).then(function (r) {
+                if (r.ok) return { ok: true, model: target, elapsed_ms: Date.now() - started, error: '', stopBatch: false };
+                return r.text().then(function (txt) {
+                    var low = String(txt || '').toLowerCase();
+                    if (r.status === 400 && GUEST_UNSUPPORTED_RE.test(low)) {
+                        if (low.indexOf('temperature') !== -1 && Object.prototype.hasOwnProperty.call(payload, 'temperature')) {
+                            delete payload.temperature;
+                            return attempt();
+                        }
+                        if (low.indexOf('max_tokens') !== -1 && Object.prototype.hasOwnProperty.call(payload, 'max_tokens')) {
+                            payload.max_completion_tokens = payload.max_tokens;
+                            delete payload.max_tokens;
+                            return attempt();
+                        }
+                        if (low.indexOf('max_completion_tokens') !== -1 && Object.prototype.hasOwnProperty.call(payload, 'max_completion_tokens')) {
+                            delete payload.max_completion_tokens;
+                            return attempt();
+                        }
+                    }
+                    var ra = parseRetryAfter(r);
+                    var hard = GUEST_HARD_QUOTA_RE.test(low);
+                    var stop = r.status === 429 && (hard || ra == null || ra > 2);
+                    var msg = txt;
+                    try {
+                        var json = JSON.parse(txt || '');
+                        var errObj = json && (json.error || json);
+                        if (errObj && typeof errObj.message === 'string' && errObj.message) msg = errObj.message;
+                    } catch (e) { /* 非 JSON 错误正文原样展示 */ }
+                    var err = new AiError('返回 ' + r.status + ':' + String(msg || '').slice(0, 120), 'http');
+                    err.httpStatus = r.status;
+                    err.retryAfter = ra;
+                    err.stopBatch = stop;
+                    throw err;
+                });
             });
-        }).catch(function (err) {
-            return { ok: false, model: target, elapsed_ms: Date.now() - started, error: modelsCorsMessage(err, '探测失败') };
+        }
+        return attempt().catch(function (err) {
+            return { ok: false, model: target, elapsed_ms: Date.now() - started,
+                     error: modelsCorsMessage(err, '探测失败'), httpStatus: (err && err.httpStatus) || 0,
+                     retryAfter: (err && err.retryAfter != null) ? err.retryAfter : null,
+                     stopBatch: !!(err && err.stopBatch) };
         });
     }
     function testAllModels() {
         return fetchModels().then(function (list) {
-            if (!list.ok) return { ok: false, models: [], error: list.error };
+            if (!list.ok) return { ok: false, models: [], total: 0, error: list.error };
+            var results = [], stopped = null;
             var chain = list.models.reduce(function (p, m) {
-                return p.then(function (out) { return testModel(m).then(function (r) { out.push(r); return out; }); });
-            }, Promise.resolve([]));
-            return chain.then(function (results) { return { ok: true, models: results, error: '' }; });
+                return p.then(function () {
+                    if (stopped) return;
+                    return testModel(m).then(function (r) {
+                        results.push(r);
+                        if (r.stopBatch) stopped = r;
+                    });
+                });
+            }, Promise.resolve());
+            return chain.then(function () {
+                return { ok: true, models: results, total: list.models.length, error: '',
+                         stopped: !!stopped,
+                         stopMessage: stopped ? (stopped.model + '：' + stopped.error) : '' };
+            });
         });
     }
 
@@ -996,16 +1103,34 @@
         document.getElementById('gaiBase').addEventListener('change', syncBaseSelection);
         document.getElementById('gaiModelsBtn').addEventListener('click', function () { detectModels(); });
         document.getElementById('gaiTestAllBtn').addEventListener('click', function () {
-            panelStatus('正在逐个测试模型…', 'muted');
-            var tb = document.getElementById('gaiTestBadge');
-            testAllModels().then(function (res) {
-                if (!res.ok) { panelStatus('✗ ' + res.error, 'danger'); return; }
-                var oks = res.models.filter(function (r) { return r.ok; });
-                var fails = res.models.filter(function (r) { return !r.ok; });
-                if (tb) { tb.classList.remove('d-none'); tb.textContent = '可用 ' + oks.length + '/' + res.models.length; }
-                var line = '✓ ' + oks.length + ' 个可用' + (fails.length ? '；✗ ' + fails.length + ' 个失败：' + fails.map(function (r) { return r.model + '(' + r.error + ')'; }).join(';').slice(0, 180) : '');
-                panelStatus(line, fails.length ? 'warning' : 'success');
-            });
+            var n = guestModels.length;
+            function go() {
+                panelStatus('正在逐个测试模型…', 'muted');
+                var tb = document.getElementById('gaiTestBadge');
+                testAllModels().then(function (res) {
+                    if (!res.ok) { panelStatus('✗ ' + res.error, 'danger'); return; }
+                    var oks = res.models.filter(function (r) { return r.ok; });
+                    var fails = res.models.filter(function (r) { return !r.ok; });
+                    var total = res.total || res.models.length;
+                    if (tb) { tb.classList.remove('d-none'); tb.textContent = '可用 ' + oks.length + '/' + total; }
+                    if (res.stopped) {
+                        panelStatus('⏹ 检测到限流/冷却，已停止后续测试：' + res.stopMessage
+                            + '（已测 ' + res.models.length + '/' + total + '，可用 ' + oks.length + '）', 'warning');
+                        return;
+                    }
+                    var line = '✓ ' + oks.length + ' 个可用' + (fails.length ? '；✗ ' + fails.length + ' 个失败：' + fails.map(function (r) { return r.model + '(' + r.error + ')'; }).join(';').slice(0, 180) : '');
+                    panelStatus(line, fails.length ? 'warning' : 'success');
+                });
+            }
+            if (typeof window.navConfirm === 'function' && n) {
+                window.navConfirm({
+                    title: '测试全部 ' + n + ' 个模型？',
+                    body: '会逐个向接口发一次最小请求；若有免费池冷却，遇到限流会自动停止后续测试。',
+                    confirmLabel: '开始测试'
+                }).then(function (ok) { if (ok) go(); });
+            } else {
+                go();
+            }
         });
         document.getElementById('gaiTestCurrentBtn').addEventListener('click', function () {
             var model = document.getElementById('gaiModel').value || cfg().model;

@@ -1,12 +1,14 @@
-﻿# -*- coding: utf-8 -*-
+# -*- coding: utf-8 -*-
 """桌宠的零密钥语料源(2026-11-10 接入)。
 
 背景:桌宠对话与碎碎念依赖用户自配的 AI Key(`NavAiConfig`)。没配 Key 时旧流程直接
-返回 400「还没接 AI 接口」= 聊天功能形同不存在。这里接三个**免密钥、免注册**的公共源做兜底:
+返回 400「还没接 AI 接口」= 聊天功能形同不存在。这里接两个**免密钥、免注册的 HTTPS** 公共源做兜底:
 
-- 青云客聊天   http://api.qingyunke.com/api.php?key=free&appid=0&msg=…
 - 思知机器人   https://api.ownthink.com/bot?spoken=…
 - 土味情话     https://api.lovelive.tools/api/SweetNothings
+
+青云客(api.qingyunke.com)只有 HTTP,HTTPS 实测 503/断连,2026-12-20 已移除,
+不再通过明文链路把用户聊天内容发给第三方;没配 AI Key 时由思知或本地语录接住。
 
 设计只做四件事:取文本、清杂讯、限长、失败返回 None。**不重试、不抛异常、不写日志噪音** ——
 调用方拿到 None 就静默回落本地语录,绝不能把第三方报错弹进气泡。
@@ -15,9 +17,8 @@
 超过一两个月建议重测。两个已知坑(来源同上):
 - 思知**不能传空 appid**,`appid=''` 也报 `{"status":-1,"message":"appid为空!"}`;
 - 思知返回的 `data.type` 已从数字 `5000` 改成字符串 `"text"`,两者都要认;
-- 青云客偶发推广句(2026-11-10 实测「去奥龙霸斯淘宝店睇睇啦」),命中 `_PET_AD_MARKERS` 直接丢弃;
-- 本机(本地代理出口)`api.ownthink.com` 会偶发被代理断开(重试一次通常就过,见 `_check_sources.py`) —— 思知保留为第二顺位兜底,
-  **不要**把它当唯一依靠;青云客与土味情话走 http,不受同一段代理影响。
+- 公共语料偶发推广句(实测青云客曾回「去奥龙霸斯淘宝店睇睇啦」),命中 `_PET_AD_MARKERS` 直接丢弃;
+- 本机(本地代理出口)`api.ownthink.com` 偶发被代理断开;失败就静默回落本地语录,不重试、不弹错。
 """
 from .views_nav_base import _NAV_META_UA, logger
 
@@ -30,12 +31,10 @@ _PET_WX_TIMEOUT = 6           # 天气/空气这类富数据放宽到 6 秒(3 �
 _PET_SRC_MAX_LEN = 500        # 送出去的提问限长,别把整段聊天记录转发给第三方
 _PET_REPLY_MAX = 300          # 气泡再长也没人读,顺手截断
 
-_QINGYUNKE_URL = 'http://api.qingyunke.com/api.php'
 _OWNTHINK_URL = 'https://api.ownthink.com/bot'
 _SWEET_URL = 'https://api.lovelive.tools/api/SweetNothings'
 
-# 青云客是免费语料库,偶尔会回带店铺/加群的推广句(实测 2026-11-10:「去奥龙霸斯淘宝店睇睇啦」)。
-# 桌宠嘴里不能出现这种话,命中就直接当没拿到,交给下一个源或本地语录。
+# 免费语料偶发带店铺/加群的推广句;桌宠嘴里不能出现这种话,命中就当没拿到,交给本地语录。
 _PET_AD_MARKERS = ('淘宝', '天猫', '拼多多', '微店', '店铺', '下单', '加群', '加我',
                    '私聊', '公众号', '微信', 'http://', 'https://', 'www.')
 
@@ -46,7 +45,7 @@ def _looks_like_ad(text):
 
 
 def _clean(text, limit=_PET_REPLY_MAX):
-    """清掉公共接口常见的占位符(青云客的 `{br}` / `{face:xx}`)并限长。"""
+    """清掉公共接口常见的占位符(`{br}` / `{face:xx}`)并限长。"""
     if not isinstance(text, str):
         return ''
     s = (text.replace('{br}', ' ')
@@ -88,20 +87,6 @@ def _get_text(url, params=None, timeout=_PET_SRC_TIMEOUT):
         return ''
 
 
-def qingyunke_chat(text):
-    """青云客:免密钥不限量,中文口语化。失败返回 None。"""
-    text = str(text or '').strip()[:_PET_SRC_MAX_LEN]
-    if not text:
-        return None
-    data = _get_json(_QINGYUNKE_URL, {'key': 'free', 'appid': 0, 'msg': text})
-    if not isinstance(data, dict) or data.get('result') != 0:
-        return None
-    reply = _clean(data.get('content'))
-    if not reply or _looks_like_ad(reply):
-        return None
-    return reply
-
-
 def ownthink_chat(text, appid=''):
     """思知:免费无限量。空 appid 会报错,所以「有值才加参数」。"""
     text = str(text or '').strip()[:_PET_SRC_MAX_LEN]
@@ -119,18 +104,32 @@ def ownthink_chat(text, appid=''):
     if payload.get('type') not in ('text', 5000):     # 老版数字 5000 / 新版字符串 'text'
         return None
     info = payload.get('info') or {}
-    return _clean(info.get('text')) or None
+    reply = _clean(info.get('text'))
+    if not reply or _looks_like_ad(reply):
+        return None
+    return reply
+
+
+_LOCAL_REPLIES = (
+    '我在呢。要是想让我答得更认真，去右上角「AI 接口」填上配置，我就能好好陪你聊啦～',
+    '没接上 AI 的这会儿，我先陪你打个招呼：今天也慢慢来，不着急。',
+    '我还没接上 AI 接口，不过你说的话我听着呢；配置好接口后我们再认真聊。',
+    '在的。外头语料源这会儿有点忙，先陪你待一会儿，随时可以再叫我。',
+)
+
+
+def local_chat(text):
+    """外网兜底源都不可用时，由本地固定语料接住，保证聊天不报错、不空回。"""
+    key = sum(ord(ch) for ch in str(text or ''))
+    return _LOCAL_REPLIES[key % len(_LOCAL_REPLIES)]
 
 
 def fallback_chat(text):
-    """按性价比顺序试兜底聊天源,返回 (回复, 来源)。都不可用 → (None, None)。"""
-    reply = qingyunke_chat(text)
-    if reply:
-        return reply, 'qingyunke'
+    """试兜底聊天源(仅 HTTPS)，外网不可用就回本地语录；返回 (回复, 来源)。"""
     reply = ownthink_chat(text)
     if reply:
         return reply, 'ownthink'
-    return None, None
+    return local_chat(text), 'local'
 
 
 def sweet_nothing():
@@ -143,7 +142,8 @@ def sweet_nothing():
     return None
 _AQ_URL = 'https://air-quality-api.open-meteo.com/v1/air-quality'
 _FORECAST_URL = 'https://api.open-meteo.com/v1/forecast'
-_ICIBA_URL = 'http://open.iciba.com/dsapi'
+# iciba 支持 HTTPS,走加密避免每日一句被中间人改写
+_ICIBA_URL = 'https://open.iciba.com/dsapi'
 
 _AQI_STEPS = ((50, '优'), (100, '良'), (150, '轻度'), (200, '中度'), (300, '重度'))
 

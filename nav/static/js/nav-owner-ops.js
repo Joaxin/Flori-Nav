@@ -27,7 +27,7 @@
                 body: JSON.stringify({ scope: sel.value })
             }).then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (d) {
-                    if (!r.ok || !d || d.status !== 'success') {
+                    if (!r.ok || !d || d.status !== 'ok') {
                         throw new Error((d && d.message) || ('保存失败（' + r.status + '）'));
                     }
                     return d;
@@ -35,7 +35,6 @@
             }).then(function (d) {
                 btn.disabled = false;
                 say('已生效：' + (d.scope === 'builtin' ? '仅内置站点' : '公开全部站点')
-                    + (d.restored ? '（已恢复上次完整快照）' : '')
                     + '（' + d.sites + ' 个站点 / ' + d.categories + ' 个分类）');
                 if (window.navToast) window.navToast('游客页范围已更新');
             }).catch(function (err) {
@@ -77,7 +76,7 @@
                 })
             }).then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (d) {
-                    if (!r.ok || !d || d.status !== 'success') {
+                    if (!r.ok || !d || d.status !== 'ok') {
                         throw new Error((d && d.message) || ('保存失败（' + r.status + '）'));
                     }
                     return d;

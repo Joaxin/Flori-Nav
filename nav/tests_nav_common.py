@@ -31,7 +31,7 @@ _json = json  # 部分老测试沿用旧别名
 
 NAV_DIR = Path(__file__).resolve().parent
 
-# 测试里仍有大量直接 `.read_text(encoding='utf-8')` 读取 260KB 模板/大 JS。
+# 测试里仍有大量直接 `.read_text(encoding='utf-8')` 读取大模板/大 JS。
 # 在测试进程内给 Path.read_text 加 mtime+size 缓存,同一份源码只真正读一次;
 # 临时文件被改写后 mtime/size 变化会自动重新读。
 _ORIG_PATH_READ_TEXT = Path.read_text
@@ -65,14 +65,15 @@ class TestCase(_DjangoTestCase):
 
 @lru_cache(maxsize=128)
 def _read_file_cached(path_str, mtime_ns, size):
-    return Path(path_str).read_text(encoding='utf-8')
+    # 走原始 read_text,避免再进 _cached_path_read_text 重复 stat + 二级 lru。
+    return _ORIG_PATH_READ_TEXT(Path(path_str), encoding='utf-8')
 
 
 def nav_text(rel):
     """读 `nav/` 目录下的文本文件(rel 相对 nav/,如 'templates/nav/nav_sites.html')。
 
     文件不存在返回空串,让断言按原样失败而不是抛 FileNotFoundError。
-    按 mtime+size 缓存:测试里几十个用例反复读同一份 260KB 模板/大 JS,
+    按 mtime+size 缓存:测试里几十个用例反复读同一份大模板/大 JS,
     文件真被改写时 mtime 变,缓存自动失效。
     """
     return read_text(NAV_DIR / rel)
@@ -86,6 +87,28 @@ def read_text(path):
     except OSError:
         return ''
     return _read_file_cached(str(path), st.st_mtime_ns, st.st_size)
+
+
+_PAGE_HTML_CACHE = {}
+
+
+def cached_page_html(url_name):
+    """静态页面断言共用:每个测试进程只渲染一次指定页面,避免在 setUp/用例里重复整页 GET。
+
+    仅用于不依赖数据库内容差异的静态结构断言;会改配置/站点数据后需要看新渲染结果的测试不要用。
+    """
+    if url_name not in _PAGE_HTML_CACHE:
+        from django.test import Client
+        _PAGE_HTML_CACHE[url_name] = Client().get(reverse(url_name)).content.decode('utf-8')
+    return _PAGE_HTML_CACHE[url_name]
+
+
+def cached_owner_page_html():
+    return cached_page_html('nav_sites')
+
+
+def cached_guest_page_html():
+    return cached_page_html('nav_guest')
 
 
 @lru_cache(maxsize=256)

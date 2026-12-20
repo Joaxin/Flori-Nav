@@ -159,7 +159,8 @@
     let petAiSavedBase = '';         // 已落库的接口地址;只有地址变了才自动替换旧模型名
     const petAiModelStatus = {};     // model id → {pending|ok|message|ms}
     let petAiOnlyUsable = false;     // 测试完成后只看 ✅ 的模型(用户要求"下拉已替换为可用模型")
-    const PET_AI_TEST_LS = 'navPetAiModelTestV1';   // 最近一次「测试全部」的结果,按接口地址缓存
+    const PET_AI_TEST_LS = 'navPetAiModelTestV1';   // 最近一次「测试全部」的结果,按接口地址 + Key 指纹缓存
+    const PET_AI_TEST_TTL = 60 * 60 * 1000;         // 免费池状态变化快:测试缓存 1 小时后过期,需重新确认
     const PET_AI_PASS_TTL = 5 * 60 * 1000;          // 刚测通过的模型,5 分钟内保存不再复测
     const petAiPassed = Object.create(null);        // base + model + key → 最近一次通过时间(只存内存)
     function petAiPassSig(base, model, key) {
@@ -376,12 +377,40 @@
         return (typeof ts === 'number' && isFinite(ts)) ? petAiFmtTime(ts) : '';
     }
     function petAiTestLsKey(base) { return PET_AI_TEST_LS + '|' + base; }
+    // 只把 Key 做成短指纹放进缓存键,不在 localStorage 里留明文;换 Key 后旧结果自动失效
+    function petAiTestKeySig(base, key) {
+        const s = String(base || '').trim().replace(/\/+$/, '') + '\n' + String(key || '');
+        let h = 5381;
+        for (let i = 0; i < s.length; i += 1) h = ((h * 33) ^ s.charCodeAt(i)) >>> 0;
+        return h.toString(36);
+    }
+    function petAiSavedKeySigLsKey(base) {
+        return 'navPetAiSavedKeySig|' + String(base || '').trim().replace(/\/+$/, '');
+    }
+    // 保存成功后记下「Key 指纹」（不是 Key 明文），这样弹窗清空输入框后仍能命中刚测出的缓存。
+    function petAiRememberSavedKeySig(base, key) {
+        try {
+            const b = String(base || '').trim().replace(/\/+$/, '');
+            if (b && key) localStorage.setItem(petAiSavedKeySigLsKey(b), petAiTestKeySig(b, String(key)));
+        } catch (e) { /* localStorage 不可用不影响保存 */ }
+    }
+    function petAiTestKeySigNow(base) {
+        const typed = (document.getElementById('petAiKey') || {}).value || '';
+        if (typed) return petAiTestKeySig(base, typed);
+        try {
+            const saved = localStorage.getItem(petAiSavedKeySigLsKey(base));
+            if (saved) return saved;
+        } catch (e) { /* 忽略 */ }
+        return petAiTestKeySig(base, 'saved:' + (petAiKeyHintFor(base) || ''));
+    }
     function petAiReadTestCache(base) {
         try {
             const raw = localStorage.getItem(petAiTestLsKey(base));
             if (!raw) return null;
             const o = JSON.parse(raw);
             if (!o || o.base !== base || !o.results || typeof o.results !== 'object') return null;
+            if (!o.at || (Date.now() - o.at) > PET_AI_TEST_TTL) return null;
+            if (o.keySig !== petAiTestKeySigNow(base)) return null;
             return o;
         } catch (e) { return null; }
     }
@@ -401,7 +430,8 @@
             });
             localStorage.setItem(petAiTestLsKey(base), JSON.stringify({
                 base: base, at: Date.now(), complete: !!complete, total: petAiModelList.length,
-                tested: done, ok: ok, filtered: petAiOnlyUsable, results: results
+                tested: done, ok: ok, filtered: petAiOnlyUsable, results: results,
+                keySig: petAiTestKeySigNow(base)
             }));
         } catch (e) { /* localStorage 满了/被禁用也不影响测试本身 */ }
     }
@@ -629,6 +659,9 @@
                 hint.className = 'small mt-1 text-success';
             }
             petAiMarkStatus(d.configured, payload.model, payload.base_url);
+            if (payload && payload.api_key && payload.base_url) {
+                petAiRememberSavedKeySig(d.base_url || payload.base_url, payload.api_key);
+            }
             petAiRenderDiag(d);
             petAiLoadLogs();
             if (petAiModelStatus[payload.model] !== undefined) {
@@ -745,22 +778,32 @@
         petAiOnlyUsable = false;   // 测试过程中先显示全量,边测边看
         Object.keys(petAiModelStatus).forEach(function(k) { delete petAiModelStatus[k]; });
         petAiRenderModels();
-        let i = 0, okCount = 0;
+        let i = 0, okCount = 0, stoppedMsg = '';
         const key = (document.getElementById('petAiKey') || {}).value || '';
         function next() {
-            if (i >= petAiModelList.length) {
+            if (i >= petAiModelList.length || stoppedMsg) {
                 petAiTesting = false;
                 const total = petAiModelList.length;
-                petAiOnlyUsable = okCount > 0;
+                const complete = !stoppedMsg && i >= total;
+                petAiOnlyUsable = complete && okCount > 0;   // 被限流中途停止时不藏起未测模型
                 if (btn) {
                     btn.disabled = false;
-                    btn.textContent = '重测全部';
+                    btn.textContent = complete ? '重测全部' : '测试全部';
                 }
                 petAiBadgeSet(okCount, total, false);
                 petAiRenderModels();
-                petAiWriteTestCache(true);   // 存 localStorage:下次打开直接恢复,不用重测
+                petAiWriteTestCache(complete);   // 存 localStorage:下次打开直接恢复,不用重测
                 const cur = (document.getElementById('petAiModel') || {}).value || '';
                 const curSt = petAiModelStatus[cur];
+                if (stoppedMsg) {
+                    const stopMsg = '已停止后续测试：' + stoppedMsg + '（已测 ' + i + '/' + total
+                        + '，可用 ' + okCount + '）';
+                    petAiModelsHint(stopMsg, 'text-warning');
+                    if (typeof showToast === 'function') {
+                        showToast('检测到限流/冷却，已停止后续测试');
+                    }
+                    return;
+                }
                 let msg = '测试完成：可用 ' + okCount + '/' + total + '（结果已存本机，下次无需重测）';
                 if (petAiOnlyUsable) msg += '，下拉已只显示可用模型（点「检测模型」恢复全部）';
                 if (curSt && curSt.ok === false) msg += '；当前填的 ' + cur + ' 不可用，请从下拉改选';
@@ -786,6 +829,7 @@
                     } else {
                         petAiModelStatus[m.id] = {ok: false, ms: d && d.latency_ms,
                                                   message: (d && d.message) || '不可用'};
+                        if (d && d.stop_batch) stoppedMsg = (d.message || '触发限流冷却');
                     }
                 }).catch(function() {
                     petAiModelStatus[m.id] = {ok: false, message: '请求失败'};
@@ -1004,7 +1048,19 @@
         const modelsBtn = document.getElementById('petAiModelsBtn');
         if (modelsBtn) modelsBtn.addEventListener('click', function() { petAiDetectModels(true); });
         const testModelsBtn = document.getElementById('petAiTestModelsBtn');
-        if (testModelsBtn) testModelsBtn.addEventListener('click', function() { petAiTestAll(); });
+        if (testModelsBtn) testModelsBtn.addEventListener('click', function() {
+            if (petAiTesting) return;
+            if (!petAiModelList.length) { petAiTestAll(); return; }
+            const n = petAiModelList.length;
+            const ask = (typeof navConfirm === 'function')
+                ? navConfirm({
+                    title: '测试全部 ' + n + ' 个模型？',
+                    body: '会逐个向接口发一次最小请求；若有免费池冷却，遇到限流会自动停止后续测试。',
+                    confirmLabel: '开始测试'
+                })
+                : Promise.resolve(true);
+            ask.then(function(ok) { if (ok) petAiTestAll(); });
+        });
         const modelMenu = document.getElementById('petAiModelMenu');
         if (modelMenu) modelMenu.addEventListener('click', function(ev) {
             const item = ev.target.closest('.dropdown-item');

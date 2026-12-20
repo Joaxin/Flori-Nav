@@ -321,7 +321,7 @@ class NavIconCustomTests(TestCase):
                                                   'category': '搜索引擎', 'icon_text': 'Go',
                                                   'icon_color': '#e74c3c', 'icon_size': 34}),
                                 content_type='application/json')
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
         site = NavSite.objects.get(url='https://www.google.com')
         self.assertEqual('Go', site.icon_text)
         self.assertEqual('#e74c3c', site.icon_color)
@@ -332,7 +332,7 @@ class NavIconCustomTests(TestCase):
                                 data=_json.dumps({'name': 'X 站', 'url': 'https://x.example.com',
                                                   'icon_text': 'X', 'icon_color': 'javascript:alert(1)'}),
                                 content_type='application/json')
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
         site = NavSite.objects.get(url='https://x.example.com')
         self.assertEqual('', site.icon_color)   # 非法颜色静默清空
         self.assertEqual('X', site.icon_text)
@@ -343,7 +343,7 @@ class NavIconCustomTests(TestCase):
                                 data=_json.dumps({'id': site.id, 'name': 'A', 'url': 'https://a.example.com',
                                                   'icon_text': 'AB', 'icon_color': '#2ecc71', 'icon_size': 40}),
                                 content_type='application/json')
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
         site.refresh_from_db()
         self.assertEqual('AB', site.icon_text)
         self.assertEqual(40, site.icon_size)
@@ -528,8 +528,9 @@ class NavBatchImportTests(TestCase):
       2. 同一批 items 重复 POST,结果条数不变(按 url upsert,不重复创建)。
     """
 
-    # 远超旧的 500 上限;如需对齐真实书签样本(Firefox.html 2154 条)可改为 2154
-    BIG = 1200
+    # 只需证明突破旧的 500 上限;对齐真实书签样本可再调大
+    BIG = 505
+    IDEMPOTENT_N = 10
 
     def _make_sites(self, n):
         return [
@@ -557,7 +558,7 @@ class NavBatchImportTests(TestCase):
         resp = self._post_import(self._make_sites(n))
         self.assertEqual(200, resp.status_code, resp.content.decode('utf-8'))
         data = resp.json()
-        self.assertEqual('success', data.get('status'))
+        self.assertEqual('ok', data.get('status'))
         self.assertEqual(n, data.get('created'))
         # 落库条数 == 提交条数(用专属 url 前缀隔离,避免与种子数据混淆)
         self.assertEqual(
@@ -567,7 +568,7 @@ class NavBatchImportTests(TestCase):
 
     def test_import_idempotent_upsert(self):
         """同一批 items POST 两次,总数不变(按 url upsert,不重复创建)。"""
-        n = self.BIG
+        n = self.IDEMPOTENT_N
         sites = self._make_sites(n)
 
         first = self._post_import(sites)

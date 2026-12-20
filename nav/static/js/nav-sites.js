@@ -2077,7 +2077,7 @@ $(function() {
             data: JSON.stringify({ order: order }),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function (res) {
-                if (res && res.status && res.status !== 'success' && res.status !== 'ok') {
+                if (res && res.status && res.status !== 'ok') {
                     showToast((res && res.message) || '操作失败,请重试');
                     return;
                 }
@@ -2628,7 +2628,7 @@ $(function() {
                 data: JSON.stringify({ category: cat.name, subcat: group.subcat, order: ids }),
                 beforeSend: function(xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
                 success: function(res) {
-                    if (res && res.status === 'success') {
+                    if (res && res.status === 'ok') {
                         const byId = new Map(group.sites.map(function(s) { return [String(s.id), s]; }));
                         group.sites = ids.map(function(id) { return byId.get(String(id)); })
                                           .filter(function(s) { return !!s; });
@@ -2693,7 +2693,7 @@ $(function() {
                     data: JSON.stringify({ old: cat, new: next }),
                     beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                     success: res => {
-                        if (!res || res.status !== 'success') {
+                        if (!res || res.status !== 'ok') {
                             showToast((res && res.message) || '改名失败');
                             return;
                         }
@@ -2727,7 +2727,7 @@ $(function() {
                     data: JSON.stringify({ category: cat, level: level, parent: parent, leaf: leaf, new: next }),
                     beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                     success: res => {
-                        if (!res || res.status !== 'success') {
+                        if (!res || res.status !== 'ok') {
                             showToast((res && res.message) || '改名失败');
                             return;
                         }

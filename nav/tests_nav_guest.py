@@ -14,7 +14,7 @@ from unittest.mock import patch
 from pathlib import Path
 from unittest import mock
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.urls import reverse
 from django.utils import timezone
 from .models import NavCategory, NavPublicConfig, NavSite
@@ -42,6 +42,28 @@ from .tests_nav_common import (
     css_rules,
     assert_guest_local_only,
 )
+
+
+_STATIC_PAGE_CACHE = {}
+
+
+class _StaticGuestPagesMixin:
+    """静态页面断言用:整个测试进程只渲染一次访客页/主人页,不再在每个 setUp 里重复整页 GET。"""
+
+    @classmethod
+    def _page_html(cls, url_name):
+        if url_name not in _STATIC_PAGE_CACHE:
+            from django.test import Client
+            _STATIC_PAGE_CACHE[url_name] = Client().get(reverse(url_name)).content.decode('utf-8')
+        return _STATIC_PAGE_CACHE[url_name]
+
+    @property
+    def guest(self):
+        return self._page_html('nav_guest')
+
+    @property
+    def owner(self):
+        return self._page_html('nav_sites')
 
 
 class GuestPageTests(TestCase):
@@ -214,7 +236,7 @@ class GuestPageTests(TestCase):
         self.assertContains(resp, reverse('nav_guest'))
 
 
-class DualEndSkeletonParityTests(TestCase):
+class DualEndSkeletonParityTests(_StaticGuestPagesMixin, TestCase):
     """2026-11-25 双端骨架复核(以主人态为基准,游客直接复用主人模板与类)。
 
     这里只钉"不会随内容变化的结构计数":顶栏 chip 颗数、设置面板 tab 数、
@@ -223,11 +245,7 @@ class DualEndSkeletonParityTests(TestCase):
     """
 
     def _pages(self):
-        with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop('NAV_WRITE_TOKEN', None)
-            owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
-        guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        return owner, guest
+        return self.owner, self.guest
 
     def test_topbar_chip_count_and_settings_tabs_same(self):
         owner, guest = self._pages()
@@ -258,11 +276,11 @@ class DualEndSkeletonParityTests(TestCase):
             self.assertIn('维护', seg, name)
 
 
-class GuestParityTests(TestCase):
+class GuestParityTests(_StaticGuestPagesMixin, TestCase):
     """2026-11-19 主客对齐:登录入口快捷键化、必应死路收口、导入书签本地分层与层级。"""
 
     def test_login_shortcut_only_no_button(self):
-        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
+        html = guest_runtime_source(self.guest)
         # 2026-11-25 改口径:访客顶栏的「主人登录」按钮整颗删掉(用户嫌别扭),
         # 唯一入口是 Ctrl/Cmd+Shift+L;菜单里的 data-guest-login 早前已删,这里一并守住。
         self.assertNotIn('id="navGuestLoginBtn"', html)
@@ -276,14 +294,14 @@ class GuestParityTests(TestCase):
 
     def test_bing_wallpaper_open_to_guest(self):
         # 必应壁纸是只读 GET 代理:访客 CSS 不再收起按钮,theme.js 也不再有访客守卫兜底
-        guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        guest = self.guest
         self.assertIn('navBgBing', guest)
         theme_js = (Path(__file__).resolve().parent / 'static' / 'js' / 'theme.js').read_text(encoding='utf-8')
         self.assertNotIn('NAV_GUEST_MODE', theme_js)
         self.assertNotIn('访客态不可用必应壁纸', theme_js)
 
     def test_import_uses_idb_store_and_keeps_hierarchy_and_star(self):
-        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
+        html = guest_runtime_source(self.guest)
         # 导入书签走 navStore(IDB 优先,localStorage 兜底),不再硬挤 localStorage 配额
         self.assertIn('navStore.get', html)
         self.assertIn('navStore.set', html)
@@ -296,7 +314,7 @@ class GuestParityTests(TestCase):
 
     def test_guest_bookmark_can_export_json_and_html(self):
         # 本机导入的书签可导出 JSON / Netscape 书签 HTML,不落服务器
-        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
+        html = guest_runtime_source(self.guest)
         self.assertIn('navGuestExportHtml', html)
         self.assertIn('pinsflora-nav-guest', html)
         self.assertIn('NETSCAPE-Bookmark-file-1', html)
@@ -313,7 +331,7 @@ class GuestParityTests(TestCase):
 
     def test_guest_local_bookmark_actions_and_tools(self):
         # A 类本机能力:批量打开/复制、单条删除/编辑/置顶、分组改名/排序、点击常用排序、本机 HTML 工具
-        html = guest_runtime_source(self.client.get(reverse('nav_guest')).content.decode('utf-8'))
+        html = guest_runtime_source(self.guest)
         for token in ['ng-check', 'bulkOpen', 'bulkCopy', '多选', 'data-ngb-enter', 'navBulkBar']:
             self.assertIn(token, html)
         for token in ['ng-pin', 'ng-edit', 'ng-del', 'togglePin', 'editSite', 'deleteSite']:
@@ -328,7 +346,7 @@ class GuestParityTests(TestCase):
             self.assertIn(token, html)
 
 
-class GuestLocalToolingTests(TestCase):
+class GuestLocalToolingTests(_StaticGuestPagesMixin, TestCase):
     """2026-11-20 本机工具四件:命令面板 / 足迹热力图 / 整包备份恢复 / 外观增量。
 
     共同前提:只读写本机(navStore / localStorage),不新增任何服务端写接口;
@@ -336,8 +354,6 @@ class GuestLocalToolingTests(TestCase):
     """
 
     def setUp(self):
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.scripts = {n: (base / n).read_text(encoding='utf-8')
                         for n in ('nav-cmd.js', 'footprint.js', 'nav-backup.js',
@@ -458,15 +474,13 @@ class GuestLocalToolingTests(TestCase):
         self.assertIn('--nav-fx-strength', css)
 
 
-class GuestLocalAiTests(TestCase):
+class GuestLocalAiTests(_StaticGuestPagesMixin, TestCase):
     """2026-11-20 访客本机 AI / 管理套件:
     找站、分类、对话、快捷问答、碎碎念、余额、标签、体检篮、统计全部只走
     访客自带 Key 与本机存储,不调用服务端 AI,也不新增任何服务端写接口。
     """
 
     def setUp(self):
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.ai_js = (base / 'nav-guest-ai.js').read_text(encoding='utf-8')
         self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
@@ -599,15 +613,13 @@ class GuestLocalAiTests(TestCase):
             self.assertIn(name, urls_py)
 
 
-class GuestSchemaV2Tests(TestCase):
+class GuestSchemaV2Tests(_StaticGuestPagesMixin, TestCase):
     """2026-11-20 基础线:书签/工具 schema v2、分组显隐、专用 JSON 往返、冻结 API 底座。
 
     这些是后续批量 / 保养 / AI 诊断 / 元数据线只依赖的字段与接口,静态断言锁住不回退。
     """
 
     def setUp(self):
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.template = nav_sites_source()
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.batch_js = (base / 'nav-guest-batch.js').read_text(encoding='utf-8')
@@ -725,7 +737,7 @@ class GuestSchemaV2Tests(TestCase):
         self.assertIn('.ng-cat-hidden', css)
 
 
-class GuestCareLineTests(TestCase):
+class GuestCareLineTests(_StaticGuestPagesMixin, TestCase):
     """2026-11-20 线 C:保养分组视图 / 体检记录回写 / URL 卫生扫描 / 本机统计增强。
 
     边界同基础线:只读写本机快照与 navStore,不调服务端写接口;探测 no-cors,
@@ -733,8 +745,6 @@ class GuestCareLineTests(TestCase):
     """
 
     def setUp(self):
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.care_js = (base / 'nav-guest-care.js').read_text(encoding='utf-8')
         self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
@@ -787,7 +797,7 @@ class GuestCareLineTests(TestCase):
             self.assertIn(token, self.css)
 
 
-class GuestMetadataLineTests(TestCase):
+class GuestMetadataLineTests(_StaticGuestPagesMixin, TestCase):
     """2026-11-20 线 E:子网页 / 备用网址 / 自定义图标 / 工具元数据与分组展示。
 
     边界同基础线:只读写本机快照与 navStore;书签编辑走 patch/addSites,
@@ -795,7 +805,6 @@ class GuestMetadataLineTests(TestCase):
     """
 
     def setUp(self):
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.mg_js = (base / 'nav-guest-manage.js').read_text(encoding='utf-8')
         self.template = nav_sites_source()
@@ -852,7 +861,7 @@ class GuestMetadataLineTests(TestCase):
                       'byCat', '我的工具'):
             self.assertIn(token, self.template)
 
-class GuestFavLocalizeTests(TestCase):
+class GuestFavLocalizeTests(SimpleTestCase):
     """A 线:图标多源兜底链 + best-effort 本机缓存本地化(纯浏览器直连,不回写书签)。"""
 
     def setUp(self):
@@ -899,7 +908,7 @@ class GuestFavLocalizeTests(TestCase):
             self.assertIn(token, self.template)
 
 
-class GuestToolCatOrderTests(TestCase):
+class GuestToolCatOrderTests(SimpleTestCase):
     """B 线:工具分组顺序两级推导 + 独立隐藏,与书签大类显隐完全隔离。"""
 
     def setUp(self):
@@ -933,7 +942,7 @@ class GuestToolCatOrderTests(TestCase):
         self.assertIn('{ hidden: [] }', self.template)
 
 
-class GuestLinkCheckPromptTests(TestCase):
+class GuestLinkCheckPromptTests(SimpleTestCase):
     """C 线:链接检测 / AI 提示词 / 粘贴导入(保养模块本机闭环)。"""
 
     def setUp(self):
@@ -1042,11 +1051,11 @@ class PublicSnapshotTests(TestCase):
         self.assertEqual(payload['sites'][1]['tags'], ['示例'])
 
 
-class GuestSnapshotManageTests(TestCase):
+class GuestSnapshotManageTests(_StaticGuestPagesMixin, TestCase):
     """访客也能用站点编辑/删除、分类菜单、新建站点、多选;但全部只写本机覆盖。"""
 
     def setUp(self):
-        self.html = self.client.get(reverse('nav_guest')).content.decode('utf-8')
+        self.html = self.guest
         base = Path(__file__).resolve().parent
         self.tpl = nav_sites_source()
         self.card_tpl = (base / 'templates' / 'nav' / 'components' / '_nav_site_card.html').read_text(encoding='utf-8')
@@ -1097,7 +1106,7 @@ class GuestSnapshotManageTests(TestCase):
         self.assertIn('.nav-cat-name', self.css)
 
 
-class SplitModuleRegressionTests(TestCase):
+class SplitModuleRegressionTests(SimpleTestCase):
     """2026-12-19 前端拆分回归守卫:抽出的模块别把闭包内 helper / 配置变量落在门外。"""
 
     def test_guest_local_restores_setFavLetter(self):
@@ -1170,7 +1179,7 @@ class GuestScopeTests(TestCase):
             )
         self.assertEqual(resp.status_code, 200)
         data = resp.json()
-        self.assertEqual(data['status'], 'success')
+        self.assertEqual(data['status'], 'ok')
         self.assertEqual(data['scope'], 'builtin')
         self.assertEqual(data['sites'], 1)
         self.assertEqual(NavPublicConfig.current().scope, 'builtin')
@@ -1186,12 +1195,10 @@ class GuestScopeTests(TestCase):
         self.assertEqual(NavPublicConfig.current().scope, 'public')
 
 
-class S1MenuAndLoginContractTests(TestCase):
+class S1MenuAndLoginContractTests(_StaticGuestPagesMixin, TestCase):
     """S1 菜单结构与登录入口(2026-11-21):C1/C2/C4/C5/C6/C7/B6 静态契约。"""
 
     def setUp(self):
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.template = nav_sites_source()
 
     def test_owner_data_actions_moved_to_maintenance(self):
@@ -1378,7 +1385,7 @@ class NavIdentityTests(TestCase):
         resp = self.client.post(reverse('nav_login'), data='{"token": "%s"}' % TOKEN,
                                 content_type='application/json')
         self.assertEqual(200, resp.status_code)
-        self.assertEqual('success', resp.json()['status'])
+        self.assertEqual('ok', resp.json()['status'])
         cookie = resp.cookies['nav_token']
         self.assertEqual(TOKEN, cookie.value)
         self.assertTrue(cookie['httponly'])
@@ -1635,10 +1642,8 @@ class QuizGateTests(TestCase):
         self.assertIn('migrate', resp.json()['message'])
 
 
-class GuestWebdavContractTests(TestCase):
+class GuestWebdavContractTests(_StaticGuestPagesMixin, TestCase):
     def setUp(self):
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         base = Path(__file__).resolve().parent / 'static' / 'js'
         self.js = (base / 'nav-webdav.js').read_text(encoding='utf-8')
         self.backup = (base / 'nav-backup.js').read_text(encoding='utf-8')
@@ -1670,15 +1675,13 @@ class GuestWebdavContractTests(TestCase):
 
 
 
-class GuestFolderBackupTests(TestCase):
+class GuestFolderBackupTests(_StaticGuestPagesMixin, TestCase):
     def setUp(self):
         # 本机 .env 可能配了 NAV_WRITE_TOKEN;这组用例要同时拿到访客页与主人页,
         # 显式把令牌清空,避免 /nav/ 被判成访客态。
         self.env_patch = mock.patch.dict(os.environ, {'NAV_WRITE_TOKEN': ''})
         self.env_patch.start()
         self.addCleanup(self.env_patch.stop)
-        self.guest = self.client.get(reverse('nav_guest')).content.decode('utf-8')
-        self.owner = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.fs = (NAV_DIR / 'static' / 'js' / 'nav-fs-backup.js').read_text(encoding='utf-8')
         self.backup = (NAV_DIR / 'static' / 'js' / 'nav-backup.js').read_text(encoding='utf-8')
 
@@ -1732,7 +1735,7 @@ CSS = (NAV_DIR / 'static' / 'css' / 'nav-sites.css').read_text(encoding='utf-8')
 TPL = nav_sites_source()
 
 
-class GuestMenuSourceStructureTests(TestCase):
+class GuestMenuSourceStructureTests(SimpleTestCase):
     """源码静态断言:访客菜单项数 / 动作回调 / 边界。"""
 
     def setUp(self):
@@ -1795,7 +1798,7 @@ class GuestMenuSourceStructureTests(TestCase):
             self.assertIn(snippet, CARD_MENU_JS)
 
 
-class OwnerMenuUnchangedTests(TestCase):
+class OwnerMenuUnchangedTests(SimpleTestCase):
     """主人端菜单动作与服务端排序接口原样保留。"""
 
     def test_owner_branch_ordering_actions_kept(self):
@@ -1814,20 +1817,16 @@ class OwnerMenuUnchangedTests(TestCase):
         self.assertIn('legacyCopy', CARD_MENU_JS)
 
 
-class GuestMenuPageLoadTests(TestCase):
+class GuestMenuPageLoadTests(_StaticGuestPagesMixin, TestCase):
     """页面加载:两端都挂 card-menu.js;访客页不泄漏库内站点。"""
 
     def test_guest_page_loads_shared_menu_script(self):
-        resp = self.client.get(reverse('nav_guest'))
-        self.assertEqual(resp.status_code, 200)
-        html = resp.content.decode('utf-8')
+        html = self.guest
         self.assertIn('NAV_GUEST_MODE', html)
         self.assertIn('js/card-menu.js', html)
 
     def test_owner_page_menu_script_intact(self):
-        resp = self.client.get(reverse('nav_sites'))
-        self.assertEqual(resp.status_code, 200)
-        html = resp.content.decode('utf-8')
+        html = self.owner
         self.assertIn('js/card-menu.js', html)
         # 主人端排序配置岛仍在(主人菜单排序动作依赖)
         self.assertIn('navStarsUrls', html)

@@ -20,6 +20,8 @@ from .tests_nav_common import (
     reverse,
     slice_between,
     static_text,
+    cached_owner_page_html,
+    cached_guest_page_html,
 )
 
 
@@ -55,7 +57,6 @@ class NavPetTests(TestCase):
     """桌宠右键菜单与台词边界:台词只聊导航功能。"""
 
     def test_pet_menu_and_nav_quotes_rendered(self):
-        html = self.client.get('/nav/').content.decode('utf-8')
         pet_js = _pet_js()
         # 菜单由 pet.js 构建(拆分前在页面内联);构建代码(菜单容器/各动作/点播属性/公共 API)必须在其源码里
         for marker in ('navPetMenu', "petMenuItem('actions'", "petMenuItem('walk'",
@@ -164,7 +165,7 @@ class NavPetGeoTests(TestCase):
         """
         from .views import _seed_nav_sites
         _seed_nav_sites()
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+        html = cached_owner_page_html()
         pet_js = _pet_js()
         self.assertIn('pet-geo', html)                    # URL 在模板渲染的配置岛里
         self.assertIn('pet-weather', html)                # 实况也走本服务端(2026-11-18)
@@ -181,7 +182,7 @@ class NavPetIpGeoTests(SimpleTestCase):
     """出口 IP 定位兜底(2026-11-20 P0):没选过城市时,天气不该默认写成广州。
 
     服务端主路是中国气象局 /api/now 的 data.location(按出口 IP 返回当地站点),
-    次路 ip-api;两路都失败返回 404,前端再退默认城市。这里全 mock 上游,不打网络。
+    次路 ipwho.is(HTTPS);两路都失败返回 404,前端再退默认城市。这里全 mock 上游,不打网络。
     """
 
     def setUp(self):
@@ -227,16 +228,34 @@ class NavPetIpGeoTests(SimpleTestCase):
         with mock.patch.object(pet_weather, '_cma_data',
                                return_value={'location': {'name': 'Null Island',
                                                           'latitude': 0, 'longitude': 0}}), \
-                mock.patch.object(pet_weather, '_ipapi_location',
+                mock.patch.object(pet_weather, '_ipwho_location',
                                   return_value={'name': '上海', 'region': '上海', 'lat': 31.23, 'lon': 121.47,
-                                                'source': 'ip-api'}):
+                                                'source': 'ipwho'}):
             place = pet_weather.ip_location()
         self.assertEqual('上海', place['name'])
-        self.assertEqual('ip-api', place['source'])
+        self.assertEqual('ipwho', place['source'])
         # 两路都死 → None(由视图转 404,前端退默认城市)
         with mock.patch.object(pet_weather, '_cma_data', return_value=None), \
-                mock.patch.object(pet_weather, '_ipapi_location', return_value=None):
+                mock.patch.object(pet_weather, '_ipwho_location', return_value=None):
             self.assertIsNone(pet_weather.ip_location())
+
+    def test_ipwho_location_parses_https_payload(self):
+        from . import pet_weather
+        payload = {'success': True, 'country': '中国', 'region': '浙江省',
+                   'city': '嘉兴', 'latitude': 30.75, 'longitude': 120.75}
+        with mock.patch('nav.pet_weather.requests.get') as g:
+            g.return_value.json.return_value = payload
+            place = pet_weather._ipwho_location()
+        self.assertTrue(g.call_args[0][0].startswith('https://'))
+        self.assertEqual('嘉兴', place['name'])
+        self.assertEqual('浙江省', place['region'])
+        self.assertEqual('ipwho', place['source'])
+        with mock.patch('nav.pet_weather.requests.get') as g:
+            g.return_value.json.return_value = {'success': True, 'city': 'Null', 'latitude': 0, 'longitude': 0}
+            self.assertIsNone(pet_weather._ipwho_location())
+        with mock.patch('nav.pet_weather.requests.get') as g:
+            g.return_value.json.return_value = {'success': False, 'city': '北京', 'latitude': 39.9, 'longitude': 116.4}
+            self.assertIsNone(pet_weather._ipwho_location())
 
     def test_front_end_has_validation_and_ip_fallback(self):
         pet_js = _pet_js()
@@ -334,7 +353,7 @@ class NavPetAiTests(TestCase):
 
     def test_chat_unconfigured_degrades_to_free_source(self):
         with mock.patch('nav.pet_sources.fallback_chat',
-                        return_value=('在的在的,你说', 'qingyunke')):
+                        return_value=('在的在的,你说', 'ownthink')):
             resp = self.client.post(reverse('api_nav_pet_chat'),
                                     data=json.dumps({'text': '在吗'}),
                                     content_type='application/json')
@@ -342,7 +361,7 @@ class NavPetAiTests(TestCase):
         data = resp.json()
         self.assertEqual('ok', data['status'])
         self.assertEqual('在的在的,你说', data['reply'])
-        self.assertEqual('qingyunke', data['source'])
+        self.assertEqual('ownthink', data['source'])
         self.assertTrue(data['degraded'])
 
     def test_chat_empty_text_rejected(self):
@@ -447,7 +466,7 @@ class NavPetAiTests(TestCase):
 
     def test_template_renders_pet_ai_ui(self):
         self._cfg()
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+        html = cached_owner_page_html()
         pet_js = _pet_js()
         self.assertIn('id="petAiModal"', html)            # 弹窗壳仍在模板
         self.assertIn('data-on-click="petAiOpen"', html)   # 顶栏入口:data-on-click 委托
@@ -632,8 +651,7 @@ class NavPetEvolutionShopFishTests(TestCase):
         # 恢复默认还原商店外观
         self.assertIn("'navPetChime', 'navPetNotify', 'navPetSpeak', 'navPetHat', 'navPetShop'", js)
         # 页面带帽子样式
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
-        self.assertIn('.nav-pet-hat', html)
+        self.assertIn('.nav-pet-hat', static_text('css/nav-sites.css'))
 
 
 class NavPetAmbienceKbdTests(TestCase):
@@ -651,7 +669,7 @@ class NavPetAmbienceKbdTests(TestCase):
         self.assertIn('calendar.solar2lunar', js)
         self.assertIn("'1-1':", js)
         self.assertNotIn('2026-03-03', js)   # 旧的按年硬编码表不许回来
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+        html = cached_owner_page_html()
         # 2026-12-05 起三件套按需注入:页面里留下的是名字列表(顺序=加载顺序),硬标签不再有
         self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet'", html)
         self.assertIn('window.navLoadPet', html)
@@ -673,7 +691,7 @@ class NavPetCityListTests(TestCase):
     """桌宠天气中国城市列表(2026-10-26 点单):省市两连选,选中直连经纬度。"""
 
     def test_marks(self):
-        html = (self.client.get(reverse('nav_sites')).content.decode('utf-8') + static_text('css/nav-sites.css') + static_text('js/nav-sites.js'))
+        html = cached_owner_page_html()
         # 2026-12-05 起三件套按需注入,页面留名字列表;顺序保证 cities 先于 pet.js
         self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet'", html)
         # 省市两个下拉在 pet.js 动态搭的设置弹窗里(服务端 HTML 里没有),
@@ -744,7 +762,7 @@ class PetMenuConsolidationTests(SimpleTestCase):
         self.assertIn("classList.add('flip')", js)
 
 
-class NavPetFallbackSourceTests(TestCase):
+class NavPetFallbackSourceTests(SimpleTestCase):
     """零密钥兜底源解析(2026-11-10):三个公共接口的坑都在这里钉死。
 
     原则:解析失败一律返回 None,由调用方静默回落 —— 第三方返回什么脏数据都不该冒到气泡上。
@@ -755,32 +773,10 @@ class NavPetFallbackSourceTests(TestCase):
         from . import pet_sources
         return pet_sources
 
-    def test_qingyunke_parses_and_strips_placeholders(self):
+    def test_clean_strips_placeholders_and_caps(self):
         src = self._src()
-        with mock.patch('nav.pet_sources._get_json',
-                        return_value={'result': 0, 'content': '你好{br}呀{face:9}'}) as g:
-            self.assertEqual('你好 呀', src.qingyunke_chat('在吗'))
-        params = g.call_args[0][1]
-        self.assertEqual('free', params['key'])
-        self.assertEqual(0, params['appid'])
-
-    def test_qingyunke_ad_reply_is_dropped(self):
-        """免费语料库会夹推广句,桌宠嘴里不能出现店铺/加群,命中就换下一个源。"""
-        src = self._src()
-        for bad in ('去奥龙霸斯淘宝店睇睇啦～', '加群 123456 私聊', 'www.abc.com 有优惠'):
-            with self.subTest(bad=bad):
-                with mock.patch('nav.pet_sources._get_json',
-                                return_value={'result': 0, 'content': bad}):
-                    self.assertIsNone(src.qingyunke_chat('在吗'))
-
-    def test_qingyunke_error_result_is_none(self):
-        src = self._src()
-        with mock.patch('nav.pet_sources._get_json', return_value={'result': 1, 'content': 'x'}):
-            self.assertIsNone(src.qingyunke_chat('在吗'))
-        with mock.patch('nav.pet_sources._get_json', return_value=None):
-            self.assertIsNone(src.qingyunke_chat('在吗'))
-        # 空文本不浪费一次请求
-        self.assertIsNone(src.qingyunke_chat('   '))
+        self.assertEqual('你好 呀', src._clean('你好{br}呀{face:9}'))
+        self.assertEqual(300, len(src._clean('鲸' * 900)))
 
     def test_ownthink_never_sends_blank_appid(self):
         """空 appid 会被判 appid为空,所以「有值才加参数」。"""
@@ -802,22 +798,37 @@ class NavPetFallbackSourceTests(TestCase):
                 with mock.patch('nav.pet_sources._get_json', return_value=payload):
                     self.assertEqual('都算文本', src.ownthink_chat('在吗'))
 
+    def test_ownthink_ad_reply_is_dropped(self):
+        """免费语料夹推广句时桌宠嘴里不能出现店铺/加群,命中就当没拿到。"""
+        src = self._src()
+        for bad in ('去奥龙霸斯淘宝店睇睇啦～', '加群 123456 私聊', 'www.abc.com 有优惠'):
+            with self.subTest(bad=bad):
+                payload = {'data': {'type': 'text', 'info': {'text': bad}}}
+                with mock.patch('nav.pet_sources._get_json', return_value=payload):
+                    self.assertIsNone(src.ownthink_chat('在吗'))
+
     def test_ownthink_non_text_type_is_none(self):
         src = self._src()
         payload = {'data': {'type': 'image', 'info': {'text': '图'}}}
         with mock.patch('nav.pet_sources._get_json', return_value=payload):
             self.assertIsNone(src.ownthink_chat('在吗'))
 
-    def test_fallback_chat_order_and_both_dead(self):
+    def test_fallback_chat_uses_ownthink_or_local(self):
         src = self._src()
-        with mock.patch('nav.pet_sources.qingyunke_chat', return_value=None), \
-                mock.patch('nav.pet_sources.ownthink_chat', return_value='思知在'):
+        with mock.patch('nav.pet_sources.ownthink_chat', return_value='思知在'):
             self.assertEqual(('思知在', 'ownthink'), src.fallback_chat('在吗'))
-        with mock.patch('nav.pet_sources.qingyunke_chat', return_value='青云客在'):
-            self.assertEqual(('青云客在', 'qingyunke'), src.fallback_chat('在吗'))
-        with mock.patch('nav.pet_sources.qingyunke_chat', return_value=None), \
-                mock.patch('nav.pet_sources.ownthink_chat', return_value=None):
-            self.assertEqual((None, None), src.fallback_chat('在吗'))
+        with mock.patch('nav.pet_sources.ownthink_chat', return_value=None):
+            reply, source = src.fallback_chat('在吗')
+        self.assertEqual('local', source)
+        self.assertTrue(reply and reply in src._LOCAL_REPLIES)
+        self.assertFalse(hasattr(src, 'qingyunke_chat'))
+        self.assertFalse(hasattr(src, '_QINGYUNKE_URL'))
+
+    def test_all_upstream_urls_are_https(self):
+        from . import pet_sources, pet_weather
+        for url in (pet_sources._OWNTHINK_URL, pet_sources._SWEET_URL, pet_sources._ICIBA_URL,
+                    pet_weather._CMA_BASE, pet_weather._CMA_STATION_URL, pet_weather._IPWHO_URL):
+            self.assertTrue(url.startswith('https://'), url)
 
     def test_sweet_nothing_takes_first_non_empty_line(self):
         src = self._src()
@@ -1300,7 +1311,8 @@ class NavPetWeatherSourceTests(SimpleTestCase):
         cache.clear()
         fresh = {'source': 'open-meteo', 'days': [{'date': '2026-12-18'}], 'hourly': [],
                  'sunrise': '06:48', 'sunset': '16:58', 'fetched_at': 1700000000}
-        with mock.patch.object(wx, 'forecast_om', return_value=dict(fresh)) as f:
+        with mock.patch.object(wx, 'forecast_om', return_value=dict(fresh)) as f, \
+                mock.patch.object(wx, '_with_cma_days', side_effect=lambda fc, *a, **k: fc):
             got = wx.forecast_cached(30.75, 120.75)
         self.assertEqual(1, f.call_count)
         self.assertEqual('06:48', got['sunrise'])
@@ -1473,7 +1485,7 @@ class NavPetWeatherSourceTests(SimpleTestCase):
         cache.clear()
         f_calls = []
 
-        def fake_forecast(lat, lon, name=''):
+        def fake_forecast(lat, lon, name='', **kwargs):
             f_calls.append(1)
             return {'source': 'open-meteo', 'days': [], 'hourly': [len(f_calls)], 'sunrise': '06:48', 'sunset': '16:58'}
 

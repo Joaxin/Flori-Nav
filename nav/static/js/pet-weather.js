@@ -740,11 +740,15 @@
         petWxCardFcKey = ctx.key;
         petWxCardClearRetry();
         petWxCardRetryN = 0;
-        petWxCardFetch(ctx, true);
+        // 先等实况刷新落缓存,再并行刷预报/空气:避免三个并发请求里 brief/forecast
+        // 抢先读到刷新前的旧实况并把它写进 30 分钟缓存(2026-12-20 复核)。
         petWeatherFromServer(ctx.saved.name, ctx.saved.lat, ctx.saved.lon, null,
                              { lat: ctx.saved.lat, lon: ctx.saved.lon }, ctx.key, true)
-            .catch(function() { /* 刷新失败:旧的照常显示,不清屏 */ });
-        petWeatherBrief(ctx.saved, '', true, true);   // 空气/预警也一起刷(P8),静默不弹第二行气泡
+            .catch(function() { /* 刷新失败:旧的照常显示,不清屏 */ })
+            .finally(function() {
+                petWxCardFetch(ctx, true);
+                petWeatherBrief(ctx.saved, '', true, true);   // 空气/预警也一起刷(P8),静默不弹第二行气泡
+            });
     }
     function petWxCardRender() {
         if (!petWxCardModal) return;

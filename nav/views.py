@@ -9,36 +9,16 @@
 
 # 保留 import：patch('nav.views.requests.get') 依赖模块对象；常量/函数 patch 须打在
 # 真正读取它的模块（views_nav_tools / views_nav_base / views_nav_check）。
-import base64
-import json
-import logging
-import math
-import re
-import time
-import uuid
-from concurrent.futures import ThreadPoolExecutor, as_completed
-from urllib.parse import urlparse, urljoin
-from html import unescape as _html_unescape, escape as _html_escape
+# requests 保留为模块级属性:旧测试/调用方有 patch('nav.views.requests.get')。
+# 它 patch 的是 requests 模块对象的 get,对所有子模块里的 requests.get 同样生效。
+import requests  # noqa: F401
 
-import requests
-from django.conf import settings
-from django.db import IntegrityError, transaction
-from django.db.models import F
-from django.http import HttpResponse, JsonResponse
-from django.shortcuts import render, get_object_or_404
-from django.urls import reverse
-from django.utils import timezone
-from django.views.decorators.csrf import ensure_csrf_cookie
-from django.views.decorators.http import require_POST, require_http_methods
-
-from .models import NavSite, NavCategory, NavTool, NavAiConfig
-from .nav_data import DEFAULT_SITES
-from . import ai as ai_pipeline
+from .models import NavSite, NavCategory, NavTool, NavAiConfig  # noqa: F401
+from .nav_data import DEFAULT_SITES  # noqa: F401
 
 from .views_nav_base import (
     NAV_AI_IMPORT_MAX, NAV_CHILDREN_MAX, NAV_SITE_ORDER_MAX, NAV_TAG_MAX, NAV_TAG_NAME_MAX,
-    _NAV_DESC_NAME2_RE, _NAV_DESC_NAME_RE, _NAV_ICON_HREF1_RE, _NAV_ICON_HREF2_RE,
-    _NAV_META_TITLE_RE, _NAV_META_UA, _NAV_OGDESC_RE, _builtin_customized, _clean_icon_color,
+    _NAV_META_UA, _builtin_customized, _clean_icon_color,
     _clean_nav_children, _clean_nav_tags, _decode_nav_html, _json_body, _nav_payload,
     _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _parse_tool_meta,
     _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger,
@@ -63,12 +43,13 @@ from .views_nav_check import (
     _NAV_CANONICAL_RE, _NAV_MOVE_HINT_RE, _NAV_OGURL2_RE, _NAV_OGURL_RE, _NAV_REFRESH_RE,
     _NAV_URL_IN_TEXT_RE, _nav_check_link, _nav_check_links, _nav_detect_moved,
     _nav_is_same_site, _nav_link_param, _nav_site_key, _nav_split_subcat, _parse_moved_urls,
-    _read_html_capped, _record_link_checks, nav_link_adopt, nav_link_check,
+    _read_html_capped, _record_link_checks, nav_link_adopt, nav_link_check, nav_link_fix,
 )  # noqa: F401
 from .views_nav_export import (
     _bookmark_a_line, nav_export, nav_export_bookmark, nav_import, nav_reset,
 )  # noqa: F401
 from .views_nav_guest import nav_guest  # noqa: F401
+from .views_nav_quiz import api_nav_quiz_config, nav_quiz  # noqa: F401
 from .nav_access import nav_login, nav_logout  # noqa: F401
 from .views_nav_tools import (
     NAV_TOOL_MAX_BYTES, _HTML_TAG_RE, _nav_tool_sanitize_text, nav_manifest, nav_pwa_icon,
