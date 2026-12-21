@@ -1,12 +1,15 @@
 /* R-23 标签稳定配色：消费 nav-tags.js 写入的 data-nav-tag-color 与 --nav-tag-c，只映射背景/文字色；
    不改 nav-sites.css、不用 !important、不改 chip 几何。 */
 
-/* 命中哈希色相的 chip:背景低饱和 tint,文字取同色相加深,保持低对比不抢站名。 */
+/* 低噪标签：底色只留极轻的同色相 tint，文字统一用次级正文色，不与站名抢对比；
+   悬停才略微加强染色作为可点击反馈。 */
 .site-tagchip[data-nav-tag-color] {
-    background: color-mix(in srgb, var(--nav-tag-c, var(--nav-accent)) 12%, var(--bs-body-bg));
-    color: color-mix(in srgb, var(--nav-tag-c, var(--nav-accent)) 78%, var(--bs-body-color));
+    background: color-mix(in srgb, var(--nav-tag-c, var(--nav-accent)) 7%, var(--bs-tertiary-bg));
+    color: var(--bs-secondary-color);
+    border-color: color-mix(in srgb, var(--nav-tag-c, var(--nav-accent)) 18%, var(--bs-border-color));
 }
 
 .site-tagchip[data-nav-tag-color]:hover {
-    background: color-mix(in srgb, var(--nav-tag-c, var(--nav-accent)) 20%, var(--bs-body-bg));
+    background: color-mix(in srgb, var(--nav-tag-c, var(--nav-accent)) 15%, var(--bs-tertiary-bg));
+    color: var(--bs-body-color);
 }

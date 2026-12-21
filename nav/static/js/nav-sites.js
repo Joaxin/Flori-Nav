@@ -192,7 +192,11 @@ $(function() {
         {k: 'toc', key: 'navShowToc', def: true, input: '#setShowToc',
          apply: on => applyShowToc(on)},
         {k: 'search', key: 'navShowSearch', def: true, input: '#setShowSearch',
-         apply: on => $('#navWebSearch').toggle(on)},
+         apply: on => {
+             $('#navWebSearch').toggle(on);
+             if (window.navSyncWeatherSwitchState) window.navSyncWeatherSwitchState();
+             if (window.navWxChipApply) window.navWxChipApply();
+         }},
         {k: 'recent', key: 'navShowRecent', def: true, input: '#setShowRecent',
          apply: () => window.renderNavRecent && window.renderNavRecent()},   // stars-filter.js(第五刀拆出)
         {k: 'tools', key: 'navShowTools', def: false, input: '#setShowTools',
@@ -308,6 +312,23 @@ $(function() {
         toggleFocus: navToggleFocus,
         apply: navApplyUiMode
     };
+    // 2026-12-21 手机端视图条折叠:默认只露「筛选/整理」按钮，点开才展开标签筛选/多选/整理/专注。
+    (function bindMobileViewMore() {
+        const toggle = document.getElementById('navViewMoreToggle');
+        const bar = document.getElementById('navViewBar');
+        if (!toggle || !bar) return;
+        const paint = function (open) {
+            bar.classList.toggle('is-open', open);
+            toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+            toggle.setAttribute('aria-label', open ? '收起筛选与整理工具' : '展开筛选与整理工具');
+            const span = toggle.querySelector('span');
+            if (span) span.textContent = open ? '收起工具' : '筛选/整理';
+        };
+        toggle.addEventListener('click', function () {
+            paint(!bar.classList.contains('is-open'));
+        });
+        paint(false);
+    })();
     const focusExit = document.getElementById('navFocusExit');
     if (focusExit) focusExit.addEventListener('click', navToggleFocus);
     const focusToggle = document.getElementById('navFocusToggle');
@@ -1227,15 +1248,22 @@ $(function() {
     const showSearchOn = localStorage.getItem('navShowSearch') !== '0';
     $('#setShowSearch').prop('checked', showSearchOn);
     $('#navWebSearch').toggle(showSearchOn);
-    $('#setShowSearch').on('change', function() {
-        $('#navWebSearch').toggle(this.checked);
-        localStorage.setItem('navShowSearch', this.checked ? '1' : '0');
-    });
     // 设置:搜索框右侧天气胶囊显隐(2026-12-18 P21,默认开,仅当 navShowWeather 存了 '0' 才关)
     // 全部设置与快捷设置两个开关同键同步;body 级 class 立刻生效,pet.js 懒加载时按同一键初始化。
     const showWeatherOn = localStorage.getItem('navShowWeather') !== '0';
+    // 2026-12-21:搜索框是天气胶囊的挂载点；搜索框隐藏时两个天气开关置灰并显示原因，
+    // 重新打开搜索框后恢复可用，同时立刻重算胶囊显隐，避免出现“开关开着但胶囊不见了”的错觉。
+    window.navSyncWeatherSwitchState = function () {
+        const searchOn = $('#setShowSearch').prop('checked');
+        const weatherInputs = $('#setShowWeather, #navQuickShowWeather');
+        weatherInputs.prop('disabled', !searchOn)
+            .closest('.form-check').toggleClass('opacity-50', !searchOn)
+            .attr('title', searchOn ? '' : '先打开顶部搜索框才能显示天气胶囊');
+        weatherInputs.closest('.form-check').find('label').attr('title', searchOn ? '' : '先打开顶部搜索框才能显示天气胶囊');
+    };
     $('#setShowWeather, #navQuickShowWeather').prop('checked', showWeatherOn);
     document.body.classList.toggle('nav-hide-wxchip', !showWeatherOn);
+    window.navSyncWeatherSwitchState();
     $('#setShowWeather, #navQuickShowWeather').on('change', function() {
         const on = !!this.checked;
         $('#setShowWeather, #navQuickShowWeather').prop('checked', on);
@@ -1243,6 +1271,27 @@ $(function() {
         localStorage.setItem('navShowWeather', on ? '1' : '0');
         window.navWxChipApply && window.navWxChipApply();
     });
+    $('#setShowSearch').on('change', function() {
+        const on = !!this.checked;
+        $('#navWebSearch').toggle(on);
+        localStorage.setItem('navShowSearch', on ? '1' : '0');
+        window.navSyncWeatherSwitchState();
+        window.navWxChipApply && window.navWxChipApply();
+    });
+    // 手机端把低频的布局预设、文件夹备份默认折叠；桌面端自动展开，保留原来的直达体验。
+    (function syncMobileLowFreqDetails() {
+        const mq = window.matchMedia ? window.matchMedia('(max-width: 767.98px)') : null;
+        const apply = function () {
+            const mobile = !!(mq && mq.matches);
+            const presets = document.getElementById('navPresetDetails');
+            if (presets) presets.open = !mobile;
+            const fsDetails = document.getElementById('navFsDetails');
+            if (fsDetails) fsDetails.open = !mobile;
+        };
+        apply();
+        if (mq && mq.addEventListener) mq.addEventListener('change', apply);
+        else if (mq && mq.addListener) mq.addListener(apply);
+    })();
     // 设置:页面宽度(蒸馏 Pinsflora --wrap-w)——写到 <html> 的 --nav-wrap-w(base 壳 main 的 max-width),
     // 同时落 data-nav-wrap 档位,CSS 按档位对目录做 zoom(宽度+字号一起缩放)
     function navApplyPageWidth() {
@@ -1324,6 +1373,22 @@ $(function() {
         if (!icon) return;
         e.stopPropagation();   // 防止垫片的外点关闭逻辑把设置菜单一起收起
         if (window.navTipToggle) window.navTipToggle(icon);
+    });
+
+    document.addEventListener('click', function(e) {
+        const el = e.target.closest('[data-proxy-click]');
+        if (!el) return;
+        const target = document.querySelector(el.getAttribute('data-proxy-click') || '');
+        if (target && target !== el) target.click();
+    });
+    // 手机「更多」菜单点完一项即收起(弹窗/抽屉随后由 data-bs-toggle 打开)
+    document.addEventListener('click', function(e) {
+        const item = e.target.closest('.nav-mobile-more-menu .dropdown-item');
+        if (!item) return;
+        const menu = item.closest('.dropdown-menu');
+        const btn = document.getElementById('navMoreBtn');
+        if (menu) menu.classList.remove('show');
+        if (btn) btn.setAttribute('aria-expanded', 'false');
     });
 
     // ===== 内联 onclick 改用 data-on-click 委托，集中逻辑且兼容严格 CSP；不额外 preventDefault =====
@@ -1419,8 +1484,8 @@ $(function() {
         + '<div class="f-moved small mb-2"></div>'
         + '<div class="row g-2 mb-2">'
         + '<div class="col-4"><label class="form-label small mb-1">大类</label><input class="form-control form-control-sm f-cat" maxlength="50" list="navCategoryList" placeholder="输入新名称即新建"></div>'
-        + '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label><input class="form-control form-control-sm f-subcat" maxlength="24" placeholder="如:视频"></div>'
-        + '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label><input class="form-control form-control-sm f-subcat2" maxlength="24" placeholder="如:图生视频"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label><input class="form-control form-control-sm f-subcat" maxlength="50" placeholder="如:视频"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label><input class="form-control form-control-sm f-subcat2" maxlength="50" placeholder="如:图生视频"></div>'
         + '</div>'
         /* 标签与备注同一行(2026-12-05):备注不额外占一行,弹窗默认高度与访客端保持一致。
            备注仅主人可见,不进游客快照。 */
@@ -1479,6 +1544,15 @@ $(function() {
             .forEach(function(name) { $dl1.append($('<option>').val(name)); });
         pairs.filter(function(p) { return p[1] && (!parent || p[0] === parent); })
             .forEach(function(p) { $dl2.append($('<option>').val(p[1])); });
+        // 与后端 50 字总长上限一致：有二级时按剩余空间限制三级输入，不再静默截断
+        const $child = $form.find('.f-subcat2');
+        if ($child.length) {
+            const room = parent ? Math.max(0, 50 - 3 - parent.length) : 50;
+            $child.attr('maxlength', String(room));
+            if (room > 0 && String($child.val() || '').length > room) {
+                $child.val(String($child.val()).slice(0, room));
+            }
+        }
     }
     // 简介抓取(2026-11-12):编辑/新增时按网址取对方 meta description,省得手写
     $(document).on('click', '.f-fetch-desc', function() {
@@ -2089,6 +2163,235 @@ $(function() {
         });
     }
 
+    // ===== 分类管理面板：一至三级统一新建/改名/删除（支持空分类，有站点时拒绝删除） =====
+    function navCatSubsAdd(name) {
+        if (!Object.prototype.hasOwnProperty.call(catSubs, name)) catSubs[name] = [];
+        $('.sf-form').each(function () { sfRefreshSubcats($(this)); });
+    }
+    function navSyncCatSettingsAdd(name) {
+        const $list = $('#catOrderList');
+        if ($list.length && !$list.find('li').filter(function () {
+            return String($(this).data('cat')) === name;
+        }).length) {
+            const $li = $('<li class="d-flex align-items-center justify-content-between gap-2 py-1"></li>').attr('data-cat', name);
+            const $left = $('<span class="d-flex align-items-center gap-1 min-w-0"></span>');
+            $('<span class="cat-order-handle" aria-hidden="true" title="拖拽排序"><i class="fas fa-grip-vertical"></i></span>').appendTo($left);
+            $('<span class="small text-truncate"></span>').text(name).appendTo($left);
+            const $ops = $('<span class="d-flex gap-1 flex-shrink-0"></span>');
+            $('<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle" title="显示/隐藏"></button>')
+                .attr('aria-label', '显示或隐藏 ' + name)
+                .append('<i class="fas fa-eye"></i>').appendTo($ops);
+            $('<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="重命名分类"></button>')
+                .attr('aria-label', '重命名分类 ' + name)
+                .append('<i class="fas fa-pen"></i>').appendTo($ops);
+            $li.append($left).append($ops).appendTo($list);
+            $li.attr('draggable', 'true');
+        }
+        const $sel = $('#siteOrderCatSelect');
+        if ($sel.length && !$sel.find('option').filter(function () {
+            return String($(this).attr('value') || '') === name;
+        }).length) {
+            $sel.append($('<option>').val(name).attr('data-hidden', '0').text(name));
+        }
+    }
+    function navSyncCatSettingsRemove(name) {
+        $('#catOrderList li').filter(function () { return String($(this).data('cat')) === name; }).remove();
+        $('#siteOrderCatSelect option').filter(function () { return String($(this).attr('value') || '') === name; }).remove();
+        $('#navCategoryList option').filter(function () { return String($(this).attr('value') || '') === name; }).remove();
+    }
+    function navRemoveCategoryDom(name) {
+        $('.nav-cat').filter(function () {
+            return String($(this).attr('data-collapse-id') || '') === name;
+        }).remove();
+        $('.toc-item').filter(function () {
+            return String($(this).attr('data-toc-cat') || '') === name;
+        }).remove();
+        delete catSubs[name];
+        navSyncCatSettingsRemove(name);
+        $('.sf-form').each(function () { sfRefreshSubcats($(this)); });
+    }
+
+    const navCatMgr = (function () {
+        let tree = [];
+        function esc(v) {
+            return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+                return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+            });
+        }
+        function countLabel(item) {
+            const count = Number(item.count) || 0;
+            const total = Number(item.total) || 0;
+            let txt = count + ' 个站点';
+            if (total > count) txt += '（含休眠 ' + (total - count) + '）';
+            return txt;
+        }
+        function request(url, payload) {
+            return new Promise(function (resolve, reject) {
+                $.ajax({
+                    url: url, type: 'POST', contentType: 'application/json',
+                    data: JSON.stringify(payload),
+                    beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
+                }).done(function (res) {
+                    if (res && res.status === 'ok') resolve(res);
+                    else reject(new Error((res && res.message) || '操作失败'));
+                }).fail(function (xhr) {
+                    let msg = '操作失败';
+                    try {
+                        msg = (xhr.responseJSON && xhr.responseJSON.message) || JSON.parse(xhr.responseText).message || msg;
+                    } catch (e) {}
+                    reject(new Error(msg));
+                });
+            });
+        }
+        function render() {
+            const $root = $('#navCatMgrTree');
+            if (!tree.length) {
+                $root.html('<div class="text-muted small py-3 text-center">还没有分类，先新建一个一级分类。</div>');
+                $('#navCatMgrHint').text('');
+                return;
+            }
+            let html = '';
+            tree.forEach(function (cat) {
+                let subsHtml = '';
+                (cat.subcats || []).forEach(function (sub) {
+                    let kidsHtml = '';
+                    (sub.children || []).forEach(function (kid) {
+                        kidsHtml += '<div class="nav-cat-mgr-row lv3" data-level="3" data-cat="' + esc(cat.name) + '" data-parent="' + esc(sub.name) + '" data-name="' + esc(kid.name) + '">'
+                            + '<div class="nav-cat-mgr-main"><i class="fas fa-angle-right text-muted me-1"></i><span class="nav-cat-mgr-name">' + esc(kid.name) + '</span><span class="nav-cat-mgr-count">' + countLabel(kid) + '</span></div>'
+                            + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">改名</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">删除</button></div></div>';
+                    });
+                    subsHtml += '<div class="nav-cat-mgr-sub">'
+                        + '<div class="nav-cat-mgr-row lv2" data-level="2" data-cat="' + esc(cat.name) + '" data-parent="' + esc(sub.name) + '" data-name="' + esc(sub.name) + '">'
+                        + '<div class="nav-cat-mgr-main"><i class="fas fa-folder text-muted me-1"></i><span class="nav-cat-mgr-name">' + esc(sub.name) + '</span><span class="nav-cat-mgr-count">' + countLabel(sub) + '</span></div>'
+                        + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="add-level3">+ 三级</button><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">改名</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">删除</button></div></div>'
+                        + (kidsHtml ? '<div class="nav-cat-mgr-children">' + kidsHtml + '</div>' : '')
+                        + '</div>';
+                });
+                html += '<div class="nav-cat-mgr-cat" data-cat="' + esc(cat.name) + '">'
+                    + '<div class="nav-cat-mgr-row lv1" data-level="1" data-cat="' + esc(cat.name) + '" data-name="' + esc(cat.name) + '">'
+                    + '<div class="nav-cat-mgr-main"><span class="fw-semibold"><i class="fas fa-layer-group me-1 text-muted"></i>' + esc(cat.name) + '</span>'
+                    + (cat.hidden ? '<span class="badge text-bg-secondary">已隐藏</span>' : '')
+                    + '<span class="nav-cat-mgr-count">' + countLabel(cat) + '</span></div>'
+                    + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-mgr-act="add-level2">+ 二级</button><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">改名</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">删除</button></div>'
+                    + '</div>'
+                    + (subsHtml ? '<div class="nav-cat-mgr-children">' + subsHtml + '</div>' : '<div class="small text-muted ps-3 pb-2">暂无二级分类</div>')
+                    + '</div>';
+            });
+            $root.html(html);
+            $('#navCatMgrHint').text('共 ' + tree.length + ' 个一级分类');
+        }
+        function reload() {
+            const url = NAV_SITE_URLS.categoryTree;
+            if (!url) return Promise.resolve();
+            const $root = $('#navCatMgrTree');
+            if (!$root.children().length) $root.html('<div class="text-muted small py-3 text-center">正在读取分类…</div>');
+            return new Promise(function (resolve) {
+                $.getJSON(url).done(function (res) {
+                    tree = (res && res.categories) || [];
+                    render();
+                    resolve();
+                }).fail(function () {
+                    $root.html('<div class="text-danger small py-3 text-center">分类读取失败，请重试</div>');
+                    resolve();
+                });
+            });
+        }
+        function open() {
+            const el = document.getElementById('navCategoryManageModal');
+            if (!el) return;
+            try { bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('navSettingsMenu')).hide(); } catch (e) {}
+            bootstrap.Modal.getOrCreateInstance(el).show();
+            reload();
+        }
+        function createLevel1(rawName) {
+            const name = String(rawName || '').trim();
+            if (!name) { showToast('请输入分类名称'); return Promise.resolve(false); }
+            return request(NAV_SITE_URLS.categoryCreate, { level: 1, name: name }).then(function () {
+                navEnsureCategoryBlock(name, 0);
+                navSyncCatSettingsAdd(name);
+                navCatSubsAdd(name);
+                showToast('已创建一级分类「' + name + '」');
+                return reload().then(function () { return true; });
+            }).catch(function (err) { showToast(err.message || '创建失败'); return false; });
+        }
+        function createSub(level, category, parent, rawName) {
+            const name = String(rawName || '').trim();
+            if (!name) { showToast('请输入分类名称'); return Promise.resolve(false); }
+            return request(NAV_SITE_URLS.categoryCreate, {
+                level: level, category: category, parent: parent || '', name: name,
+            }).then(function () {
+                if (level === 2) navSyncCatSubs(category, 2, '', name, name, 'create');
+                else navSyncCatSubs(category, 3, parent, '', name, 'create');
+                showToast('已创建' + (level === 2 ? '二级' : '三级') + '分类「' + name + '」');
+                return reload().then(function () { return true; });
+            }).catch(function (err) { showToast(err.message || '创建失败'); return false; });
+        }
+        function deleteNode(level, category, parent, leaf) {
+            const label = level === 1 ? '一级分类「' + category + '」'
+                : (level === 2 ? '二级分类「' + parent + '」' : '三级分类「' + parent + ' / ' + leaf + '」');
+            return navConfirm({
+                title: '删除' + label + '？',
+                body: '只有空分类可以删除；如果下面还有空的子分类会一并删除。',
+                confirmLabel: '删除', danger: true,
+            }).then(function (ok) {
+                if (!ok) return false;
+                return request(NAV_SITE_URLS.categoryDelete, {
+                    level: level, category: category, parent: parent || '', leaf: leaf || '',
+                }).then(function () {
+                    if (level === 1) navRemoveCategoryDom(category);
+                    else navSyncCatSubs(category, level, parent, leaf, '', 'delete');
+                    showToast('已删除' + label);
+                    return reload().then(function () { return true; });
+                }).catch(function (err) { showToast(err.message || '删除失败'); return false; });
+            });
+        }
+        function bind() {
+            $(document).on('click', '#navCatMgrOpen', function () { open(); });
+            $(document).on('keydown', '#navCatMgrNewLevel1', function (e) {
+                if (e.key === 'Enter') { e.preventDefault(); $('#navCatMgrAddLevel1').trigger('click'); }
+            });
+            $(document).on('click', '#navCatMgrAddLevel1', function () {
+                const $input = $('#navCatMgrNewLevel1');
+                createLevel1($input.val()).then(function (ok) { if (ok) $input.val(''); });
+            });
+            $(document).on('click', '#navCatMgrOrderBtn', function () {
+                const el = document.getElementById('navCategoryManageModal');
+                if (el) bootstrap.Modal.getOrCreateInstance(el).hide();
+                const setEl = document.getElementById('navSettingsMenu');
+                if (setEl) bootstrap.Offcanvas.getOrCreateInstance(setEl).show();
+                setTimeout(function () {
+                    const pane = document.getElementById('navOrderCatPane');
+                    if (pane && pane.scrollIntoView) pane.scrollIntoView({ block: 'nearest' });
+                }, 260);
+            });
+            $(document).on('click', '#navCatMgrTree [data-mgr-act]', function () {
+                const $row = $(this).closest('.nav-cat-mgr-row');
+                const level = Number($row.attr('data-level')) || 0;
+                const cat = String($row.attr('data-cat') || '');
+                const parent = String($row.attr('data-parent') || '');
+                const name = String($row.attr('data-name') || cat);
+                const act = String($(this).attr('data-mgr-act') || '');
+                if (!cat || !level) return;
+                if (act === 'add-level2') {
+                    navPrompt({ title: '在「' + cat + '」下新建二级分类:', placeholder: '新二级分类名(最多 50 字)' })
+                        .then(function (v) { if (v !== null) createSub(2, cat, '', v); });
+                } else if (act === 'add-level3') {
+                    navPrompt({ title: '在「' + cat + ' / ' + parent + '」下新建三级分类:', placeholder: '新三级分类名(最多 50 字)' })
+                        .then(function (v) { if (v !== null) createSub(3, cat, parent, v); });
+                } else if (act === 'rename') {
+                    const job = level === 1 ? renameCategory(cat)
+                        : (level === 2 ? renameSubcat(cat, 2, parent, '') : renameSubcat(cat, 3, parent, name));
+                    job.then(function (ok) { if (ok) reload(); });
+                } else if (act === 'delete') {
+                    deleteNode(level, cat, parent, name);
+                }
+            });
+        }
+        bind();
+        return { open: open, reload: reload };
+    })();
+    window.navCatMgr = navCatMgr;
+
     // ===== D5 维护 Tab 分类排序拖拽：松手改 DOM 顺序并点亮保存；主人提交 categoryOrder 整表，访客存本机 groupOrder =====
     (function initCatOrderDrag() {
         const $list = $('#catOrderList');
@@ -2683,30 +2986,35 @@ $(function() {
     });
     // 分类改名的唯一入口:分类「···」菜单和设置里的分类排序列表都走这里。
     function renameCategory(cat) {
-        navPrompt({ title: '把分类「' + cat + '」改名为:', value: cat, placeholder: '新分类名(最多 50 字)' })
+        return navPrompt({ title: '把分类「' + cat + '」改名为:', value: cat, placeholder: '新分类名(最多 50 字)' })
             .then(function(input) {
-                if (input === null) return;
+                if (input === null) return false;
                 const next = String(input).trim();
-                if (!next || next === cat) return;
-                $.ajax({
-                    url: navCfgUrls().categoryRename, type: 'POST', contentType: 'application/json',
-                    data: JSON.stringify({ old: cat, new: next }),
-                    beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-                    success: res => {
-                        if (!res || res.status !== 'ok') {
-                            showToast((res && res.message) || '改名失败');
-                            return;
+                if (!next || next === cat) return false;
+                return new Promise(function (resolve) {
+                    $.ajax({
+                        url: navCfgUrls().categoryRename, type: 'POST', contentType: 'application/json',
+                        data: JSON.stringify({ old: cat, new: next }),
+                        beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
+                        success: res => {
+                            if (!res || res.status !== 'ok') {
+                                showToast((res && res.message) || '改名失败');
+                                resolve(false);
+                                return;
+                            }
+                            // 2026-12-13:原地换标识与标题;分类没有独立主表,结构本身不变,
+                            // 不必为一个字符串重排整页。
+                            navApplyCategoryRename(cat, next);
+                            showToast(delT('已改名', 'Renamed'));
+                            resolve(true);
+                        },
+                        error: xhr => {
+                            let msg = '改名失败';
+                            try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
+                            showToast(msg);
+                            resolve(false);
                         }
-                        // 2026-12-13:原地换标识与标题;分类没有独立主表,结构本身不变,
-                        // 不必为一个字符串重排整页。
-                        navApplyCategoryRename(cat, next);
-                        showToast(delT('已改名', 'Renamed'));
-                    },
-                    error: xhr => {
-                        let msg = '改名失败';
-                        try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
-                        showToast(msg);
-                    }
+                    });
                 });
             });
     }
@@ -2716,29 +3024,35 @@ $(function() {
         const title = isLeaf
             ? '把三级分类「' + parent + ' / ' + leaf + '」改名为:'
             : '把二级分类「' + parent + '」改名为:';
-        navPrompt({ title: title, value: isLeaf ? leaf : parent, placeholder: isLeaf ? '新三级分类名(最多 50 字)' : '新二级分类名(最多 50 字)' })
+        return navPrompt({ title: title, value: isLeaf ? leaf : parent, placeholder: isLeaf ? '新三级分类名(最多 50 字)' : '新二级分类名(最多 50 字)' })
             .then(function(input) {
-                if (input === null) return;
+                if (input === null) return false;
                 const next = String(input).trim();
                 const current = isLeaf ? leaf : parent;
-                if (!next || next === current) return;
-                $.ajax({
-                    url: navCfgUrls().subcatRename, type: 'POST', contentType: 'application/json',
-                    data: JSON.stringify({ category: cat, level: level, parent: parent, leaf: leaf, new: next }),
-                    beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-                    success: res => {
-                        if (!res || res.status !== 'ok') {
-                            showToast((res && res.message) || '改名失败');
-                            return;
+                if (!next || next === current) return false;
+                return new Promise(function (resolve) {
+                    $.ajax({
+                        url: navCfgUrls().subcatRename, type: 'POST', contentType: 'application/json',
+                        data: JSON.stringify({ category: cat, level: level, parent: parent, leaf: leaf, new: next }),
+                        beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
+                        success: res => {
+                            if (!res || res.status !== 'ok') {
+                                showToast((res && res.message) || '改名失败');
+                                resolve(false);
+                                return;
+                            }
+                            navApplySubcatRename(cat, level, parent, leaf, next);
+                            navSyncCatSubs(cat, level, parent, leaf, next, 'rename');
+                            showToast(delT('已改名', 'Renamed'));
+                            resolve(true);
+                        },
+                        error: xhr => {
+                            let msg = '改名失败';
+                            try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
+                            showToast(msg);
+                            resolve(false);
                         }
-                        navApplySubcatRename(cat, level, parent, leaf, next);
-                        showToast(delT('已改名', 'Renamed'));
-                    },
-                    error: xhr => {
-                        let msg = '改名失败';
-                        try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
-                        showToast(msg);
-                    }
+                    });
                 });
             });
     }
@@ -2768,6 +3082,10 @@ $(function() {
             || $(this).closest('.nav-cat').data('collapse-id')
             || $(this).closest('.dropdown-menu').data('cat') || '');
         if (!cat) return;
+        if (act === 'manage') {
+            if (window.navCatMgr) window.navCatMgr.open();
+            return;
+        }
         if (act === 'add') {
             navPendingCat = cat;
             bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).show();
@@ -3102,6 +3420,66 @@ $(function() {
             return String($(this).attr('data-collapse-id')) === want;
         }).get(0) || null;
     }
+    // 新大类首站保存不再整页刷新：按 SSR 分类块同款结构克隆一个空块 + 目录项 + datalist 选项
+    function navEnsureCategoryBlock(name, count) {
+        let cat = navCatByName(name);
+        if (cat) return cat;
+        const tpl = document.getElementById('navCatBlockTpl');
+        const groups = document.getElementById('navGroups');
+        if (!tpl || !tpl.content || !groups) return null;
+        cat = tpl.content.firstElementChild.cloneNode(true);
+        let maxNo = 0;
+        groups.querySelectorAll('.nav-cat[data-cat-no]').forEach(function (el) {
+            const n = parseInt(el.getAttribute('data-cat-no'), 10) || 0;
+            if (n > maxNo) maxNo = n;
+        });
+        const nextNo = maxNo + 1;
+        cat.id = 'navCat' + nextNo;
+        cat.setAttribute('data-collapse-id', name);
+        cat.setAttribute('data-cat-no', String(nextNo));
+        const nameEl = cat.querySelector('.nav-cat-name');
+        if (nameEl) nameEl.textContent = name;
+        const countEl = cat.querySelector('.nav-cat-count');
+        if (countEl) countEl.textContent = String(count || 0);
+        cat.querySelectorAll('[data-cat]').forEach(function (el) { el.setAttribute('data-cat', name); });
+        const more = cat.querySelector('.nav-cat-more');
+        if (more) more.setAttribute('data-cat-menu', name);
+        // 整页原本为空时会有一句「还没有站点…」占位文案；插入首个分类块后应移除，避免空态与新分类并排出现
+        if (!groups.querySelector('.nav-cat')) {
+            Array.prototype.slice.call(groups.children).forEach(function (ch) {
+                if (ch.classList && ch.classList.contains('text-center')) ch.remove();
+            });
+        }
+        groups.appendChild(cat);
+
+        const tocScroll = document.querySelector('#navToc .toc-scroll');
+        if (tocScroll && !Array.prototype.some.call(tocScroll.children, function (el) {
+            return el.classList && el.classList.contains('toc-item') &&
+                String(el.getAttribute('data-toc-cat') || '') === name;
+        })) {
+            const item = document.createElement('div');
+            item.className = 'toc-item';
+            item.setAttribute('data-toc-cat', name);
+            const row = document.createElement('div');
+            row.className = 'toc-row';
+            const a = document.createElement('a');
+            a.href = '#' + cat.id;
+            const label = document.createElement('span');
+            label.className = 'text-truncate';
+            label.textContent = name;
+            const num = document.createElement('span');
+            num.className = 'toc-num';
+            num.textContent = String(count || 0);
+            a.appendChild(label); a.appendChild(num);
+            row.appendChild(a); item.appendChild(row); tocScroll.appendChild(item);
+        }
+        if (!$('#navCategoryList option').filter(function () {
+            return String($(this).attr('value') || '') === name;
+        }).length) {
+            $('#navCategoryList').append($('<option>').val(name).text(name));
+        }
+        return cat;
+    }
     function navRowForSub(catEl, subcat) {
         const body = catEl.querySelector('.cat-body');
         if (!body) return null;
@@ -3142,9 +3520,15 @@ $(function() {
     function navSetCatCount(catName, count) {
         if (count == null) return;
         const catEl = navCatByName(catName);
-        if (!catEl) return;
-        const $num = $(catEl).children('.nav-cat-title').find('span.text-muted').first();
-        if ($num.length) $num.text(String(count));
+        if (catEl) {
+            const $num = $(catEl).children('.nav-cat-title').find('span.text-muted').first();
+            if ($num.length) $num.text(String(count));
+        }
+        $('.toc-item').each(function () {
+            const $it = $(this);
+            if (String($it.attr('data-toc-cat') || '') !== String(catName || '')) return;
+            $it.find('> .toc-row > a > .toc-num').first().text(String(count));
+        });
     }
     // 隐藏/恢复单张卡时只改显示计数,不重新请求整组:分类标题与左侧目录同步增减
     function navBumpCatCount(catName, delta) {
@@ -3178,7 +3562,9 @@ $(function() {
             });
             const node = $($.parseHTML(res.html)).filter('[data-site-item]').get(0);
             if (!node) return;
-            const catEl = navCatByName(res.category);
+            let catEl = navCatByName(res.category);
+            // 新大类第一站：目标分类块还没在 DOM 里时，克隆同款空块后插入，不再退回整页刷新
+            if (!catEl && res.category) catEl = navEnsureCategoryBlock(res.category, 0);
             let placed = false;
             const movedCat = $old.length &&
                 String($old.first().attr('data-cat') || '') !== String(res.category || '');
@@ -3190,6 +3576,7 @@ $(function() {
                 const row = navRowForSub(catEl, res.subcat);
                 if (row) { row.appendChild(node); placed = true; }
             }
+            if (placed && catEl) $(catEl).find('.nav-cat-empty').remove();
             if (placed && $old.length && movedCat) $old.remove();
             window.navApplyOpenMode && window.navApplyOpenMode(node);
             if (!placed) {
@@ -3245,6 +3632,10 @@ $(function() {
         });
     }
     function navApplyCategoryRename(oldName, newName) {
+        if (Object.prototype.hasOwnProperty.call(catSubs, oldName)) {
+            catSubs[newName] = catSubs[oldName];
+            delete catSubs[oldName];
+        }
         navPatchCatSettings(oldName, newName);
         // 目录:项标识 + 标题
         $('.toc-item').each(function () {
@@ -3345,6 +3736,38 @@ $(function() {
             });
         }
         navTocRelabel();
+    }
+    // 表单联想缓存跟着改名/新建/删除同步，避免继续提示旧名称
+    function navSyncCatSubs(cat, level, parent, leaf, next, mode) {
+        const list = Array.isArray(catSubs[cat]) ? catSubs[cat].slice() : [];
+        let out = [];
+        if (mode === 'rename') {
+            list.forEach(function (raw) {
+                const parts = sfSplitSubcat(raw);
+                if (level === 2 && parts[0] === parent) {
+                    out.push(parts[1] ? (next + ' / ' + parts[1]) : next);
+                } else if (level === 3 && parts[0] === parent && parts[1] === leaf) {
+                    out.push(parent + ' / ' + next);
+                } else {
+                    out.push(raw);
+                }
+            });
+        } else if (mode === 'delete') {
+            list.forEach(function (raw) {
+                const parts = sfSplitSubcat(raw);
+                if (level === 2 && parts[0] === parent) return;
+                if (level === 3 && parts[0] === parent && parts[1] === leaf) return;
+                out.push(raw);
+            });
+        } else {
+            out = list.slice();
+            const full = level === 3
+                ? (parent + ' / ' + next)
+                : (level === 2 ? next : parent);
+            if (full) out.push(full);
+        }
+        catSubs[cat] = Array.from(new Set(out.filter(Boolean)));
+        $('.sf-form').each(function () { sfRefreshSubcats($(this)); });
     }
 
     $('.nav-hub').on('click', '.site-del', function(e) {

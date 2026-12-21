@@ -13,7 +13,7 @@
 # 它 patch 的是 requests 模块对象的 get,对所有子模块里的 requests.get 同样生效。
 import requests  # noqa: F401
 
-from .models import NavSite, NavCategory, NavTool, NavAiConfig  # noqa: F401
+from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavAiConfig  # noqa: F401
 from .nav_data import DEFAULT_SITES  # noqa: F401
 
 from .views_nav_base import (
@@ -28,7 +28,8 @@ from .views_nav_sites import (
     _HYGIENE_TRACK_KEYS, _HYGIENE_TRACK_PREFIXES, _archive_flag, _hygiene_url, _nav_dup_key,
     api_nav_alt_swap, api_nav_archive, api_nav_batch, api_nav_click, api_nav_category_body,
     api_nav_duplicates, api_nav_guest_scope, api_nav_link_index, api_nav_check_url,
-    api_nav_hygiene, api_nav_category_unhide, api_nav_site_tree, api_nav_site_card, nav_add,
+    api_nav_hygiene, api_nav_category_unhide, api_nav_category_tree, api_nav_category_create,
+    api_nav_category_delete, api_nav_site_tree, api_nav_site_card, nav_add,
     nav_category_order, nav_category_rename, nav_subcat_rename, nav_delete, nav_edit, nav_fetch_meta, nav_move,
     nav_restore, nav_site_order, nav_site_pin, nav_site_swap, nav_sites,
 )  # noqa: F401

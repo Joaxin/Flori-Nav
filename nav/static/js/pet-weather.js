@@ -96,6 +96,7 @@
             b.classList.add('d-none');
             b.classList.remove('nav-pet-bubble-card');
         }, 10000);
+        if (B.petPlaceBubble) B.petPlaceBubble(b);
         petBeep('ding');
     }
     // 天气:Open-Meteo(免 key),城市可配,缓存 30 分钟
@@ -273,7 +274,7 @@
         petSay('⚠ ' + petWxAlarmTag(a) + '预警' + more + '生效中,右键桌宠 → 导航帮手 → 问问天气看详情', 8000, PET_BUBBLE_PRIO.todo);
     }
     function petWxAlarmWatch() {
-        if (petWxAlarmBusy || localStorage.getItem('navPetOn') === '0' || !PET_AI_URLS.brief) return;
+        if (petWxAlarmBusy || (window.navPetWanted ? !window.navPetWanted() : localStorage.getItem('navPetOn') === '0') || !PET_AI_URLS.brief) return;
         const petEl = document.getElementById('navPet');
         if (petEl && petEl.dataset.sleeping === '1') return;   // 睡着不打扰,也不记「已播报」,醒了还能补
         const now = Date.now();
@@ -1126,7 +1127,7 @@
             icon: 'fa-cloud-sun',
             title: '查看天气',
             hint: '桌宠',
-            when: function () { return localStorage.getItem('navPetOn') !== '0'; },
+            when: function () { return window.navPetWanted ? window.navPetWanted() : localStorage.getItem('navPetOn') !== '0'; },
             run: function () { petWeather(); petWeatherCardOpen(); }
         });
     }

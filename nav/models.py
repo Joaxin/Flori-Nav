@@ -176,6 +176,30 @@ class NavCategory(models.Model):
         return f"{self.order} - {self.name}"
 
 
+class NavSubcategory(models.Model):
+    """显式创建过的二级/三级分类节点(通用模块)。
+
+    站点归属仍以 NavSite.subcat 的 `二级 / 三级` 字符串为准，这张表只用来记住
+    「还没有站点的空分类」，让分类管理面板可以新建空二级/三级、改名和删除。
+    展示层合并站点派生树与本表节点，不改变既有数据口径。
+    """
+    category = models.CharField(max_length=50, db_index=True, verbose_name=_("所属大类"))
+    parent = models.CharField(max_length=50, blank=True, default='', verbose_name=_("二级父级"))
+    name = models.CharField(max_length=50, verbose_name=_("子分类名称"))
+    level = models.PositiveSmallIntegerField(default=2, verbose_name=_("层级(2=二级,3=三级)"))
+
+    class Meta:
+        verbose_name_plural = _("导航子分类节点")
+        ordering = ['category', 'level', 'parent', 'name']
+        constraints = [
+            models.UniqueConstraint(fields=['category', 'level', 'parent', 'name'],
+                                    name='nav_subcat_unique_node'),
+        ]
+
+    def __str__(self):
+        return f"{self.category} / {self.parent + ' / ' if self.parent else ''}{self.name}"
+
+
 class NavPublicConfig(models.Model):
     """游客页内容范围（单例，pk=1）。
 

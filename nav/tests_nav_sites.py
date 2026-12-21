@@ -299,7 +299,10 @@ class NavSiteTests(TestCase):
         self.assertIn('navIdentityBtn', topbar)
         self.assertIn('nav-identity-chip', topbar)
         self.assertIn('fa-toolbox', topbar)
-        self.assertNotIn('fa-ellipsis', topbar)
+        # 桌面顶栏不再用「···」藏功能;手机端新增的「更多」按钮例外，只允许出现在 #navMoreWrap 内
+        self.assertTrue(topbar.split('id="navMoreWrap"', 1)[0].count('fa-ellipsis') == 0)
+        self.assertIn('id="navMoreWrap"', topbar)
+        self.assertIn('fa-ellipsis', topbar.split('id="navMoreWrap"', 1)[1].split('</ul>', 1)[0])
         # 顶栏可见统计精简,细节收进 data-tip
         stat = topbar.split('<span class="nav-bar-stat"', 1)[1].split('</span>', 1)[0]
         self.assertEqual(stat.rsplit('>', 1)[1], '共 10 个站点')

@@ -96,9 +96,9 @@ document.documentElement.classList.add('nav-guest-mode');
     <button class="nav-chip nav-chip--icon d-md-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#navToc" data-tip="打开目录" aria-label="打开目录"><i class="fas fa-list"></i></button>
     <span class="nav-bar-stat" data-tip="{% if nav_lang == 'en' %}{{ total }} sites{% if hidden_site_count %} · {{ hidden_site_count }} in hidden categories{% endif %}{% if archived %} · {{ archived|length }} dormant{% endif %}{% else %}共 {{ total }} 个站点{% if hidden_site_count %} · 其中 {{ hidden_site_count }} 个在隐藏分类{% endif %}{% if archived %} · 含休眠 {{ archived|length }}{% endif %}{% endif %}&#10;{% if hidden_site_count %}{% if nav_lang == 'en' %}Hidden categories only affect display — the sites are still in the library. Restore them in Settings → Order → Categories.{% else %}隐藏分类只影响显示，站还在库里；到设置 → 顺序整理 → 分类顺序 点眼睛恢复{% endif %}&#10;{% endif %}{% if nav_lang == 'en' %}Dormant sites stay in the library but are left out of the category tree.{% else %}休眠的站仍在库里，只是不进分类；体检篮 → 保养 最下方可唤醒{% endif %}">{% if nav_lang == 'en' %}{{ total }} sites{% else %}共 {{ total }} 个站点{% endif %}</span>
     {% if nav_guest_mode %}
-    <span class="nav-view-identity nav-identity-chip" data-tip="{% if nav_lang == 'en' %}Guest mode{% else %}当前为访客态{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Guest{% else %}访客态{% endif %}</span></span>
+    <span class="nav-view-identity nav-identity-chip nav-mobile-collapse" data-tip="{% if nav_lang == 'en' %}Guest mode{% else %}当前为访客态{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Guest{% else %}访客态{% endif %}</span></span>
     {% else %}
-    <div class="dropdown nav-identity-drop">
+    <div class="dropdown nav-identity-drop nav-mobile-collapse">
         <button type="button" class="nav-identity-chip" id="navIdentityBtn" data-bs-toggle="dropdown" aria-expanded="false" data-tip="{% if nav_lang == 'en' %}Owner mode&#10;Open guest page or exit owner mode{% else %}当前为主人态&#10;可打开游客页或退出主人态{% endif %}" aria-label="{% if nav_lang == 'en' %}Identity and access{% else %}身份与访问{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Owner{% else %}主人态{% endif %}</span><i class="fas fa-angle-down nav-identity-caret"></i></button>
         <ul class="dropdown-menu shadow nav-identity-menu">
             <li><a class="dropdown-item" href="{% url 'nav_guest' %}" target="_blank" rel="noopener" data-tip="只读访客页：默认站点来自公开快照，导入只存对方浏览器"><i class="fas fa-user"></i>游客页(只读)</a></li>
@@ -117,7 +117,7 @@ document.documentElement.classList.add('nav-guest-mode');
         <input type="hidden" id="navSearch" value="">
 
         {# AI 三件事收进一个菜单：原来并排三颗绿按钮，同一件事三种长相 #}
-        <div class="dropdown">
+        <div class="dropdown nav-mobile-collapse">
             <button class="nav-chip nav-chip--ai" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="AI 工具" data-tip="AI&#10;找网站 / 重新分类 / 配置接口">
                 <i class="fas fa-wand-magic-sparkles"></i><span>AI</span><i class="fas fa-angle-down nav-chip__caret"></i>
             </button>
@@ -147,18 +147,18 @@ document.documentElement.classList.add('nav-guest-mode');
         {% endif %}
 
         {% if nav_guest_mode %}
-        <button id="navBasketBtn" class="nav-chip nav-chip--icon" type="button" data-nav-basket="nav" data-tip="体检篮（本机）&#10;只用这台浏览器检测书签是否能连上，不经过服务器" aria-label="体检篮">
+        <button id="navBasketBtn" class="nav-chip nav-chip--icon nav-mobile-collapse" type="button" data-nav-basket="nav" data-tip="体检篮（本机）&#10;只用这台浏览器检测书签是否能连上，不经过服务器" aria-label="体检篮">
             <i class="fas fa-basket-shopping"></i><span id="navBasketCount" class="badge bg-danger d-none">0</span>
         </button>
         {% else %}
-        <button id="navBasketBtn" class="nav-chip nav-chip--icon" type="button" data-bs-toggle="offcanvas" data-bs-target="#navBasketDrawer" data-tip="体检篮&#10;待清理 / 待测活的站点&#10;体检发现打不开的站会叼到这里，逐个修 URL 或删除" aria-label="体检篮">
+        <button id="navBasketBtn" class="nav-chip nav-chip--icon nav-mobile-collapse" type="button" data-bs-toggle="offcanvas" data-bs-target="#navBasketDrawer" data-tip="体检篮&#10;待清理 / 待测活的站点&#10;体检发现打不开的站会叼到这里，逐个修 URL 或删除" aria-label="体检篮">
             <i class="fas fa-basket-shopping"></i><span id="navBasketCount" class="badge bg-danger d-none">0</span>
         </button>
         {% endif %}
 
         {# 2026-12-12:标签筛选 / 多选 / 身份已上移到主区 #navViewBar;这里只留站点工具,服务端/本机数据已并入设置 → 维护。控件 id 与 data 钩子保持不变。 #}
         {# id 沿用 navDataMenu:顶栏「···」只放低频的站点工具 #}
-        <div class="dropdown" id="navDataMenu">
+        <div class="dropdown nav-mobile-collapse" id="navDataMenu">
             <button class="nav-chip nav-chip--icon" type="button" data-bs-toggle="dropdown" aria-expanded="false" data-tip="{% if nav_lang == 'en' %}Site tools{% else %}站点工具{% endif %}&#10;{% if nav_guest_mode %}统计 / 足迹 / 保养 / 本地化 / 链接检测{% else %}上传工具 / 链接测活 / 链接检测{% endif %}" aria-label="{% if nav_lang == 'en' %}Site tools{% else %}站点工具{% endif %}">
                 <i class="fas fa-toolbox"></i>
             </button>
@@ -179,6 +179,43 @@ document.documentElement.classList.add('nav-guest-mode');
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addToolModal" data-tip="上传 HTML 工具&#10;支持 .html / .htm,单个最大 2MB;数据仅存本机"><i class="fas fa-upload"></i>上传工具</button></li>
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#linkTestModal" data-tip="批量检测网址是否还能打开"><i class="fas fa-vial"></i>链接测活</button></li>
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#navAiLinkModal" data-tip="批量检测链接、复制 AI 提示词、粘贴回复预览后写库"><i class="fas fa-link"></i>链接检测 / AI 提示词</button></li>
+                {% endif %}
+            </ul>
+        </div>
+
+        {# 手机端「更多」：把身份、AI、体检篮、站点工具收进一个入口；桌面端由 CSS 隐藏 #}
+        <div class="dropdown nav-mobile-only" id="navMoreWrap">
+            <button class="nav-chip nav-chip--icon" id="navMoreBtn" type="button" data-bs-toggle="dropdown" data-bs-auto-close="true" aria-expanded="false" data-tip="更多操作&#10;身份 / AI / 体检篮 / 站点工具" aria-label="更多操作">
+                <i class="fas fa-ellipsis"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end shadow nav-more-menu nav-mobile-more-menu" aria-label="更多操作">
+                {% if nav_guest_mode %}
+                <li class="nav-menu-label">AI 工具</li>
+                <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="find"><i class="fas fa-wand-magic-sparkles"></i><span><b>AI 找网站<span class="nav-ai-state" data-ai-badge>未配置</span></b><small>用自带 Key,候选只存本机</small></span></button></li>
+                <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="classify"><i class="fas fa-tags"></i><span><b>AI 分类<span class="nav-ai-state" data-ai-badge>未配置</span></b><small>重判本机书签,补齐标签</small></span></button></li>
+                <li><button type="button" class="dropdown-item nav-mi" data-guest-ai="config"><i class="fas fa-robot"></i><span><b>AI 接口</b><small>接口/Key/模型只存本机；对话在桌宠</small></span></button></li>
+                <li><hr class="dropdown-divider"></li>
+                <li class="nav-menu-label">本机工具</li>
+                <li><button type="button" class="dropdown-item" data-nav-basket="menu"><i class="fas fa-basket-shopping"></i>体检篮(本机)</button></li>
+                <li><button type="button" class="dropdown-item" data-nav-stats><i class="fas fa-chart-simple"></i>本机统计</button></li>
+                <li><button type="button" class="dropdown-item" data-nav-foot><i class="fas fa-fire"></i>足迹热力图</button></li>
+                <li><button type="button" class="dropdown-item" data-nav-care><i class="fas fa-screwdriver-wrench"></i>保养维护</button></li>
+                <li><button type="button" class="dropdown-item" data-nav-localize-all><i class="fas fa-image"></i>本地化全部图标</button></li>
+                <li><button type="button" class="dropdown-item" data-nav-guest-link><i class="fas fa-link"></i>链接检测 / AI 提示词</button></li>
+                {% else %}
+                <li class="nav-menu-label">AI 工具</li>
+                <li><button type="button" class="dropdown-item" data-on-click="navAiOpen"><i class="fas fa-wand-magic-sparkles"></i>AI 找网站</button></li>
+                <li><button type="button" class="dropdown-item" data-on-click="navAiClassifyOpen"><i class="fas fa-tags"></i>AI 分类</button></li>
+                <li><button type="button" class="dropdown-item" data-on-click="petAiOpen"><i class="fas fa-robot"></i>AI 接口</button></li>
+                <li><hr class="dropdown-divider"></li>
+                <li class="nav-menu-label">站点与访问</li>
+                <li><button type="button" class="dropdown-item" data-bs-toggle="offcanvas" data-bs-target="#navBasketDrawer"><i class="fas fa-basket-shopping"></i>体检篮</button></li>
+                <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addToolModal"><i class="fas fa-upload"></i>上传工具</button></li>
+                <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#linkTestModal"><i class="fas fa-vial"></i>链接测活</button></li>
+                <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#navAiLinkModal"><i class="fas fa-link"></i>链接检测 / AI 提示词</button></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item" href="{% url 'nav_guest' %}" target="_blank" rel="noopener"><i class="fas fa-user"></i>游客页(只读)</a></li>
+                {% if nav_token_enabled %}<li><button type="button" class="dropdown-item" data-proxy-click="#navLogoutBtn"><i class="fas fa-right-from-bracket"></i>退出主人态</button></li>{% endif %}
                 {% endif %}
             </ul>
         </div>
@@ -225,7 +262,7 @@ document.documentElement.classList.add('nav-guest-mode');
                     <span class="nav-search__engname" id="navEngineLabel">Google</span>
                     <i class="fas fa-angle-down nav-search__engcar" aria-hidden="true"></i>
                 </button>
-                <input type="text" class="nav-search__input" id="navEngineQ" placeholder="{% if nav_lang == 'en' %}Search bookmarks — Enter for web search{% else %}搜索站内书签，Enter 全网搜索{% endif %}" aria-label="{% if nav_lang == 'en' %}Search bookmarks or the web{% else %}搜索站内书签或全网搜索{% endif %}"
+                <input type="text" class="nav-search__input" id="navEngineQ" placeholder="{% if nav_lang == 'en' %}Search bookmarks — Enter for web search{% else %}搜索站内书签，回车搜全网{% endif %}" aria-label="{% if nav_lang == 'en' %}Search bookmarks or the web{% else %}搜索站内书签或全网搜索{% endif %}"
                        role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="navSuggest">
                 <button class="nav-search__go" type="submit" title="搜索" aria-label="搜索"><i class="fas fa-arrow-right"></i></button>
 {# 搜索胶囊右端那个 ? 已移除(2026-11-14):它打破了左右对称，说明改由设置面板提供 #}
@@ -305,6 +342,7 @@ document.documentElement.classList.add('nav-guest-mode');
     <div class="nav-main flex-grow-1">
     {% comment %} 顶部视图条：标签筛选 / 多选 / 看卡片与管卡片动作；身份徽章在顶栏统计旁。{% endcomment %}
     <div id="navViewBar" class="nav-view-bar">
+        <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn nav-mobile-only" id="navViewMoreToggle" aria-expanded="false" aria-controls="navViewBar" aria-label="展开筛选与整理工具"><i class="fas fa-sliders"></i><span>筛选/整理</span></button>
         <div class="dropdown nav-view-tag">
             <button type="button" class="btn btn-sm btn-outline-secondary nav-view-btn" id="navTagFilterBtn" data-bs-toggle="dropdown" data-bs-auto-close="outside" data-tip="标签管理&#10;多选 = 同时满足，可与搜索框叠加过滤" aria-label="标签筛选"><i class="fas fa-tags"></i><span>标签筛选</span></button>
             <div class="dropdown-menu dropdown-menu-end p-2 shadow" id="navTagFilterMenu" style="min-width:260px">
@@ -443,6 +481,9 @@ document.documentElement.classList.add('nav-guest-mode');
         <ul class="dropdown-menu nav-cat-menu-global shadow-sm small">
             <li><button class="dropdown-item" type="button" data-cat-act="add"><i class="fas fa-plus me-2"></i>在此分类新建站点</button></li>
             <li><button class="dropdown-item" type="button" data-cat-act="rename"><i class="fas fa-pen me-2"></i>重命名分类</button></li>
+            {% if not nav_guest_mode %}
+            <li><button class="dropdown-item" type="button" data-cat-act="manage"><i class="fas fa-sitemap me-2"></i>管理全部分类…</button></li>
+            {% endif %}
             <li><button class="dropdown-item" type="button" data-cat-act="hide"><i class="fas fa-eye-slash me-2"></i>隐藏这个分类</button></li>
             {% if not nav_guest_mode %}
             <li><button class="dropdown-item" type="button" data-cat-act="sort"><i class="fas fa-grip-vertical me-2"></i>排序本分类站点</button></li>
@@ -459,6 +500,49 @@ document.documentElement.classList.add('nav-guest-mode');
     </div><!-- /d-flex -->
 </div>
 <div class="nav-toast" id="navToast" role="status" aria-live="polite"></div>
+{# 新增大类后原地插入分类块：结构与 SSR 分类块一致，避免首站保存走整页刷新 #}
+<template id="navCatBlockTpl">
+    <div class="nav-cat" data-category>
+        <div class="nav-cat-title collapsible" title="点击折叠/展开"><i class="fas fa-chevron-down cheve"></i><span class="nav-cat-name" data-i18n-skip></span> <span class="text-muted fw-normal small nav-cat-count">0</span>
+            <button type="button" class="nav-cat-rename" data-cat-act="rename" data-tip="重命名分类" aria-label="重命名分类"><i class="fas fa-pen"></i></button>
+            {% if not nav_guest_mode %}<button type="button" class="nav-cat-rename nav-cat-sort" data-cat-act="sort" data-tip="排序这个分类" aria-label="排序这个分类"><i class="fas fa-grip-vertical"></i></button>{% endif %}
+            <div class="nav-cat-menu">
+                <button type="button" class="nav-cat-more" data-bs-toggle="dropdown" data-bs-auto-close="true" data-tip="分类操作" aria-label="分类操作" aria-expanded="false"><i class="fas fa-ellipsis"></i></button>
+            </div>
+        </div>
+        <div class="cat-body">
+            <div class="nav-cat-empty text-muted small py-3 px-1"><i class="far fa-folder-open me-1"></i>这个分类还没有站点，点下方「新建站点」开始添加。</div>
+        </div>
+        <button type="button" class="nav-cat-add"><i class="fas fa-plus me-1"></i>新建站点</button>
+    </div>
+</template>
+{% if not nav_guest_mode %}
+<!-- 分类管理：一至三级统一新建/改名/删除(支持空分类；有站点的分类拒绝删除) -->
+<div class="modal fade" id="navCategoryManageModal" tabindex="-1" aria-labelledby="navCatMgrTitle">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="navCatMgrTitle"><i class="fas fa-sitemap me-2"></i>分类管理
+                    <small class="text-muted fw-normal fs-6">新建 · 改名 · 删除一至三级分类</small></h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <div class="input-group input-group-sm mb-2">
+                    <input type="text" class="form-control" id="navCatMgrNewLevel1" maxlength="50" placeholder="新建一级分类，例如：设计素材" aria-label="新一级分类名称">
+                    <button type="button" class="btn btn-primary text-nowrap" id="navCatMgrAddLevel1"><i class="fas fa-plus me-1"></i>新建一级分类</button>
+                </div>
+                <div class="form-text small mb-3">可以创建空分类；分类下还有站点（含休眠）时不能直接删除，请先移动站点，或到「顺序整理」里隐藏分类。二级/三级分类可各自新增、改名、删除。</div>
+                <div id="navCatMgrTree" class="nav-cat-mgr-tree" aria-live="polite"><div class="text-muted small py-3 text-center">正在读取分类…</div></div>
+            </div>
+            <div class="modal-footer">
+                <span class="small text-muted me-auto" id="navCatMgrHint"></span>
+                <button type="button" class="btn btn-sm btn-outline-secondary" id="navCatMgrOrderBtn">调整分类顺序</button>
+                <button type="button" class="btn btn-sm btn-secondary" data-bs-dismiss="modal">完成</button>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 {% comment %} 卡片排序为「拖完松手即存」（stars-filter.js）；分类排序的「保存排序」在设置面板 #catOrderSave。{% endcomment %}
 
 <!-- 子网页选择 Modal(点击含子页的主站卡片时弹出) -->
@@ -765,6 +849,14 @@ document.documentElement.classList.add('nav-guest-mode');
         window.navPetSay = window.navPetSay || function () {};
         window.navPetState = window.navPetState || function () {};
         window.petNotify = window.petNotify || function () {};
+        /* 桌宠默认开启；手机端(≤767.98px)未手动设置过时默认关闭，显式 '0'/'1' 始终优先 */
+        window.navPetWanted = function () {
+            var v = localStorage.getItem('navPetOn');
+            if (v === '0') return false;
+            if (v === '1') return true;
+            try { return !(window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches); }
+            catch (e) { return true; }
+        };
         var loaded = false;
         function inject(i) {
             if (i >= names.length) return;
@@ -781,16 +873,16 @@ document.documentElement.classList.add('nav-guest-mode');
         };
         /* 首屏提速:桌宠纯装饰,等 load 后空闲再拉;勾选开关/storage 事件仍立即加载。 */
         function bootPet() {
-            if (window.requestIdleCallback) window.requestIdleCallback(function () { if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet(); }, { timeout: 2500 });
-            else setTimeout(function () { if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet(); }, 600);
+            if (window.requestIdleCallback) window.requestIdleCallback(function () { if (window.navPetWanted()) window.navLoadPet(); }, { timeout: 2500 });
+            else setTimeout(function () { if (window.navPetWanted()) window.navLoadPet(); }, 600);
         }
-        if (localStorage.getItem('navPetOn') !== '0') {
+        if (window.navPetWanted()) {
             if (document.readyState === 'complete') bootPet();
             else window.addEventListener('load', bootPet, { once: true });
         }
         function syncPetToggle() {
             var cb = document.getElementById('setPetOn');
-            if (cb) cb.checked = localStorage.getItem('navPetOn') !== '0';
+            if (cb) cb.checked = window.navPetWanted();
         }
         if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', syncPetToggle);
         else syncPetToggle();
@@ -803,7 +895,7 @@ document.documentElement.classList.add('nav-guest-mode');
             if (on) window.navLoadPet();
         });
         window.addEventListener('storage', function (e) {
-            if (e.key === 'navPetOn' && e.newValue !== '0') window.navLoadPet();
+            if (e.key === 'navPetOn' && window.navPetWanted()) window.navLoadPet();
         });
     })();
     </script>
@@ -864,8 +956,7 @@ document.documentElement.classList.add('nav-guest-mode');
 <div class="offcanvas offcanvas-end" tabindex="-1" id="navSettingsMenu" aria-labelledby="navSettingsLabel">
     <div class="offcanvas-header border-bottom py-2">
         <h6 class="offcanvas-title" id="navSettingsLabel"><i class="fas fa-sliders me-2"></i>全部设置
-            {% if nav_guest_mode %}<span class="text-muted fw-normal small ms-1">访客模式（本机暂存）：书签与外观只存这台浏览器；严格只读，不写服务器</span>
-            {% else %}<span class="text-muted fw-normal small ms-1">本机偏好只存这台浏览器；管理员系统维护仅主人可用</span>{% endif %}</h6>
+            {% if nav_guest_mode %}<span class="badge text-bg-secondary fw-normal ms-2 nav-set-mode-badge">访客</span>{% endif %}</h6>
         {# 形态切换：同一个 offcanvas 实例只换定位(抽屉 ↔ 居中弹窗),选择存本机 #}
         <div class="btn-group btn-group-sm ms-auto me-2" id="navSetFormGroup" role="group" aria-label="设置面板形态">
             <button type="button" class="btn btn-outline-secondary" data-set-form="drawer"
@@ -876,6 +967,10 @@ document.documentElement.classList.add('nav-guest-mode');
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
     </div>
     <div class="offcanvas-body pt-2">
+            <div class="nav-set-mode-note small">
+                {% if nav_guest_mode %}访客模式（本机暂存）：书签与外观只存这台浏览器；严格只读，不写服务器。
+                {% else %}本机偏好只存这台浏览器；管理员系统维护仅主人可用。{% endif %}
+            </div>
             <ul class="nav nav-tabs nav-fill small mb-2" role="tablist">
                 {# 设置面板 4 个 tab——外观(皮肤/配色/壁纸/特效/桌宠)、布局(卡片/页面/首页模块)、快捷键(开关/改键/速查)、维护(数据备份/排序/图标/内置站点) #}
                 <li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="tabBtn-view" data-bs-toggle="tab" data-bs-target="#setTabView" type="button" role="tab"><i class="fas fa-palette me-1"></i>外观</button></li>
@@ -1012,14 +1107,16 @@ document.documentElement.classList.add('nav-guest-mode');
                     <div class="nav-set-grid">
                     <div class="nav-set-card">
                         <div class="nav-set-card-h">布局预设与卡片</div>
-                        <div class="form-text small mb-1 text-muted">布局预设</div>
-                    <div class="btn-group btn-group-sm w-100 mb-2 nav-btn-grid nav-preset-grid" role="group" id="navPresetGroup" aria-label="布局预设">
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="classic" aria-pressed="false" title="分类深、桌面主导的常规浏览"><span class="nav-preset-thumb nav-preset-thumb--classic" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">经典目录</span></button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="compact" aria-pressed="false" title="一屏更多的高频工具型浏览"><span class="nav-preset-thumb nav-preset-thumb--compact" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="preset-label">紧凑效率</span></button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="portal" aria-pressed="false" title="分类行标签 + 多列密排，参考 0x3 门户"><span class="nav-preset-thumb nav-preset-thumb--portal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">门户密度</span></button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="gallery" aria-pressed="false" title="封面/视觉导向橱窗浏览"><span class="nav-preset-thumb nav-preset-thumb--gallery" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">橱窗展示</span></button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="app-first" aria-pressed="false" title="手机端为主、两层导航分离"><span class="nav-preset-thumb nav-preset-thumb--app-first" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">移动优先</span></button>
-                    </div>
+                        <details class="nav-preset-details" id="navPresetDetails" open>
+                            <summary class="form-text small mb-1 text-muted">布局预设（点开选择）</summary>
+                            <div class="btn-group btn-group-sm w-100 mb-2 nav-btn-grid nav-preset-grid" role="group" id="navPresetGroup" aria-label="布局预设">
+                                <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="classic" aria-pressed="false" title="分类深、桌面主导的常规浏览"><span class="nav-preset-thumb nav-preset-thumb--classic" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">经典目录</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="compact" aria-pressed="false" title="一屏更多的高频工具型浏览"><span class="nav-preset-thumb nav-preset-thumb--compact" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></span><span class="preset-label">紧凑效率</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="portal" aria-pressed="false" title="分类行标签 + 多列密排，参考 0x3 门户"><span class="nav-preset-thumb nav-preset-thumb--portal" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">门户密度</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="gallery" aria-pressed="false" title="封面/视觉导向橱窗浏览"><span class="nav-preset-thumb nav-preset-thumb--gallery" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">橱窗展示</span></button>
+                                <button type="button" class="btn btn-sm btn-outline-secondary preset-btn" data-preset="app-first" aria-pressed="false" title="手机端为主、两层导航分离"><span class="nav-preset-thumb nav-preset-thumb--app-first" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="preset-label">移动优先</span></button>
+                            </div>
+                        </details>
                     <div class="nav-set-h">卡片布局</div>
                     <div class="btn-group btn-group-sm w-100 mb-2 flex-wrap nav-btn-grid nav-layout-grid" role="group" id="navLayoutGroup">
                         <button type="button" class="btn btn-outline-secondary" data-layout="card" title="三列卡片 + 简介(默认)">卡片</button>
@@ -1312,11 +1409,16 @@ document.documentElement.classList.add('nav-guest-mode');
                             <div class="nav-set-h">备份 / 恢复</div>
                             <div class="nav-data-actions">
                                 <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-backup data-tip="书签 / 工具 / 分组 / 外观 / 桌宠 / 足迹 打包成一个文件&#10;不含 API Key,换机需重填"><i class="fas fa-box-archive"></i>整包备份</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-fs-save data-tip="用浏览器 File System 选一个本地文件夹&#10;整包备份直接写进去;不经过服务器"><i class="fas fa-folder-plus"></i>备份到文件夹</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-fs-open data-tip="列出指定文件夹里的整包备份,确认后覆盖恢复&#10;需要 Chrome / Edge 等 Chromium 浏览器"><i class="fas fa-folder-open"></i>从文件夹恢复</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-restore data-tip="从整包备份文件恢复这台浏览器的本机数据(覆盖式)"><i class="fas fa-rotate-left"></i>整包恢复(本机)</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-webdav data-tip="浏览器直连 WebDAV，上传 / 恢复整包备份&#10;凭据只存这台浏览器，不经过服务器；需要 WebDAV 允许 CORS"><i class="fas fa-cloud-arrow-up"></i>WebDAV 备份</button>
                             </div>
+                            <details class="nav-fs-details" id="navFsDetails" open>
+                                <summary>文件夹备份（Chromium 浏览器）</summary>
+                                <div class="nav-data-actions">
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-fs-save data-tip="用浏览器 File System 选一个本地文件夹&#10;整包备份直接写进去;不经过服务器"><i class="fas fa-folder-plus"></i>备份到文件夹</button>
+                                    <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-fs-open data-tip="列出指定文件夹里的整包备份,确认后覆盖恢复&#10;需要 Chrome / Edge 等 Chromium 浏览器"><i class="fas fa-folder-open"></i>从文件夹恢复</button>
+                                </div>
+                            </details>
                         </div>
                     {% else %}
                         <div class="nav-set-card" id="navDataCard">
@@ -1351,7 +1453,10 @@ document.documentElement.classList.add('nav-guest-mode');
                     </div>
                     {% endif %}
                     <div class="nav-set-card">
-                        <div class="nav-set-card-h">顺序整理</div>
+                        <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+                            <div class="nav-set-card-h mb-0">顺序整理</div>
+                            {% if not nav_guest_mode %}<button type="button" class="btn btn-sm btn-outline-primary" id="navCatMgrOpen"><i class="fas fa-sitemap me-1"></i>分类管理</button>{% endif %}
+                        </div>
                         <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="navOrderTabGroup" aria-label="顺序整理类型">
                             <button type="button" class="btn btn-secondary active" data-order-pane="cat" aria-pressed="true"><i class="fas fa-layer-group me-1"></i>分类顺序</button>
                             <button type="button" class="btn btn-outline-secondary" data-order-pane="site" aria-pressed="false"><i class="fas fa-arrow-down-wide-short me-1"></i>站点顺序</button>

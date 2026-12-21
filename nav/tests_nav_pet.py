@@ -1836,13 +1836,14 @@ class NavPetToggleLazyLoadTests(SimpleTestCase):
 
     def test_inline_syncs_checkbox_before_pet_script_loads(self):
         self.assertIn('function syncPetToggle()', self.html)
-        self.assertIn("cb.checked = localStorage.getItem('navPetOn') !== '0'", self.html)
+        self.assertIn('cb.checked = window.navPetWanted();', self.html)
+        self.assertIn("window.navPetWanted = function ()", self.html)
         self.assertIn("document.addEventListener('DOMContentLoaded', syncPetToggle)", self.html)
         self.assertIn('else syncPetToggle();', self.html)
 
     def test_boot_and_change_respect_off_state(self):
         boot = slice_between(self.html, 'function bootPet() {', 'function syncPetToggle() {')
-        self.assertEqual(2, boot.count("if (localStorage.getItem('navPetOn') !== '0') window.navLoadPet();"))
+        self.assertEqual(2, boot.count("if (window.navPetWanted()) window.navLoadPet();"))
         change = slice_between(self.html, "document.addEventListener('change', function (e) {", "window.addEventListener('storage'")
         self.assertIn("localStorage.setItem('navPetOn', on ? '1' : '0');", change)
         self.assertIn('if (on) window.navLoadPet();', change)
@@ -1852,7 +1853,7 @@ class NavPetToggleLazyLoadTests(SimpleTestCase):
 
     def test_pet_mount_checks_off_state_after_async_load(self):
         mount = slice_between(self.pet, 'function navPetMount() {', 'if (old) return;')
-        self.assertIn("const on = localStorage.getItem('navPetOn') !== '0';", mount)
+        self.assertIn("const on = petWanted();", mount)
         self.assertIn('if (!on) {', mount)
 
 
@@ -2041,7 +2042,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn("id: 'pet-weather'", cmd)
         self.assertIn("icon: 'fa-cloud-sun'", cmd)
         self.assertIn("title: '查看天气'", cmd)
-        self.assertIn("when: function () { return localStorage.getItem('navPetOn') !== '0'; }", cmd)
+        self.assertIn("when: function () { return window.navPetWanted ? window.navPetWanted() : localStorage.getItem('navPetOn') !== '0'; }", cmd)
         self.assertIn('run: function () { petWeather(); petWeatherCardOpen(); }', cmd)
         self.assertIn('if (petCmdTries++ < 12) setTimeout(petRegisterCommands, 400);', cmd)
         self.assertIn('petRegisterCommands();', cmd)
@@ -2131,7 +2132,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         w = slice_between(js, '// ===== 气象预警主动播报(2026-12-18 P14)=====', '// 每日英语:服务端接口')
         for frag in ('function petWxAlarmMapRead()', 'function petWxAlarmRead(key)', 'function petWxAlarmWrite(key, ids)',
                      'function petWxAlarmId(a)', 'function petWxAlarmTag(a)', 'function petWxAlarmSay(fresh)',
-                     'if (petWxAlarmBusy || localStorage.getItem(\'navPetOn\') === \'0\' || !PET_AI_URLS.brief) return;',
+                     "if (petWxAlarmBusy || (window.navPetWanted ? !window.navPetWanted() : localStorage.getItem('navPetOn') === '0') || !PET_AI_URLS.brief) return;",
                      "if (petEl && petEl.dataset.sleeping === '1') return;",
                      'if (now - petWxAlarmAt < PET_WX_ALARM_GAP) return;',
                      'if (!p || !petGeoValid(p)) return;',

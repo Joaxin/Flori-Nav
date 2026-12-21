@@ -256,8 +256,9 @@ class DualEndSkeletonParityTests(_StaticGuestPagesMixin, TestCase):
             return [re.search(r'class="([^"]*)"', m).group(1).replace('nav-chip', '').strip()
                     for m in btns]
         owner_slots, guest_slots = ctl_slots(owner), ctl_slots(guest)
-        # 顶栏 6 个槽位:目录开关(仅<768 显示) / AI / 添加 / 体检篮 / 更多 / 齿轮
-        self.assertEqual(len(owner_slots), 6)
+        # 顶栏 7 个槽位(手机端只露 目录 / 添加 / 更多 / 齿轮,其余收进手机「更多」):
+        # 目录开关 / AI / 添加 / 体检篮 / 站点工具 / 手机更多 / 齿轮
+        self.assertEqual(len(owner_slots), 7)
         self.assertEqual(owner_slots, guest_slots)
         for name, html in (('owner', owner), ('guest', guest)):
             self.assertEqual(html.count('id="navBasketBtn"'), 1, name)
@@ -567,10 +568,10 @@ class GuestLocalAiTests(_StaticGuestPagesMixin, TestCase):
                       'navGuestBasketV1', 'ngbScan', 'navGuestStatsModal',
                       'ngs-grid', 'navGuestStatsOpen', 'data-nav-basket', 'data-nav-stats'):
             self.assertIn(token, self.template) if token.startswith('data-nav-') else self.assertIn(token, self.mg_js)
-        # C4:菜单里的「体检篮(本机)」整行删除;顶栏 🧺 入口保留为 data-nav-basket="nav"
-        self.assertNotIn('data-nav-basket="menu"', self.template)
+        # 手机端顶栏减法:体检篮收进「更多」菜单；桌面顶栏的 data-nav-basket="nav" 仍保留
+        self.assertIn('data-nav-basket="menu"', self.template)
         self.assertIn('data-nav-basket="nav"', self.template)
-        self.assertNotIn('>体检篮(本机)</button>', self.template)
+        self.assertIn('体检篮(本机)', self.template)
         # 体检篮只做浏览器探测,不请求本站写接口
         self.assertIn('no-cors', self.ai_js)
         self.assertIn('window.navGuestProbeUrl', self.mg_js)

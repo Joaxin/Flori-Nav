@@ -1527,9 +1527,39 @@
         filter: blur(var(--nav-wall-blur, 0px)); display: none;
     }
     body[data-nav-wall="1"] #navWallLayer { display: block; }
+    /* 壁纸态顶栏：首屏不再透明裸奔，常驻一层随主题明暗自动适配的毛玻璃底，
+       浅色主题压深色夜景壁纸时文字/图标也能读清；普通主题仍保持首屏透明。 */
+    body[data-nav-wall="1"] .nav-topbar {
+        background: color-mix(in srgb, var(--bs-body-bg) 82%, transparent);
+        backdrop-filter: blur(12px) saturate(1.35);
+        -webkit-backdrop-filter: blur(12px) saturate(1.35);
+        border-bottom-color: color-mix(in srgb, var(--bs-body-color) 10%, transparent);
+        box-shadow: 0 4px 18px -16px rgba(15, 23, 42, .35);
+    }
+    body[data-nav-wall="1"] .nav-topbar.is-stuck {
+        background: color-mix(in srgb, var(--bs-body-bg) 90%, transparent);
+        backdrop-filter: blur(16px) saturate(1.4);
+        -webkit-backdrop-filter: blur(16px) saturate(1.4);
+    }
+    body[data-nav-wall="1"] .nav-topbar .nav-chip {
+        background: color-mix(in srgb, var(--bs-body-bg) 55%, transparent);
+        border-color: color-mix(in srgb, var(--bs-body-color) 14%, transparent);
+    }
+    body[data-nav-wall="1"] .nav-topbar .nav-chip:not(.nav-chip--primary):hover {
+        background: color-mix(in srgb, var(--bs-body-bg) 76%, transparent);
+        border-color: color-mix(in srgb, var(--bs-body-color) 22%, transparent);
+    }
+    body[data-nav-wall="1"] .nav-topbar .nav-chip--primary,
+    body[data-nav-wall="1"] .nav-topbar .nav-chip--primary:hover {
+        background: var(--nav-accent, #635bff);
+        border-color: transparent;
+    }
+    body[data-nav-wall="1"] .nav-topbar .nav-chip--primary:hover {
+        background: color-mix(in srgb, var(--nav-accent, #635bff) 88%, #000);
+    }
     #navWallMask {
         position: fixed; inset: 0; z-index: 0; pointer-events: none;
-        background: var(--bs-body-bg); opacity: var(--nav-wall-mask, 0); display: none;
+        background: var(--bs-body-bg); opacity: var(--nav-wall-mask, .2); display: none;
     }
     body[data-nav-wall="1"] #navWallMask { display: block; }
     /* 日历 + 自定义倒计时(挂「显示时钟问候」开关) */
@@ -5329,3 +5359,200 @@ body.bulk-mode .site-sub-btn { display: none !important; }
     .nav-hub.lyr-icon .site-card-box:has(.site-sub-btn) > .site-card { padding-bottom: 50px !important; }
     .nav-hub.nav-preset-portal .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 90px !important; }
 }
+
+/* 分类管理面板：一至三级树形列表 */
+.nav-cat-mgr-tree { display: flex; flex-direction: column; gap: 8px; }
+.nav-cat-mgr-cat { border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-sm); overflow: hidden; background: var(--bs-body-bg); }
+.nav-cat-mgr-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 10px; }
+.nav-cat-mgr-row.lv1 { background: color-mix(in srgb, var(--nav-accent, #5850ec) 5%, transparent); }
+.nav-cat-mgr-row.lv2 { padding-left: 22px; }
+.nav-cat-mgr-row.lv3 { padding-left: 42px; padding-top: 6px; padding-bottom: 6px; border-top: 1px dashed color-mix(in srgb, var(--bs-border-color) 65%, transparent); }
+.nav-cat-mgr-main { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.nav-cat-mgr-name { overflow-wrap: anywhere; }
+.nav-cat-mgr-count { color: var(--bs-secondary-color); font-size: .76rem; white-space: nowrap; }
+.nav-cat-mgr-ops { display: flex; align-items: center; gap: 8px; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.nav-cat-mgr-ops .btn-link { text-decoration: none; font-size: .78rem; }
+.nav-cat-mgr-children { border-top: 1px solid color-mix(in srgb, var(--bs-border-color) 55%, transparent); }
+.nav-cat-mgr-sub .nav-cat-mgr-children { border-top: none; }
+@media (max-width: 575.98px) {
+    .nav-cat-mgr-row { align-items: flex-start; flex-direction: column; gap: 4px; padding-top: 9px; padding-bottom: 9px; }
+    .nav-cat-mgr-row.lv2 { padding-left: 16px; }
+    .nav-cat-mgr-row.lv3 { padding-left: 28px; }
+    .nav-cat-mgr-ops { width: 100%; justify-content: flex-start; }
+}
+
+/* ===== 手机端顶栏减法：目录 / 添加 / 更多 / 设置四个主操作；其余收进「更多」 ===== */
+.nav-mobile-only { display: none !important; }
+@media (max-width: 767.98px) {
+    .nav-mobile-only { display: inline-flex !important; }
+    .nav-topbar .nav-mobile-collapse,
+    .nav-topbar .nav-bar-sep,
+    .nav-topbar .nav-bar-stat { display: none !important; }
+    .nav-topbar {
+        padding: calc(6px + var(--nav-safe-top, 0px))
+                 calc(10px + env(safe-area-inset-right, 0px))
+                 6px
+                 calc(10px + env(safe-area-inset-left, 0px));
+        gap: 6px;
+    }
+    .nav-topbar .nav-brand {
+        min-height: 44px;
+        padding: 6px 4px 6px 3px;
+    }
+    .nav-bar { gap: 4px; }
+    .nav-bar-ctrl { gap: 4px; padding: 0; flex: 1 1 auto; justify-content: flex-end; }
+    .nav-topbar .nav-chip,
+    .nav-topbar .nav-chip--icon,
+    .nav-topbar .nav-mobile-only > .nav-chip {
+        height: 44px;
+        min-width: 44px;
+        padding: 0 10px;
+    }
+    .nav-topbar .nav-chip--icon,
+    .nav-topbar .nav-mobile-only > .nav-chip { width: 44px; padding: 0; }
+    .nav-topbar .nav-chip--primary {
+        width: 44px;
+        min-width: 44px;
+        padding: 0;
+    }
+    /* 手机只留图标；文字标签交给 aria-label / data-tip，不删功能 */
+    .nav-topbar .nav-chip--primary > span { display: none; }
+    .nav-mobile-more-menu {
+        width: min(312px, calc(100vw - 16px));
+        max-width: none;
+        max-height: calc(100dvh - 84px - var(--nav-safe-top, 0px));
+        overflow-y: auto;
+        padding: 6px;
+    }
+    .nav-mobile-more-menu .dropdown-item {
+        min-height: 44px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 8px 10px;
+    }
+    .nav-mobile-more-menu .nav-menu-label { padding: 6px 10px 3px; }
+}
+
+/* 桌宠气泡避让与手机端默认尺寸：窄屏允许换行，不超出视口；气泡层级仍归桌宠 */
+@media (max-width: 767.98px) {
+    #navPet .nav-pet-bubble:not(.nav-pet-bubble-card) {
+        white-space: normal;
+        width: max-content;
+        max-width: min(240px, calc(100vw - 16px));
+    }
+    #navPet .nav-pet-bubble.nav-pet-bubble-card {
+        max-width: min(calc(270px * var(--pet-ui-scale)), calc(100vw - 16px));
+    }
+}
+
+/* ===== 手机端卡片/列表可读性：星标对比度、子页按钮降权与站名换行 ===== */
+.site-card-box .site-star { color: var(--bs-secondary-color); }
+.nav-hub.lyr-list .site-card-box .site-star { opacity: .78; }
+.nav-hub.lyr-list .site-card-box .site-star.on { opacity: 1; }
+@media (hover: none) and (pointer: coarse) {
+    .site-card-box .site-star {
+        display: inline-flex; align-items: center; justify-content: center;
+        top: 2px; right: 2px; min-width: 34px; min-height: 34px; padding: 0;
+    }
+}
+@media (max-width: 767.98px) {
+    /* 子页入口在手机上也降为中性小胶囊：不再用强调色填充和 600 字重压过站名 */
+    .site-sub-btn {
+        min-height: 32px; padding: 0 8px; gap: 4px;
+        font-size: .7rem; font-weight: 500; opacity: .9;
+        color: var(--bs-secondary-color);
+        background: color-mix(in srgb, var(--bs-body-bg) 78%, transparent);
+        border-color: color-mix(in srgb, var(--bs-border-color) 80%, transparent);
+    }
+    .site-sub-btn i { font-size: .66rem; opacity: .7; }
+    .nav-hub.lyr-list .site-sub-btn { right: 28px; }
+    .nav-hub.lyr-list .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 96px !important; }
+    .nav-hub.lyr-min .site-sub-btn { right: 28px; }
+    .nav-hub.lyr-min .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 94px !important; }
+    .nav-hub.lyr-cols .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 74px !important; min-height: 38px; }
+    .nav-hub.lyr-icon .site-card-box:has(.site-sub-btn) > .site-card { padding-bottom: 42px !important; }
+    .nav-hub.nav-preset-portal .site-card-box:has(.site-sub-btn) > .site-card { padding-right: 80px !important; }
+    /* 列表/极简/分栏在窄屏允许两行站名，避免常见长名只剩几个字 */
+    .nav-hub.lyr-list .site-card .site-title,
+    .nav-hub.lyr-min .site-card .site-name,
+    .nav-hub.lyr-cols .site-card .site-name {
+        display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
+        white-space: normal; overflow: hidden; overflow-wrap: anywhere;
+        line-height: 1.3;
+    }
+    .nav-hub.lyr-min .site-card .site-name { align-items: flex-start; }
+}
+
+/* ===== 手机端低频入口收敛：快捷键 Tab / 布局预设 / 文件夹备份折叠 ===== */
+.nav-preset-details > summary,
+.nav-fs-details > summary {
+    cursor: pointer; list-style: none; user-select: none;
+    display: flex; align-items: center; gap: .35rem;
+    font-size: .78rem; color: var(--bs-secondary-color);
+}
+.nav-preset-details > summary::-webkit-details-marker,
+.nav-fs-details > summary::-webkit-details-marker { display: none; }
+.nav-preset-details > summary::before,
+.nav-fs-details > summary::before {
+    content: "\25B8"; display: inline-block; width: .8em; font-size: .72rem;
+    transition: transform .15s ease;
+}
+.nav-preset-details[open] > summary::before,
+.nav-fs-details[open] > summary::before { transform: rotate(90deg); }
+.nav-fs-details { margin-top: .45rem; }
+.nav-fs-details > summary { padding: 4px 0; }
+.nav-fs-details > .nav-data-actions { margin-top: .35rem; }
+@media (min-width: 768px) {
+    .nav-preset-details > summary { display: none; }
+}
+@media (max-width: 767.98px) {
+    #tabBtn-keys { display: none; }
+    .nav-preset-details > summary { margin-bottom: .35rem; }
+    .nav-preset-details[open] > summary { margin-bottom: .5rem; }
+}
+
+/* ===== 手机端工具栏折叠与细节打磨 ===== */
+.nav-set-mode-note {
+    padding: 6px 10px; margin-bottom: 8px;
+    border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-sm);
+    background: var(--bs-tertiary-bg); color: var(--bs-secondary-color);
+    line-height: 1.45;
+}
+.nav-set-mode-badge { font-size: .68rem; vertical-align: 1px; }
+@media (max-width: 767.98px) {
+    #navViewBar > .nav-view-btn:not(#navViewMoreToggle),
+    #navViewBar > .dropdown { display: none; }
+    #navViewBar.is-open > .nav-view-btn:not(#navViewMoreToggle),
+    #navViewBar.is-open > .dropdown { display: inline-flex; }
+    #navViewBar .nav-view-btn { min-height: 40px; padding: 4px 11px; font-size: .8rem; }
+    #navViewBar .nav-view-tag .dropdown-menu { max-width: calc(100vw - 24px); }
+}
+/* 桌面端把 textarea 的拖拽角只留纵向，避免横向拖出弹窗；触屏直接收起角标，防误触 */
+textarea.form-control { resize: vertical; max-width: 100%; }
+@media (pointer: coarse) {
+    textarea, textarea.form-control { resize: none !important; }
+}
+/* 剩余 100vh 动态视口兜底：支持 dvh 的浏览器统一按实际可视高度收缩 */
+@supports (height: 100dvh) {
+    :root { --nav-modal-max-h: calc(100dvh - 2rem); }
+    @media (min-width: 768px) {
+        .nav-toc { max-height: calc(100dvh - 100px); }
+    }
+    #tocGearMenu { max-height: calc(100dvh - 100px); }
+    #navQuickSettingsMenu { max-height: calc(100dvh - 76px); }
+    .card-menu { max-height: calc(100dvh - 16px); }
+    #navFootPanel .nav-foot__box { max-height: calc(100dvh - 2rem); }
+    #navGuestStatsModal .nav-foot__box { max-height: calc(100dvh - 2rem); }
+    #navAiLinkModal .modal-content,
+    #navGuestLinkModal .modal-content { height: min(837px, calc(100dvh - 7px)); }
+    #petAiModal .modal-content,
+    #navGuestAiPanel .modal-content { height: min(789px, calc(100dvh - 52px)); }
+    #navFootPanel .nav-foot__box { max-height: calc(100dvh - 24px); }
+    #navGuestStatsModal .nav-foot__box { max-height: calc(100dvh - 24px); }
+    body > .dropdown-menu.nav-menu-portal { max-height: calc(100dvh - 16px); }
+}
+
+/* 分类块空态与模板插入时的数量徽标（原模板已用类名，补上样式避免裸文本） */
+.nav-cat-count { font-size: .78em; font-weight: 400; color: var(--bs-secondary-color); margin-left: .15rem; }
+.nav-cat-empty { padding: 12px 4px; color: var(--bs-secondary-color); font-size: .82rem; line-height: 1.5; }

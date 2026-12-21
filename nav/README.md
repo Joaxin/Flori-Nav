@@ -18,8 +18,8 @@
 4. `python manage.py migrate`
 
 **成功判据**(2026-10-16 在全新 `startproject` 项目里实测通过,可照此验收):
-- `python manage.py test nav` → **1167 个测试全绿**(这份测试就是移植契约;2026-12-20 复测,默认 `config.test_runner.FastTestRunner` 双进程并行约 3 秒;调试可设 `NAV_TEST_PARALLEL=1` 串行)
-- 视图与测试都按域拆好了,移植时整包拷贝即可:`views.py` 是回填门面,实现分在 `views_nav_{base,sites,assets,check,export,tools,ai,pet,guest}.py`;测试按域分在 `tests_nav_{sites,ai,health,icons,pet,shell,guest,markup,frontend,layout,security}.py`,审核回归集中在 `tests_nav_audit_fixes.py`(公共底座 `tests_nav_common.py`)
+- `python manage.py test nav` → **1176 个测试通过（1 个跳过）**（这份测试就是移植契约；2026-12-21 复测，默认 `config.test_runner.FastTestRunner` 双进程并行约 6 秒；调试可设 `NAV_TEST_PARALLEL=1` 串行）
+- 视图与测试都按域拆好了,移植时整包拷贝即可:`views.py` 是回填门面,实现分在 `views_nav_{base,sites,assets,check,export,tools,ai,pet,guest}.py`;测试按域分在 `tests_nav_{sites,categories,ai,health,icons,pet,shell,guest,markup,frontend,layout,security}.py`,审核回归集中在 `tests_nav_audit_fixes.py`(公共底座 `tests_nav_common.py`)
 - 5 个静态资源全 200:`/static/vendor/js/jquery-3.7.1.min.js`、`/static/vendor/css/all.min.css`、`/static/vendor/webfonts/fa-solid-900.woff2`、`/static/css/tailwind.gen.css`、`/static/bootstrap-shim.js`
 - 浏览器打开 `/nav/`:`typeof window.jQuery === 'function'`、过滤/零命中提示/清空还原/标签面板/添加站点弹窗全部可用、**console 无错误**
 - 首次访问自动按 `nav_data.DEFAULT_SITES` 播种内置站点(当前 10 个 AI 站点,单分类平铺)
@@ -47,7 +47,7 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`/`NAV_PAGE_CACHE`(�
 - 顶部搜索引擎框:内置引擎清单配置在 `nav_data.NAV_SEARCH_ENGINES`(`{query}` 为占位符);用户也可在搜索框右侧 **+** 弹出的窗口里添加/删除自定义引擎(模板必须含 `{query}`,只存本机 `navEngines`,不进服务端与导出 JSON)。选中的引擎记住在本机(键 `navSearchEngine`),回车/点按钮在新标签页打开。
 - 卡片图标:站点自己的 favicon(添加时自动抓取)优先 → `favicon.im` 兜底 → 失败再级联 Google s2(挂代理时可用)→ 仍失败换成**首字母色块**(颜色按名称哈希),永不留白。抓不到图标时可手动「选择图标」:纯色字母图标(文字≤8 字 + 8 色板/自定义色 + 字号 20-64)、在线候选点选、本地图标上传(≤300KB,存 `MEDIA_ROOT/nav_favicons/`,内容 md5 命名去重)——落库为 `icon_text`/`icon_color`/`icon_size` 三字段,进导出 JSON。全站热链图标另可一键本地化(`/api/nav/favicon-localize/`,每次≤200 张,包含没有显式 favicon 时走 `favicon.im` 的兜底图,失败保持热链;响应 `remaining` 提示可再点一次继续)。
 - 目录跟随滚动:浏览时左侧目录自动高亮当前分类/小分类(accent 左边条 + 8% 染色);搜索无命中时显示"无匹配结果"并连同空小分类一起隐藏;主题/配色切换带 .25s 过渡。(参考 nav_ultimate 布局手法,2026-09-23)
-- 顶栏布局:第一行(紫底 sticky 顶栏)= 汉堡(仅手机)+「共 N 个站点 · N 个工具」计数 左,标签筛选、AI 菜单、添加站点、体检篮、多选、更多(上传工具/链接测活/导入导出)、⚙ 快捷设置 右;第二行 = 居中大搜索框(720px,全网搜索)+ 其下星标/最近 chips 行。2026-11-19 收敛:🎨 皮肤撤销独立入口,并入 ⚙「外观」分区;主链只留高频动作。折叠箭头(大类/小分类/目录二级)默认隐藏,悬停标题才显现,折叠状态常显;工具区空提示压成一行小灰字虚线框。手机端(<768px)目录收进汉堡唤出的抽屉。
+- 顶栏布局(2026-12-21 移动端减法后):桌面端第一行 = 目录/品牌 + 站点计数 + 身份芯片 + AI 菜单 + 添加站点 + 体检篮 + 站点工具 + ⚙ 快捷设置;主区视图条放标签筛选、多选、整理、专注。手机端(<768px)顶栏只留「目录 / 添加 / 更多 / 设置」四个主操作(触控目标 44px),身份、AI、体检篮、站点工具、游客页与退出主人态收进「更多」下拉;主区视图条的标签筛选/多选/整理/专注折进「筛选/整理」展开条。第二行 = 居中大搜索框(720px,全网搜索)+ 其下星标/最近 chips 行。2026-11-19 收敛:🎨 皮肤撤销独立入口,并入 ⚙「外观」分区;主链只留高频动作。折叠箭头(大类/小分类/目录二级)默认隐藏,悬停标题才显现,折叠状态常显;工具区空提示压成一行小灰字虚线框。手机端(<768px)目录收进汉堡唤出的抽屉。
 - 「卡片显示详细网址」开关统一控制**六种布局**的 URL 显隐:卡片=简介下方整行;大图标=名称下方小字;紧凑列表=开=完整 URL 换行,关=隐藏(紧凑列表曾无视开关常显,已修并有测试锁住)。
 - **大图标布局(2026-11-19 修「白方块大小不一 / 站名跑到块外」)**:favicon 外面包着一层 `.site-favwrap`,而整个包装又塞在 `.site-name` 里——只给 `.site-fav` 设 `display:block` 没用,包装盒仍是行内盒,图标与站名挤在同一行,长站名被卡片宽度裁掉、首字母兜底块的大小也跟着乱。现在 `.lyr-icon` 下把包装盒与文字列都改成块级(图标 `--icon-favsize` 居中独占一行,`.site-title` 再单独裁两行);同时挡住皮肤(`!important`)给 `.site-card` 刷实底——文件末尾一条 `.nav-hub.lyr-icon .site-card` 覆盖:平时透明,悬停才出主题色淡染,纸质/极光下才真的是「悬浮图标」而不是一排白/深色方块。
 - 工具上传自动提取:名称/简介留空时自动取文件里的 `<title>` / meta description(og:description 兜底);图标只认 `data:image/...`(≤2000 字符)或绝对 http(s) favicon 地址,相对路径对本地单文件无意义直接丢弃;手动填了则以手动为准。图标存 `NavTool.favicon`,卡片左上角显示,导出/导入 JSON 一起带走(tools 多一个 `favicon` 键,旧文件照常导入)。
@@ -120,6 +120,9 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`/`NAV_PAGE_CACHE`(�
     reason ∈ canonical/og:url/redirect/hint/link(按可信度排序,≤6 条,同站丢弃)
   - `/api/nav/link-adopt/` `{id,url,name?}`:把迁移检测候选一键追加到该站点 `alternates`(幂等去重)
   - `/api/nav/category-order/` `{order:[名称 或 {name,hidden}]}`(整表替换)
+  - `/api/nav/category-tree/`(GET):返回一/二/三级分类树，含每级 `count`(未休眠站点数)、`total`(含休眠)、`hidden`、`builtin` 与显式空分类节点；供主人「分类管理」面板刷新
+  - `/api/nav/category-create/` `{level:1|2|3, name, category?, parent?}`:新建一/二/三级空分类；`NavSubcategory` 模型(迁移 `0022`)显式记录尚无站点的二三级空分类，一级空分类由分类名注册表保留
+  - `/api/nav/category-delete/` `{level:1|2|3, name, category?, parent?}`:删除空分类；分类下仍有站点(含休眠)返回 409 并附数量，不级联删除站点；删除二级时只级联清掉其下空三级节点
   - `/api/nav/site-order/` `{order:[站点id,…]}`(按页面 DOM 顺序整表提交,依序赋 `order=1..N`;未列入的清空 order 排到最后,**当前隐藏的分类里的站点不参与清空**,工具不参与)
   - `/api/nav/click/` `{id}`:卡片点击埋点,累加 `click_count`(设置 → 排序 的「按常用度排序」读它)
   - `/api/nav/export/`(GET 下载 JSON)/ `/api/nav/export-bookmark/`(GET 下载 Netscape 书签 HTML:

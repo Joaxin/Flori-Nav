@@ -1,7 +1,8 @@
 # nav/admin.py
 from django.contrib import admin
-from .models import NavSite, NavTool, NavCategory
+from .models import NavSite, NavTool, NavCategory, NavSubcategory
 
 admin.site.register(NavSite)
 admin.site.register(NavTool)
 admin.site.register(NavCategory)
+admin.site.register(NavSubcategory)

@@ -685,7 +685,8 @@ class NavTopbarHelpTests(TestCase):
         box = html[start:start + 4000]
         box = box[:box.index('</form>')]
         self.assertEqual(0, box.count('nav-help'), '搜索胶囊里不该再有 ? 图标')
-        self.assertIn('Enter', box)           # 占位符仍写明 Enter 走全网搜索
+        # 2026-12-21 手机输入法没有 Enter 键，占位符改成中文「回车搜全网」
+        self.assertIn('回车搜全网', box)
         # 快捷键仍然可用,只是不写在框里(Ctrl+K 的实现在 stars-filter.js)
         self.assertIn("e.ctrlKey || e.metaKey", static_text('js/stars-filter.js'))
         self.assertIn('ArrowDown', static_text('js/nav-search.js'))

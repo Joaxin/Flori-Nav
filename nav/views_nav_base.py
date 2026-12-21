@@ -5,9 +5,10 @@
 """
 
 
-from .models import NavSite, NavCategory, NavTool
+from .models import NavSite, NavCategory, NavSubcategory, NavTool
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.db import transaction
+from django.db.models import Max
 from django.http import JsonResponse
 from django.utils import timezone
 from functools import wraps
@@ -437,11 +438,31 @@ def _save_category_order(pairs):
         NavCategory.objects.all().delete()
         NavCategory.objects.bulk_create(
             [NavCategory(name=n[:50], order=i, hidden=bool(h)) for i, (n, h) in enumerate(pairs)])
+        _prune_orphan_subcategories()
     try:
         from .signals import schedule_snapshot_refresh
         schedule_snapshot_refresh()   # bulk_create 不发 post_save;事务提交后再刷访客快照
     except Exception:
         pass
+
+
+def _prune_orphan_subcategories():
+    """清掉既没有父分类行、也没有任何站点引用的空子分类节点。"""
+    valid = set(NavCategory.objects.values_list('name', flat=True))
+    valid.update(NavSite.objects.values_list('category', flat=True).distinct())
+    NavSubcategory.objects.exclude(category__in=valid).delete()
+
+
+def _ensure_nav_category(name):
+    """取或建一级分类行；新分类追加到排序表末尾，不改变已有顺序。"""
+    name = (name or '').strip()[:50]
+    if not name:
+        return None
+    row = NavCategory.objects.filter(name=name).first()
+    if row is not None:
+        return row
+    top = NavCategory.objects.aggregate(top=Max('order'))['top']
+    return NavCategory.objects.create(name=name, order=(top + 1) if top is not None else 0)
 
 
 def _parse_category_order_items(items):

@@ -151,8 +151,13 @@ jQuery(function ($) {
     }
     // 遮罩浓度/模糊度/壁纸预览同步(壁纸 tab;蒸馏 Edge 壁纸设置)
     function navApplyWallTweaks() {
-        const mask = Math.min(90, Math.max(0, parseInt(localStorage.getItem('navWallMask'), 10) || 0));
-        const blur = Math.min(30, Math.max(0, parseInt(localStorage.getItem('navWallBlur'), 10) || 0));
+        // 默认遮罩 20%：未手动设置过时保证浅色主题压深色壁纸也能读清；用户显式拖到 0 仍尊重用户
+        const rawMask = localStorage.getItem('navWallMask');
+        const maskParsed = rawMask === null ? 20 : parseInt(rawMask, 10);
+        const mask = Math.min(90, Math.max(0, isNaN(maskParsed) ? 20 : maskParsed));
+        const rawBlur = localStorage.getItem('navWallBlur');
+        const blurParsed = rawBlur === null ? 0 : parseInt(rawBlur, 10);
+        const blur = Math.min(30, Math.max(0, isNaN(blurParsed) ? 0 : blurParsed));
         document.documentElement.style.setProperty('--nav-wall-mask', String(mask / 100));
         document.documentElement.style.setProperty('--nav-wall-blur', blur + 'px');
         const src = navWallSrc();

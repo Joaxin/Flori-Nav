@@ -4,13 +4,13 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import NAV_SUBCAT_JOIN, NAV_SITE_ORDER_MAX, NAV_META_READ_MAX, _read_response_capped, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_favicon, _clean_nav_children, _clean_nav_note, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _repair_split_builtins, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
+from .views_nav_base import NAV_SUBCAT_JOIN, NAV_SITE_ORDER_MAX, NAV_META_READ_MAX, _read_response_capped, owner_only, _NAV_META_UA, _clean_icon_color, _clean_nav_favicon, _clean_nav_children, _clean_nav_note, _clean_nav_tags, _compose_nav_subcat, _decode_nav_html, _ensure_nav_category, _guard_public_url, _json_body, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _parse_site_meta, _prune_orphan_subcategories, _repair_split_builtins, _safe_get, _save_category_order, _seed_nav_sites, _site_defaults, _site_row, logger
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_base import NAV_SEARCH_ENGINES
 from .views_nav_check import NAV_MOVED_READ_MAX, NAV_SUBCAT_SEPS, _nav_split_subcat, _parse_moved_urls
 
-from .models import NavSite, NavCategory, NavTool, NavAiConfig, NavPublicConfig
+from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavAiConfig, NavPublicConfig
 from .nav_access import nav_is_owner, nav_render_guest, nav_token_enabled
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.conf import settings
@@ -100,22 +100,122 @@ def _build_subcat_tree(subs, group_index):
 
 
 def _nav_category_names(by_cat, category_rows=None):
-    """按页面显示顺序返回有站点的分类名与 NavCategory 行。
+    """按页面显示顺序返回分类名与 NavCategory 行。
 
     主页面、全量站点树接口共用同一口径：保存过分类顺序的按 order 排，
-    其余按内置顺序，再按名称补齐；隐藏分类也在列表里，由调用方决定是否排除。
+    其余按内置顺序，再按名称补齐；显式创建过的空分类(NavCategory 行但暂无站点)
+    也保留在列表中，由调用方决定是否排除隐藏项。
 
     category_rows 已查好时直接复用，避免同一次请求对 NavCategory 查两遍。
     """
     if category_rows is None:
         category_rows = list(NavCategory.objects.order_by('order', 'name'))
     rows = {r.name: r for r in category_rows}
-    saved_order = [r.name for r in category_rows]
+    if category_rows:
+        # 有 NavCategory 行时以它为主序：空分类也按保存顺序保留；站点里多出的分类
+        # (导入/新建站点直接写字符串，还没进排序表)按名称排在后面。
+        categories = [r.name for r in category_rows]
+        extra = sorted(c for c in by_cat if c not in rows)
+        return categories + extra, rows
     builtin_order = list(dict.fromkeys(item['category'] for item in DEFAULT_SITES))
-    base = saved_order or builtin_order
-    categories = [c for c in base if c in by_cat] + \
-                 sorted(c for c in by_cat if c not in base)
+    categories = [c for c in builtin_order if c in by_cat] + \
+                 sorted(c for c in by_cat if c not in builtin_order)
     return categories, rows
+
+
+def _nav_subcat_hints(cat_subs):
+    """合并站点派生的子分类与显式创建的空子分类，供站点表单 datalist 使用。"""
+    out = {c: set(v) for c, v in cat_subs.items()}
+    for row in NavSubcategory.objects.all():
+        if row.level not in (2, 3) or not row.name:
+            continue
+        vals = out.setdefault(row.category, set())
+        if row.level == 2:
+            vals.add(row.name)
+        elif row.parent:
+            vals.add(row.parent + NAV_SUBCAT_JOIN + row.name)
+    return out
+
+
+def _nav_category_tree_payload(category_rows=None):
+    """分类管理面板数据：一级→二级→三级全量树(含空分类与休眠站点计数)。
+
+    站点归属仍是字符串派生；NavSubcategory 只补「显式创建但暂无站点」的二级/三级节点。
+    count 为未休眠站点数(与主页面一致)，total 含休眠站点(删除保护按 total 判定)。
+    """
+    rows = list(category_rows if category_rows is not None else
+                NavCategory.objects.order_by('order', 'name'))
+    cats = {}
+
+    def ensure_cat(name, hidden=False, order=0):
+        if name not in cats:
+            cats[name] = {
+                'name': name, 'hidden': bool(hidden), 'order': order,
+                'count': 0, 'total': 0, 'builtin': name == NAV_BUILTIN_CATEGORY,
+                'subcats': {},
+            }
+        return cats[name]
+
+    def ensure_sub(cat, parent):
+        return cat['subcats'].setdefault(
+            parent, {'name': parent, 'count': 0, 'total': 0, 'children': {}})
+
+    for row in rows:
+        ensure_cat(row.name, row.hidden, row.order)
+
+    for cat_name, subcat, archived in NavSite.objects.values_list('category', 'subcat', 'archived_at'):
+        cat = cats.get(cat_name) or ensure_cat(cat_name, False, len(rows))
+        cat['total'] += 1
+        if archived is None:
+            cat['count'] += 1
+        parent, leaf = _nav_split_subcat(subcat)
+        if not parent:
+            continue
+        node = ensure_sub(cat, parent)
+        node['total'] += 1
+        if archived is None:
+            node['count'] += 1
+        if leaf:
+            child = node['children'].setdefault(leaf, {'name': leaf, 'count': 0, 'total': 0})
+            child['total'] += 1
+            if archived is None:
+                child['count'] += 1
+
+    for reg in NavSubcategory.objects.all():
+        cat = cats.get(reg.category)
+        if cat is None:
+            continue
+        if reg.level == 2:
+            ensure_sub(cat, reg.name)
+        elif reg.level == 3 and reg.parent:
+            ensure_sub(cat, reg.parent)['children'].setdefault(
+                reg.name, {'name': reg.name, 'count': 0, 'total': 0})
+
+    ordered_names = []
+    for row in rows:
+        if row.name not in ordered_names:
+            ordered_names.append(row.name)
+    rest = sorted(name for name in cats if name not in set(ordered_names))
+    payload = []
+    for name in ordered_names + rest:
+        cat = cats[name]
+        subs = []
+        for pname in sorted(cat['subcats']):
+            node = cat['subcats'][pname]
+            subs.append({
+                'name': pname, 'count': node['count'], 'total': node['total'],
+                'children': [
+                    {'name': lname, 'count': node['children'][lname]['count'],
+                     'total': node['children'][lname]['total']}
+                    for lname in sorted(node['children'])
+                ],
+            })
+        payload.append({
+            'name': cat['name'], 'order': cat['order'], 'hidden': cat['hidden'],
+            'count': cat['count'], 'total': cat['total'], 'builtin': cat['builtin'],
+            'subcats': subs,
+        })
+    return payload
 
 
 def _nav_make_group(category, subs, no):
@@ -234,11 +334,12 @@ def nav_sites(request):
         if hidden:
             # 分类被隐藏时整组不进主列表。若所有有站点的分类都被隐藏,页面会只剩空态,
             # 必须把「站还在、只是分类隐藏了」如实告诉用户,否则会被当成数据丢失。
-            count = sum(len(v) for v in by_cat[c].values())
-            hidden_cats.append({'name': c, 'count': count})
-            hidden_site_count += count
+            count = sum(len(v) for v in by_cat.get(c, {}).values())
+            if count:
+                hidden_cats.append({'name': c, 'count': count})
+                hidden_site_count += count
             continue
-        subs = by_cat[c]
+        subs = by_cat.get(c, {})
         groups.append(_nav_make_group(c, subs, len(groups) + 1))
 
     # 大页面首屏只渲染前若干分类，其余保留标题/目录/锚点，由 IntersectionObserver 按需拉 body。
@@ -293,7 +394,7 @@ def nav_sites(request):
         'hidden_cat_names': [h['name'] for h in hidden_cats],
         'tools': list(NavTool.objects.all()),
         # 链接测活索引改为按需接口 api_nav_link_index，避免首页内嵌大 JSON
-        'nav_cat_subs_json': json.dumps({c: sorted(s) for c, s in cat_subs.items()},
+        'nav_cat_subs_json': json.dumps({c: sorted(s) for c, s in _nav_subcat_hints(cat_subs).items()},
                                         ensure_ascii=False).replace('</', '<\\/'),
         # 顶部搜索框引擎列表(nav_data.NAV_SEARCH_ENGINES)
         'search_engines': NAV_SEARCH_ENGINES,
@@ -331,6 +432,9 @@ def nav_sites(request):
         'toolUpload': reverse('nav_tool_upload'),
         'toolDelete': reverse('nav_tool_delete'),
         'unhide': reverse('api_nav_category_unhide'),
+        'categoryTree': reverse('api_nav_category_tree'),
+        'categoryCreate': reverse('api_nav_category_create'),
+        'categoryDelete': reverse('api_nav_category_delete'),
         # 链接测活弹窗数据(2026-12-11):按需拉,不再内联进首页
         'linkIndex': reverse('api_nav_link_index'),
         # 新建/编辑站点时实时判重(2026-12-18):粘贴网址失焦就提示已在库里的哪条
@@ -551,6 +655,7 @@ def api_nav_guest_scope(request):
 
 
 @require_POST
+@owner_only
 def nav_category_order(request):
     """保存分类顺序与显隐:{order: [分类名 或 {name, hidden}, ...]}(整表替换)。"""
     data, err = _json_body(request)
@@ -567,6 +672,7 @@ def nav_category_order(request):
 
 
 @require_POST
+@owner_only
 def api_nav_category_unhide(request):
     """空态一键恢复:{names: [分类名, ...]} —— 只把 hidden 改回 False。
 
@@ -599,27 +705,210 @@ def api_nav_category_unhide(request):
     return JsonResponse({'status': 'ok', 'updated': updated})
 
 
+def _schedule_cat_snapshot():
+    try:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
+    except Exception:
+        pass
+
+
+def _nav_subcat_nodes(category):
+    """某大类下已存在的二级父级集合与 (父级, 三级) 叶子集合(站点派生 + 显式节点)。"""
+    parents, leaves = set(), set()
+    for subcat in NavSite.objects.filter(category=category).values_list('subcat', flat=True):
+        parent, leaf = _nav_split_subcat(subcat)
+        if parent:
+            parents.add(parent)
+        if parent and leaf:
+            leaves.add((parent, leaf))
+    for row in NavSubcategory.objects.filter(category=category):
+        if row.level == 2 and row.name:
+            parents.add(row.name)
+        elif row.level == 3 and row.parent and row.name:
+            parents.add(row.parent)
+            leaves.add((row.parent, row.name))
+    return parents, leaves
+
+
+def _category_exists(name):
+    return (NavCategory.objects.filter(name=name).exists()
+            or NavSite.objects.filter(category=name).exists()
+            or NavSubcategory.objects.filter(category=name).exists())
+
+
+def _clean_subcat_part(raw, label):
+    value = str(raw or '').strip()
+    if not value:
+        return '', f'{label}不能为空'
+    if len(value) > 50:
+        return '', f'{label}最多 50 字'
+    if any(sep in value for sep in NAV_SUBCAT_SEPS):
+        return '', f'{label}不能包含分类分隔符（/ 或 >）'
+    return value, None
+
+
+@require_http_methods(["GET"])
+@owner_only
+def api_nav_category_tree(request):
+    """分类管理面板数据：一至三级全量树(含空分类与休眠计数)。"""
+    return JsonResponse({'status': 'ok', 'categories': _nav_category_tree_payload()})
+
+
 @require_POST
+@owner_only
+def api_nav_category_create(request):
+    """分类管理面板新建分类：{level:1|2|3, name, category?, parent?}。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    try:
+        level = int(data.get('level') or 0)
+    except (TypeError, ValueError):
+        level = 0
+    if level not in (1, 2, 3):
+        return JsonResponse({'status': 'error', 'message': 'level 须为 1、2 或 3'}, status=400)
+    if level == 1:
+        name = str(data.get('name') or '').strip()
+        if not name:
+            return JsonResponse({'status': 'error', 'message': '分类名称不能为空'}, status=400)
+        if len(name) > 50:
+            return JsonResponse({'status': 'error', 'message': '分类名称最多 50 字'}, status=400)
+        if _category_exists(name):
+            return JsonResponse({'status': 'error', 'message': f'分类「{name}」已存在'}, status=409)
+        row = _ensure_nav_category(name)
+        _schedule_cat_snapshot()
+        return JsonResponse({'status': 'ok', 'level': 1, 'name': row.name})
+
+    category = str(data.get('category') or '').strip()
+    if not category or len(category) > 50:
+        return JsonResponse({'status': 'error', 'message': '所属大类不能为空且最多 50 字'}, status=400)
+    if not _category_exists(category):
+        return JsonResponse({'status': 'error', 'message': f'大类「{category}」不存在'}, status=404)
+    name, msg = _clean_subcat_part(data.get('name'), '分类名称')
+    if msg:
+        return JsonResponse({'status': 'error', 'message': msg}, status=400)
+    parents, leaves = _nav_subcat_nodes(category)
+    try:
+        if level == 2:
+            if name in parents:
+                return JsonResponse({'status': 'error', 'message': f'二级分类「{name}」已存在'}, status=409)
+            NavSubcategory.objects.create(category=category, parent='', name=name, level=2)
+            _schedule_cat_snapshot()
+            return JsonResponse({'status': 'ok', 'level': 2, 'category': category, 'name': name})
+        parent, msg = _clean_subcat_part(data.get('parent'), '二级分类')
+        if msg:
+            return JsonResponse({'status': 'error', 'message': msg}, status=400)
+        if parent not in parents:
+            return JsonResponse({'status': 'error', 'message': f'二级分类「{parent}」不存在'}, status=404)
+        if len(parent) + len(NAV_SUBCAT_JOIN) + len(name) > 50:
+            return JsonResponse({'status': 'error', 'message': '二级与三级名称组合后超过 50 字上限'}, status=400)
+        if (parent, name) in leaves:
+            return JsonResponse({'status': 'error', 'message': f'三级分类「{name}」已存在'}, status=409)
+        NavSubcategory.objects.create(category=category, parent=parent, name=name, level=3)
+        _schedule_cat_snapshot()
+        return JsonResponse({'status': 'ok', 'level': 3, 'category': category,
+                             'parent': parent, 'name': name})
+    except IntegrityError:
+        return JsonResponse({'status': 'error', 'message': '同级分类已存在'}, status=409)
+
+
+@require_POST
+@owner_only
+def api_nav_category_delete(request):
+    """删除空分类节点：{level, category, parent?, leaf?}；分类下仍有站点时返回 409。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    try:
+        level = int(data.get('level') or 0)
+    except (TypeError, ValueError):
+        level = 0
+    if level not in (1, 2, 3):
+        return JsonResponse({'status': 'error', 'message': 'level 须为 1、2 或 3'}, status=400)
+    category = str(data.get('category') or data.get('name') or '').strip()
+    if not category:
+        return JsonResponse({'status': 'error', 'message': '缺少分类名称'}, status=400)
+
+    if level == 1:
+        total = NavSite.objects.filter(category=category).count()
+        if total:
+            return JsonResponse({
+                'status': 'error',
+                'message': f'分类「{category}」下还有 {total} 个站点（含休眠），请先移动站点或改为隐藏',
+                'count': total,
+            }, status=409)
+        with transaction.atomic():
+            cat_deleted = NavCategory.objects.filter(name=category).delete()[0]
+            sub_deleted = NavSubcategory.objects.filter(category=category).delete()[0]
+        if not cat_deleted and not sub_deleted:
+            return JsonResponse({'status': 'error', 'message': '分类不存在'}, status=404)
+        _schedule_cat_snapshot()
+        return JsonResponse({'status': 'ok', 'deleted': cat_deleted + sub_deleted})
+
+    parent = str(data.get('parent') or '').strip()
+    if not parent or len(parent) > 50:
+        return JsonResponse({'status': 'error', 'message': '缺少二级分类名'}, status=400)
+    sites = list(NavSite.objects.filter(category=category).values_list('subcat', flat=True))
+    if level == 2:
+        total = sum(1 for sub in sites if _nav_split_subcat(sub)[0] == parent)
+        if total:
+            return JsonResponse({
+                'status': 'error',
+                'message': f'二级分类「{parent}」下还有 {total} 个站点（含休眠），请先移动站点或删除站点',
+                'count': total,
+            }, status=409)
+        with transaction.atomic():
+            deleted = NavSubcategory.objects.filter(
+                category=category, level=2, name=parent).delete()[0]
+            deleted += NavSubcategory.objects.filter(
+                category=category, level=3, parent=parent).delete()[0]
+        if not deleted:
+            return JsonResponse({'status': 'error', 'message': '二级分类不存在'}, status=404)
+        _schedule_cat_snapshot()
+        return JsonResponse({'status': 'ok', 'deleted': deleted})
+
+    leaf = str(data.get('leaf') or data.get('name') or '').strip()
+    if not leaf or len(leaf) > 50:
+        return JsonResponse({'status': 'error', 'message': '缺少三级分类名'}, status=400)
+    total = sum(1 for sub in sites if _nav_split_subcat(sub) == (parent, leaf))
+    if total:
+        return JsonResponse({
+            'status': 'error',
+            'message': f'三级分类「{leaf}」下还有 {total} 个站点（含休眠），请先移动站点或删除站点',
+            'count': total,
+        }, status=409)
+    deleted = NavSubcategory.objects.filter(
+        category=category, level=3, parent=parent, name=leaf).delete()[0]
+    if not deleted:
+        return JsonResponse({'status': 'error', 'message': '三级分类不存在'}, status=404)
+    _schedule_cat_snapshot()
+    return JsonResponse({'status': 'ok', 'deleted': deleted})
+
+
+@require_POST
+@owner_only
 def nav_subcat_rename(request):
     """二级 / 三级分类改名:{category, level, parent, new, leaf?}。
 
-    分类层级是展示层约定(见 NAV_SUBCAT_SEPS),没有独立子分类表:
-    二级改名要同时改「直属二级」和「该二级下的三级前缀」,
-    三级改名只改该叶子,父级保持不变。
+    站点归属是展示层约定(见 NAV_SUBCAT_SEPS)，另由 NavSubcategory 记住尚未挂站点的
+    空二级/三级节点；改名要同时更新站点 subcat 字符串与显式节点，撞名则拒绝。
     """
     data, err = _json_body(request)
     if err:
         return err
-    category = str(data.get('category') or '').strip()[:50]
-    parent = str(data.get('parent') or '').strip()[:50]
+    category = str(data.get('category') or '').strip()
+    parent = str(data.get('parent') or '').strip()
     new = str(data.get('new') or '').strip()
-    leaf = str(data.get('leaf') or '').strip()[:50]
+    leaf = str(data.get('leaf') or '').strip()
     try:
         level = int(data.get('level') or 0)
     except (TypeError, ValueError):
         level = 0
     if level not in (2, 3) or not category or not parent or not new:
         return JsonResponse({'status': 'error', 'message': '分类/父级/新名称都不能为空'}, status=400)
+    if len(category) > 50 or len(parent) > 50 or len(leaf) > 50:
+        return JsonResponse({'status': 'error', 'message': '名称过长(最多 50 字)'}, status=400)
     if len(new) > 50:
         return JsonResponse({'status': 'error', 'message': '名称过长(最多 50 字)'}, status=400)
     if any(sep in new for sep in NAV_SUBCAT_SEPS):
@@ -628,6 +917,24 @@ def nav_subcat_rename(request):
         return JsonResponse({'status': 'error', 'message': '三级分类名不能为空'}, status=400)
     if (level == 2 and new == parent) or (level == 3 and new == leaf):
         return JsonResponse({'status': 'ok', 'renamed': 0})
+
+    parents, leaves = _nav_subcat_nodes(category)
+    if level == 2:
+        if parent not in parents:
+            return JsonResponse({'status': 'error', 'message': '没有找到这个分类，可能已被改名'}, status=404)
+        if new in (parents - {parent}):
+            return JsonResponse({'status': 'error', 'message': f'二级分类「{new}」已存在'}, status=409)
+        for p, l in leaves:
+            if p == parent and len(new) + len(NAV_SUBCAT_JOIN) + len(l) > 50:
+                return JsonResponse({'status': 'error',
+                                     'message': f'名称过长：与「{l}」组合后超过 50 字上限'}, status=400)
+    else:
+        if (parent, leaf) not in leaves:
+            return JsonResponse({'status': 'error', 'message': '没有找到这个分类，可能已被改名'}, status=404)
+        if (parent, new) in (leaves - {(parent, leaf)}):
+            return JsonResponse({'status': 'error', 'message': f'三级分类「{new}」已存在'}, status=409)
+        if len(parent) + len(NAV_SUBCAT_JOIN) + len(new) > 50:
+            return JsonResponse({'status': 'error', 'message': '名称过长：与父级组合后超过 50 字上限'}, status=400)
 
     rows = list(NavSite.objects.filter(category=category).values_list('pk', 'subcat'))
     updates = {}
@@ -653,8 +960,6 @@ def nav_subcat_rename(request):
         old_to_new[old_key] = new_sub
         if new_sub != old_key:
             updates[pk] = new_sub
-    if not updates:
-        return JsonResponse({'status': 'error', 'message': '没有找到这个分类，可能已被改名'}, status=404)
 
     # 改名后多个旧分类塌缩成同一个名字,或撞上未参与改名的同层分类 → 拒绝,绝不静默合并。
     changed_targets = {v for k, v in old_to_new.items() if v != k}
@@ -668,47 +973,56 @@ def nav_subcat_rename(request):
         if level == 3 and op == parent and ol == new:
             return JsonResponse({'status': 'error', 'message': f'三级分类「{new}」已存在'}, status=409)
 
+    reg_changed = 0
     with transaction.atomic():
-        NavSite.objects.bulk_update(
-            [NavSite(pk=pk, subcat=new_sub) for pk, new_sub in updates.items()], ['subcat'])
-    try:
-        from .signals import schedule_snapshot_refresh
-        schedule_snapshot_refresh()
-    except Exception:
-        pass
-    return JsonResponse({'status': 'ok', 'renamed': len(updates)})
+        if updates:
+            NavSite.objects.bulk_update(
+                [NavSite(pk=pk, subcat=new_sub) for pk, new_sub in updates.items()], ['subcat'])
+        if level == 2:
+            reg_changed += NavSubcategory.objects.filter(
+                category=category, level=2, name=parent).update(name=new)
+            reg_changed += NavSubcategory.objects.filter(
+                category=category, level=3, parent=parent).update(parent=new)
+        else:
+            reg_changed += NavSubcategory.objects.filter(
+                category=category, level=3, parent=parent, name=leaf).update(name=new)
+    if not updates and not reg_changed:
+        return JsonResponse({'status': 'error', 'message': '没有找到这个分类，可能已被改名'}, status=404)
+    _schedule_cat_snapshot()
+    return JsonResponse({'status': 'ok', 'renamed': len(updates), 'renamed_nodes': reg_changed})
 
 
 @require_POST
+@owner_only
 def nav_category_rename(request):
     """分类改名:{old, new}。
 
-    分类没有独立主表:站点上存的是 category 字符串,排序/显隐在 NavCategory 里各存一行。
-    所以改名必须两处一起改,否则站点会变成"新分类",排序表里只剩一条指向旧名的空记录。
+    分类没有独立主表:站点上存的是 category 字符串,排序/显隐在 NavCategory 里各存一行,
+    空子分类节点在 NavSubcategory 里；改名必须三处一起改。
     """
     data, err = _json_body(request)
     if err:
         return err
-    old = str(data.get('old') or '').strip()[:50]
-    new = str(data.get('new') or '').strip()[:50]
+    old = str(data.get('old') or '').strip()
+    new = str(data.get('new') or '').strip()
     if not old or not new:
         return JsonResponse({'status': 'error', 'message': 'old / new 都不能为空'}, status=400)
+    if len(old) > 50 or len(new) > 50:
+        return JsonResponse({'status': 'error', 'message': '分类名最多 50 字'}, status=400)
+    if not _category_exists(old):
+        return JsonResponse({'status': 'error', 'message': '分类不存在'}, status=404)
     if old == new:
         return JsonResponse({'status': 'ok', 'renamed': 0, 'name': new})
-    if (NavSite.objects.filter(category=new).exists()
-            or NavCategory.objects.filter(name=new).exists()):
+    if _category_exists(new):
         return JsonResponse({'status': 'error', 'message': f'分类「{new}」已存在'}, status=409)
     try:
         with transaction.atomic():
             renamed = NavSite.objects.filter(category=old).update(category=new)
             NavCategory.objects.filter(name=old).update(name=new)
+            NavSubcategory.objects.filter(category=old).update(category=new)
     except IntegrityError:
         return JsonResponse({'status': 'error', 'message': f'分类「{new}」已存在'}, status=409)
-    try:
-        from .signals import schedule_snapshot_refresh
-        schedule_snapshot_refresh()
-    except Exception:
-        pass
+    _schedule_cat_snapshot()
     return JsonResponse({'status': 'ok', 'renamed': renamed, 'name': new})
 
 
@@ -853,6 +1167,18 @@ def nav_fetch_meta(request):
     return JsonResponse(meta)
 
 
+def _compose_subcat_checked(data):
+    """站点保存接口用：二级+三级超长时明确报错，不再静默截断。"""
+    first = str(data.get('subcat') or '').strip()
+    second = str(data.get('subcat2') or '').strip()
+    if len(first) > 50 or len(second) > 50:
+        return None, JsonResponse({'status': 'error', 'message': '子分类名称最多 50 字'}, status=400)
+    if first and second and len(first) + len(NAV_SUBCAT_JOIN) + len(second) > 50:
+        return None, JsonResponse(
+            {'status': 'error', 'message': '二级与三级分类名称组合后超过 50 字上限'}, status=400)
+    return _compose_nav_subcat(first, second), None
+
+
 @require_POST
 def nav_add(request):
     data, err = _json_body(request)
@@ -861,7 +1187,9 @@ def nav_add(request):
     name = (data.get('name') or '').strip()[:100]
     url = _normalize_nav_url(data.get('url'))
     category = (data.get('category') or '').strip()[:50] or '自定义'
-    subcat = _compose_nav_subcat(data.get('subcat'), data.get('subcat2'))
+    subcat, sub_err = _compose_subcat_checked(data)
+    if sub_err:
+        return sub_err
     description = (data.get('description') or '').strip()[:200]
     note = _clean_nav_note(data.get('note'))
     site_title = (data.get('site_title') or '').strip()[:200]
@@ -953,10 +1281,13 @@ def nav_edit(request):
         return JsonResponse({'status': 'error', 'message': '名称和网址不能为空'}, status=400)
     if NavSite.objects.filter(url=url).exclude(id=pk).exists():
         return JsonResponse({'status': 'error', 'message': '该网址已在导航中'}, status=400)
+    subcat, sub_err = _compose_subcat_checked(data)
+    if sub_err:
+        return sub_err
     obj.name = name
     obj.url = url
     obj.category = (data.get('category') or '').strip()[:50] or '自定义'
-    obj.subcat = _compose_nav_subcat(data.get('subcat'), data.get('subcat2'))
+    obj.subcat = subcat
     obj.description = (data.get('description') or '').strip()[:200]
     obj.note = _clean_nav_note(data.get('note'))
     obj.site_title = (data.get('site_title') or '').strip()[:200]

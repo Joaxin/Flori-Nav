@@ -250,8 +250,8 @@ class SearchBoxMarkupTests(SimpleTestCase):
     def test_placeholder_no_longer_teaches_the_other_box(self):
         """两个搜索框并用时,占位符只能靠长句教用户去看顶栏 —— 短到能读完才算合并完成。"""
         tpl = nav_text('templates/nav/nav_sites.html')
-        # 2026-11-14 标点统一为全角,占位符随之变化
-        self.assertIn('搜索站内书签，Enter 全网搜索', tpl)
+        # 2026-12-21 手机输入法没有「Enter」字样的回车键，改说「回车搜全网」
+        self.assertIn('搜索站内书签，回车搜全网', tpl)
         self.assertNotIn('站内过滤请用顶栏', tpl)
 
     def test_bootstrap_number_utilities_are_defined(self):

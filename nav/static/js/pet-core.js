@@ -138,14 +138,24 @@ window.NavPetBoot = function ($) {
         '深度思考碎碎念': '照镜子'
     };
 
-    /* 开关必须和真实状态对齐：桌宠默认开启，复选框初始化也要显示勾选，否则像开关坏了。 */
+    /* 桌宠默认开启；手机端(≤767.98px)无显式设置时默认关闭，可在设置里手动叫回来。
+       显式存过 '0' / '1' 的一律以用户选择为准。 */
+    function petWanted() {
+        if (typeof window.navPetWanted === 'function') return window.navPetWanted();
+        const v = localStorage.getItem('navPetOn');
+        if (v === '0') return false;
+        if (v === '1') return true;
+        return !(window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches);
+    }
+
+    /* 开关必须和真实状态对齐：复选框初始化也要显示勾选，否则像开关坏了。 */
     function navPetSyncToggle() {
         const cb = document.getElementById('setPetOn');
-        if (cb) cb.checked = localStorage.getItem('navPetOn') !== '0';
+        if (cb) cb.checked = petWanted();
     }
 
     function navPetMount() {
-        const on = localStorage.getItem('navPetOn') !== '0';
+        const on = petWanted();
         const old = document.getElementById('navPet');
         if (!on) {
             if (window.petBaifanBusy && window.petBaifanHalt) window.petBaifanHalt();   // 收起宠物别让白饭演出留在屏上
@@ -337,6 +347,8 @@ window.NavPetBoot = function ($) {
         const onPetResize = function() {
             clearTimeout(petUiScaleT);
             petUiScaleT = setTimeout(function() {
+                const visBubble = pet.querySelector('.nav-pet-bubble:not(.d-none)');
+                if (visBubble) petPlaceBubble(visBubble);
                 if (pet._petApplyLook) pet._petApplyLook(); else petApplyUiScale();
             }, 160);
         };
@@ -969,6 +981,64 @@ window.NavPetBoot = function ($) {
         b.style.borderColor = c || 'var(--bs-border-color)';
         b.style.boxShadow = c ? '0 6px 18px rgba(0,0,0,.18), 0 0 6px ' + c + '66' : '0 6px 18px rgba(0,0,0,.18)';
     }
+    // 气泡避让：默认贴桌宠上方，优先不盖住顶栏与搜索框；顶到顶部就改到桌宠下方，并横向夹在视口内
+    function petPlaceBubble(b) {
+        const pet = document.getElementById('navPet');
+        if (!pet || !b) return;
+        const W = window.innerWidth || document.documentElement.clientWidth || 360;
+        const H = window.innerHeight || document.documentElement.clientHeight || 640;
+        const margin = 8;
+        b.style.left = ''; b.style.right = ''; b.style.top = ''; b.style.bottom = ''; b.style.transform = '';
+        b.style.maxWidth = '';
+        if (!b.classList.contains('nav-pet-bubble-card')) b.style.maxWidth = Math.min(300, W - margin * 2) + 'px';
+        const pr = pet.getBoundingClientRect();
+        const br = b.getBoundingClientRect();
+        if (!br.width || !br.height) return;
+        let topLimit = margin;
+        const tb = document.querySelector('.nav-topbar');
+        if (tb) {
+            const tr = tb.getBoundingClientRect();
+            if (tr.height) topLimit = Math.max(topLimit, tr.bottom + 4);
+        }
+        const search = document.querySelector('.nav-search');
+        const sr = search ? search.getBoundingClientRect() : null;
+        const searchRect = sr && sr.width && sr.height ? sr : null;
+        let vpLeft = pr.left + pr.width / 2 - br.width / 2;
+        vpLeft = Math.max(margin, Math.min(vpLeft, W - margin - br.width));
+        function overlapsSearch(top) {
+            if (!searchRect) return false;
+            return vpLeft < searchRect.right && (vpLeft + br.width) > searchRect.left
+                && top < searchRect.bottom && (top + br.height) > searchRect.top;
+        }
+        const aboveTop = pr.top - 8 - br.height;
+        const belowTop = pr.bottom + 8;
+        const candidates = [
+            { top: aboveTop, below: false },
+            { top: belowTop, below: true }
+        ].map(function(c) {
+            const top = Math.max(margin, Math.min(c.top, Math.max(margin, H - margin - br.height)));
+            return {
+                top: top, below: c.below,
+                inView: c.top >= margin && c.top + br.height <= H - margin,
+                hitsTopbar: top < topLimit,
+                hitsSearch: overlapsSearch(top)
+            };
+        });
+        let pick = candidates.find(function(c) { return c.inView && !c.hitsTopbar && !c.hitsSearch; })
+            || candidates.find(function(c) { return c.inView && !c.hitsTopbar; })
+            || candidates[0];
+        if (pick.top < topLimit) {
+            // 上下都被顶栏/视口夹住时，宁可贴顶栏下沿也不钻到顶栏下面遮住导航
+            const other = candidates[pick.below ? 0 : 1];
+            if (other.inView && !other.hitsSearch) pick = other;
+        }
+        b.style.left = Math.round(vpLeft - pr.left) + 'px';
+        b.style.top = Math.round(pick.top - pr.top) + 'px';
+        b.style.bottom = 'auto';
+        b.style.right = 'auto';
+        b.style.transform = 'none';
+        b.classList.toggle('nav-pet-bubble-below', !!pick.below);
+    }
     function petSay(text, ms, prio) {
         // 气泡槽:高优先级播报在有效期内不被低优先级顶掉(1 碎碎念 / 2 余额 / 3 工作 / 4 待办)
         const p = prio || PET_BUBBLE_PRIO.whisper;
@@ -983,6 +1053,9 @@ window.NavPetBoot = function ($) {
         petMoodApply();
         petSpeak(full);   // 语音朗读开关(设置里,默认关)
         b.classList.remove('d-none');
+        // 先用整句量气泡尺寸并摆位(避免打字过程中逐渐撞到搜索/顶栏),随后再逐字清空显示
+        b.textContent = full;
+        petPlaceBubble(b);
         clearTimeout(petBubbleT);
         clearInterval(petTypeT);
         petBubblePrio = p;
@@ -1174,7 +1247,7 @@ window.NavPetBoot = function ($) {
         }, { passive: true, capture: true });
     });
     document.addEventListener('visibilitychange', function() {
-        if (localStorage.getItem('navPetOn') === '0') return;
+        if (!petWanted()) return;
         if (document.hidden) { petHideAt = Date.now(); return; }
         const away = petHideAt ? Date.now() - petHideAt : 0;
         petHideAt = null;
@@ -1366,6 +1439,7 @@ window.NavPetBoot = function ($) {
         tip.textContent = '点我逗乐,喂食回血,挂着不动会无聊';
         b.appendChild(tip);
         clearTimeout(petBubbleT);
+        petPlaceBubble(b);
         petBubbleT = setTimeout(function() { b.classList.add('d-none'); b.classList.remove('nav-pet-bubble-card'); }, 6000);
         petBeep('ding');
     }
@@ -2529,7 +2603,7 @@ window.NavPetBoot = function ($) {
         return names.length ? names : PET_POOL.idle;
     }
     setInterval(function() {
-        if (document.hidden || localStorage.getItem('navPetOn') === '0') return;
+        if (document.hidden || !petWanted()) return;
         // 睡着就完全安静(上游约定:睡觉拦截碎碎念/余额/工作状态/待办),钟点报时也不打扰
         const petAsleepNow = document.getElementById('navPet');
         if (petAsleepNow && petAsleepNow.dataset.sleeping === '1') return;
@@ -2617,7 +2691,8 @@ window.NavPetBoot = function ($) {
         clearTypeTimer: function () { clearInterval(petTypeT); petTypeT = null; },
         bubbleReset: function () { petBubblePrio = 0; petBubbleUntil = 0; },
         bubbleClearTimeout: function () { clearTimeout(petBubbleT); },
-        bubbleSetTimeout: function (fn, ms) { petBubbleT = setTimeout(fn, ms); }
+        bubbleSetTimeout: function (fn, ms) { petBubbleT = setTimeout(fn, ms); },
+        petPlaceBubble: petPlaceBubble
     };
     (window.NavPetModules || []).forEach(function (fn) {
         try { fn(window.NavPetBridge); } catch (err) { console.error('[pet] module init failed', err); }
