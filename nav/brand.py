@@ -1,18 +1,69 @@
 # -*- coding: utf-8 -*-
-"""品牌标识(2026-11-14)：寻花集 —— 一枚朱印，印面镂空出折枝多花。
+"""品牌标识(2026-11-14；2026-12-21 换新版枝梢五瓣花图标)：寻花集 —— 砖红印章上折枝与三朵五瓣花。
 
 同一个图形要出现在三处(顶栏 mark、favicon / PWA 图标、manifest 名称)，
-放在一个常量里才不会只改一半。图形由 tools/brand_gen.py 生成，别手改坐标。
+放在一个常量里才不会只改一半。
 """
 
 from django.utils.safestring import mark_safe
 
 BRAND_NAME = '寻花集'
 BRAND_TAGLINE = '网址导航'
-BRAND_ZHU = '#b23b2e'
+BRAND_ZHU = '#B23A2B'
 
-# 朱印镂空：印面是实心朱红，折枝与四朵花是真透明的(mask)，
-# 所以换深色主题、换任何底色都不会冒出白块。
-BRAND_MARK_SVG = mark_safe(
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="寻花集"><defs><mask id="xhjSeal"><rect width="64" height="64" fill="#fff"/><g fill="#000"><g transform="translate(32.0 32.0) rotate(-24.0) scale(0.880) translate(-32.0 -32.0)"><g fill="none" stroke="#000" stroke-linecap="round"><path d="M12 57C19 50 26 43 33.5 35.5" stroke-width="5.2"/><path d="M33.5 35.5C39 29.5 43.6 25 46 20.6" stroke-width="3.4"/></g><g fill="none" stroke="#000" stroke-linecap="round"><path d="M26 44C22 41 19 37.5 17.4 34.6" stroke-width="2.8"/><path d="M36 32C39.5 34.5 42.5 37 44.2 38.8" stroke-width="2.8"/></g><ellipse cx="46.80" cy="14.34" rx="2.36" ry="3.89" fill="#000" transform="rotate(24.0 46.80 18.00)"/><ellipse cx="46.80" cy="14.34" rx="2.36" ry="3.89" fill="#000" transform="rotate(96.0 46.80 18.00)"/><ellipse cx="46.80" cy="14.34" rx="2.36" ry="3.89" fill="#000" transform="rotate(168.0 46.80 18.00)"/><ellipse cx="46.80" cy="14.34" rx="2.36" ry="3.89" fill="#000" transform="rotate(240.0 46.80 18.00)"/><ellipse cx="46.80" cy="14.34" rx="2.36" ry="3.89" fill="#000" transform="rotate(312.0 46.80 18.00)"/><circle cx="46.80" cy="18.00" r="1.30" fill="#fff"/><ellipse cx="16.60" cy="28.91" rx="2.12" ry="3.50" fill="#000" transform="rotate(6.0 16.60 32.20)"/><ellipse cx="16.60" cy="28.91" rx="2.12" ry="3.50" fill="#000" transform="rotate(78.0 16.60 32.20)"/><ellipse cx="16.60" cy="28.91" rx="2.12" ry="3.50" fill="#000" transform="rotate(150.0 16.60 32.20)"/><ellipse cx="16.60" cy="28.91" rx="2.12" ry="3.50" fill="#000" transform="rotate(222.0 16.60 32.20)"/><ellipse cx="16.60" cy="28.91" rx="2.12" ry="3.50" fill="#000" transform="rotate(294.0 16.60 32.20)"/><circle cx="16.60" cy="32.20" r="1.17" fill="#fff"/><ellipse cx="45.40" cy="37.69" rx="1.88" ry="3.10" fill="#000" transform="rotate(40.0 45.40 40.60)"/><ellipse cx="45.40" cy="37.69" rx="1.88" ry="3.10" fill="#000" transform="rotate(112.0 45.40 40.60)"/><ellipse cx="45.40" cy="37.69" rx="1.88" ry="3.10" fill="#000" transform="rotate(184.0 45.40 40.60)"/><ellipse cx="45.40" cy="37.69" rx="1.88" ry="3.10" fill="#000" transform="rotate(256.0 45.40 40.60)"/><ellipse cx="45.40" cy="37.69" rx="1.88" ry="3.10" fill="#000" transform="rotate(328.0 45.40 40.60)"/><circle cx="45.40" cy="40.60" r="1.03" fill="#fff"/><ellipse cx="32.40" cy="31.38" rx="1.56" ry="2.57" fill="#000" transform="rotate(62.0 32.40 33.80)"/><ellipse cx="32.40" cy="31.38" rx="1.56" ry="2.57" fill="#000" transform="rotate(134.0 32.40 33.80)"/><ellipse cx="32.40" cy="31.38" rx="1.56" ry="2.57" fill="#000" transform="rotate(206.0 32.40 33.80)"/><ellipse cx="32.40" cy="31.38" rx="1.56" ry="2.57" fill="#000" transform="rotate(278.0 32.40 33.80)"/><ellipse cx="32.40" cy="31.38" rx="1.56" ry="2.57" fill="#000" transform="rotate(350.0 32.40 33.80)"/><circle cx="32.40" cy="33.80" r="0.86" fill="#fff"/><ellipse cx="28.2" cy="42.4" rx="2.1" ry="3.1" fill="#000" transform="rotate(42 28.2 42.4)"/></g></g></mask></defs><rect x="4" y="4" width="56" height="56" rx="8" fill="#b23b2e" mask="url(#xhjSeal)"/></svg>'
-)
+# 512×512 版：砖红圆角底 + 白色微弧枝干 + 一大两小五瓣花与花苞。
+# 顶栏与 /nav/icon.svg 共用；PWA PNG 由它导出（pwa-192 / pwa-512 / pwa-maskable-512）。
+BRAND_MARK_SVG = mark_safe("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="寻花集">
+  <defs>
+    <!-- 统一的标准五瓣小花（圆润花瓣 + 砖红花心） -->
+    <g id="flower">
+      <circle cx="0" cy="-24" r="18" fill="#FFFFFF"/>
+      <circle cx="22.8" cy="-7.4" r="18" fill="#FFFFFF"/>
+      <circle cx="14.1" cy="19.4" r="18" fill="#FFFFFF"/>
+      <circle cx="-14.1" cy="19.4" r="18" fill="#FFFFFF"/>
+      <circle cx="-22.8" cy="-7.4" r="18" fill="#FFFFFF"/>
+      <!-- 中心填充，确保花瓣衔接无空隙 -->
+      <circle cx="0" cy="0" r="16" fill="#FFFFFF"/>
+      <!-- 花心 -->
+      <circle cx="0" cy="0" r="9.5" fill="#B23A2B"/>
+    </g>
+  </defs>
+
+  <!-- 砖红印章圆角底 -->
+  <rect width="512" height="512" rx="112" fill="#B23A2B"/>
+
+  <!-- 主枝干（下粗上细，带自然微弯弧度） -->
+  <path d="M 192 430
+           C 210 345, 250 255, 326 126
+           L 336 130
+           C 270 262, 236 350, 218 430
+           Z"
+        fill="#FFFFFF"/>
+
+  <!-- 底部圆润收口 -->
+  <circle cx="205" cy="430" r="13" fill="#FFFFFF"/>
+
+  <!-- 左侧分枝 -->
+  <path d="M 244 308
+           C 214 294, 184 276, 152 254"
+        fill="none" stroke="#FFFFFF" stroke-width="11" stroke-linecap="round"/>
+
+  <!-- 右侧分枝 -->
+  <path d="M 278 242
+           C 306 232, 334 226, 362 222"
+        fill="none" stroke="#FFFFFF" stroke-width="10" stroke-linecap="round"/>
+
+  <!-- 右下角小花苞枝 -->
+  <path d="M 232 356
+           C 256 346, 276 342, 294 338"
+        fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round"/>
+  <ellipse cx="300" cy="336" rx="11" ry="8" transform="rotate(-14 300 336)" fill="#FFFFFF"/>
+
+  <!-- 三朵错落有致的五瓣花（一大两小） -->
+  <!-- 顶部主花 -->
+  <use href="#flower" transform="translate(332 126) rotate(-12) scale(1.18)"/>
+  <!-- 左侧中花 -->
+  <use href="#flower" transform="translate(150 252) rotate(22) scale(0.88)"/>
+  <!-- 右侧小花 -->
+  <use href="#flower" transform="translate(364 220) rotate(35) scale(0.76)"/>
+</svg>""")

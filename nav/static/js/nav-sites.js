@@ -312,11 +312,13 @@ $(function() {
         toggleFocus: navToggleFocus,
         apply: navApplyUiMode
     };
-    // 2026-12-21 手机端视图条折叠:默认只露「筛选/整理」按钮，点开才展开标签筛选/多选/整理/专注。
+    // 2026-12-21 手机端视图条折叠:默认收进第一个分类标题行最右侧，点开才在底部浮出
+    // 标签筛选/多选/整理/专注；桌面端仍留在原视图条位置。
     (function bindMobileViewMore() {
         const toggle = document.getElementById('navViewMoreToggle');
         const bar = document.getElementById('navViewBar');
         if (!toggle || !bar) return;
+        const mq = window.matchMedia ? window.matchMedia('(max-width: 767.98px)') : null;
         const paint = function (open) {
             bar.classList.toggle('is-open', open);
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
@@ -324,9 +326,45 @@ $(function() {
             const span = toggle.querySelector('span');
             if (span) span.textContent = open ? '收起工具' : '筛选/整理';
         };
-        toggle.addEventListener('click', function () {
+        toggle.addEventListener('click', function (e) {
+            if (e && e.stopPropagation) e.stopPropagation();
             paint(!bar.classList.contains('is-open'));
         });
+        function placeToggle() {
+            const mobile = mq ? mq.matches : window.innerWidth <= 767.98;
+            document.querySelectorAll('.nav-has-view-toggle').forEach(function (el) {
+                if (el !== toggle.parentElement) el.classList.remove('nav-has-view-toggle');
+            });
+            if (mobile) {
+                let host = toggle.closest('.nav-cat-title');
+                if (!host || host.closest('.d-none')) {
+                    host = document.querySelector('#navGroups .nav-cat:not(.d-none) > .nav-cat-title') ||
+                           document.querySelector('#navGroups .nav-cat > .nav-cat-title') ||
+                           document.querySelector('#toolsSection .nav-cat-title');
+                }
+                if (host) {
+                    if (toggle.parentElement !== host) host.appendChild(toggle);
+                    host.classList.add('nav-has-view-toggle');
+                    return;
+                }
+            }
+            if (toggle.parentElement !== bar) bar.insertBefore(toggle, bar.firstElementChild);
+            paint(false);
+        }
+        placeToggle();
+        if (mq) {
+            if (mq.addEventListener) mq.addEventListener('change', placeToggle);
+            else if (mq.addListener) mq.addListener(placeToggle);
+        }
+        window.addEventListener('resize', placeToggle);
+        const groups = document.getElementById('navGroups');
+        if (groups && window.MutationObserver) {
+            let raf = 0;
+            new MutationObserver(function () {
+                if (raf) return;
+                raf = window.requestAnimationFrame(function () { raf = 0; placeToggle(); });
+            }).observe(groups, { childList: true });
+        }
         paint(false);
     })();
     const focusExit = document.getElementById('navFocusExit');
@@ -954,6 +992,14 @@ $(function() {
         if (NAV_LAYOUT_LEGACY[v]) return NAV_LAYOUT_LEGACY[v];
         return 'card';
     }
+    // 2026-12-21 新版审核：手机端首次访问默认用「媒体行」（左图标 + 标题/简介一行），
+    // 桌面端仍默认卡片；用户一旦手动选过布局，以本机保存值为准。
+    function navDefaultLayout() {
+        try {
+            if (window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches) return 'list';
+        } catch (e) {}
+        return 'card';
+    }
     function applyNavLayout(v) {
         v = navNormalizeLayout(v);
         const $hub = $('.nav-hub');
@@ -971,14 +1017,14 @@ $(function() {
     }
     // 只对特定布局生效的设置项,不适用时直接隐藏(免得选了没反应像坏了)
     function navSyncLayoutDeps(v) {
-        const layout = v || localStorage.getItem(navLayoutKey) || 'card';
+        const layout = v || localStorage.getItem(navLayoutKey) || navDefaultLayout();
         $('#setIconBlock').toggleClass('d-none', layout !== 'icon');
         $('#setColsBlock').toggleClass('d-none', layout !== 'cols');
         $('#setShowUrl').closest('.form-check').toggleClass('d-none', layout === 'min');
     }
     navSyncLayoutDeps();
     (function initNavLayout() {
-        const raw = localStorage.getItem(navLayoutKey) || 'card';
+        const raw = localStorage.getItem(navLayoutKey) || navDefaultLayout();
         const norm = navNormalizeLayout(raw);
         if (norm !== raw) { try { localStorage.setItem(navLayoutKey, norm); } catch (e) {} }
         applyNavLayout(norm);
@@ -1034,7 +1080,7 @@ $(function() {
     function applyPresetNow(id) {
         if (!id) return;
         // 1. 卡型布局:既有 applier(白名单仍只有 card / icon / list)
-        applyNavLayout(localStorage.getItem(navLayoutKey) || 'card');
+        applyNavLayout(localStorage.getItem(navLayoutKey) || navDefaultLayout());
         // 2. 目录形态 / 目录样式:既有 applier
         tocApplyMode(localStorage.getItem(tocModeKey) === 'drawer' ? 'drawer' : 'dock', false);
         applyTocStyle(localStorage.getItem('navTocStyle') || 'default');
@@ -1467,13 +1513,13 @@ $(function() {
         + '<div class="sf-form">'
         + '<div class="row g-2">'
         + '<div class="col-12"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>'
-        + '<div class="input-group input-group-sm"><input class="form-control form-control-sm f-url" maxlength="300" placeholder="dhl.com(自动加 https://)">'
+        + '<div class="input-group input-group-sm"><input class="form-control form-control-sm f-url" maxlength="300" placeholder="dhl.com（自动加 https://）">'
         + '<button type="button" class="btn btn-outline-secondary f-meta" title="抓取对方首页的标题、图标和简介"><i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div>'
         + '<div class="f-dup small mt-1"></div></div>'
         + '<div class="col-7"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>'
         + '<div class="d-flex align-items-center gap-2">'
         + '<button type="button" class="sf-icon-preview f-icon" title="点击更换图标"><img class="site-fav f-fav d-none" alt=""><span class="site-fav fav-letter f-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>'
-        + '<input class="form-control form-control-sm f-name" maxlength="100" placeholder="例如： DHL Express"></div></div>'
+        + '<input class="form-control form-control-sm f-name" maxlength="100" placeholder="例如：DHL Express"></div></div>'
         + '<div class="col-5"><label class="form-label small mb-1">简介 <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>'
         + '<input class="form-control form-control-sm f-desc" maxlength="200" placeholder="一句话说明用途"></div>'
         + '</div>'
@@ -1484,18 +1530,18 @@ $(function() {
         + '<div class="f-moved small mb-2"></div>'
         + '<div class="row g-2 mb-2">'
         + '<div class="col-4"><label class="form-label small mb-1">大类</label><input class="form-control form-control-sm f-cat" maxlength="50" list="navCategoryList" placeholder="输入新名称即新建"></div>'
-        + '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label><input class="form-control form-control-sm f-subcat" maxlength="50" placeholder="如:视频"></div>'
-        + '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label><input class="form-control form-control-sm f-subcat2" maxlength="50" placeholder="如:图生视频"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">（可空）</span></label><input class="form-control form-control-sm f-subcat" maxlength="50" placeholder="如：视频"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">（可选）</span></label><input class="form-control form-control-sm f-subcat2" maxlength="50" placeholder="如：图生视频"></div>'
         + '</div>'
         /* 标签与备注同一行(2026-12-05):备注不额外占一行,弹窗默认高度与访客端保持一致。
            备注仅主人可见,不进游客快照。 */
         + '<div class="row g-2 mb-2">'
-        + '<div class="col-7"><label class="form-label small mb-1">标签 <span class="text-muted">(可选,逗号分隔,最多 8 个)</span></label><input class="form-control form-control-sm f-tags" maxlength="120" placeholder=\"如:免费,常用,推理\"></div>'
-        + '<div class="col-5"><label class="form-label small mb-1">备注 <span class="text-muted">(仅自己可见)</span></label><input class="form-control form-control-sm f-note" maxlength="200" placeholder="如:3 个号,主号 Plus 到 12/20"></div>'
+        + '<div class="col-7"><label class="form-label small mb-1">标签 <span class="text-muted">（可选，逗号分隔，最多 8 个）</span></label><input class="form-control form-control-sm f-tags" maxlength="120" placeholder=\"如：免费，常用，推理\"></div>'
+        + '<div class="col-5"><label class="form-label small mb-1">备注 <span class="text-muted">（仅自己可见）</span></label><input class="form-control form-control-sm f-note" maxlength="200" placeholder="如：3 个号，主号 Plus 到 12/20"></div>'
         + '</div>'
         /* 高级选项折叠(2026-11-18):子网页/备用网址低频,首屏只留 名称/网址/分类/简介/标签,
            降低「打开弹窗就被一堆字段吓退」的摩擦;编辑已有子页/备用时自动展开 */
-        + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>'
+        + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项（子网页 / 备用网址）</button>'
         + '<div class="collapse f-adv mb-1">'
         + '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择；每行可填标签，同标签自动分 Tab)</span></label>'
         + '<div class="f-subrows"></div>'
@@ -1663,7 +1709,7 @@ $(function() {
         $('<div class="sub-row input-group input-group-sm mb-1">'
         + '<input class="form-control sub-name" maxlength="100" placeholder="名称,如 联系页">'
         + '<input class="form-control sub-url" maxlength="300" placeholder="https://example.com/contact">'
-        + '<input class="form-control sub-row-tag" maxlength="20" placeholder="标签(可选)" title="自定义标签: 相同标签会在子页弹窗里分到同一个 Tab">'
+        + '<input class="form-control sub-row-tag" maxlength="20" placeholder="标签（可选）" title="自定义标签：相同标签会在子页弹窗里分到同一个 Tab">'
         + '<button class="btn btn-outline-secondary sub-del-row" type="button" title="移除"><i class="fas fa-times"></i></button>'
         + '</div>').appendTo($rows)
           .find('.sub-name').val(name || '').end()

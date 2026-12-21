@@ -250,7 +250,7 @@ jQuery(function ($) {
             if (k >= batches.length) {
                 checkBusy = false;
                 renderCheckRows();
-                showToast('检测完成:' + done + ' 条,刷新页面后卡片状态更新');
+                showToast('检测完成：' + done + ' 条，刷新页面后卡片状态更新');
                 return;
             }
             const batch = batches[k].map(function (s) { return s.url; });
@@ -328,7 +328,7 @@ jQuery(function ($) {
         document.body.appendChild(ta);
         ta.select();
         try { document.execCommand('copy'); showToast('提示词与清单已复制'); }
-        catch (e) { showToast('复制失败,请手动选择复制'); }
+        catch (e) { showToast('复制失败，请手动选择复制'); }
         if (ta.parentNode) ta.parentNode.removeChild(ta);
     }
 

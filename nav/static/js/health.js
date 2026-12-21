@@ -29,7 +29,7 @@ jQuery(function ($) {
         const badge = document.getElementById('navBasketCount');
         if (badge) { badge.textContent = n > 99 ? '99+' : n; badge.classList.toggle('d-none', n === 0); }
         const mi = document.getElementById('navPetBasketItem');
-        if (mi) mi.textContent = n ? '死链篮(' + n + ')' : '死链篮(空)';
+        if (mi) mi.textContent = n ? '死链篮（' + n + '）' : '死链篮（空）';
         return n;
     }
 

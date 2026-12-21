@@ -291,7 +291,7 @@ class NavSiteTests(TestCase):
         menu = html.split('nav-more-menu', 1)[1].split('</ul>', 1)[0]
         for bid in ('navTagFilterBtn', 'navBulkToggle', 'navIdentityBtn'):
             self.assertNotIn(bid, menu)
-        self.assertIn('游客页(只读)', html)
+        self.assertIn('游客页（只读）', html)
         view_bar = html.split('id="navViewBar"', 1)[1].split('</div>', 1)[0]
         self.assertNotIn('navIdentityBtn', view_bar)
         self.assertNotIn('nav-view-identity', view_bar)
@@ -1697,7 +1697,7 @@ class NavArchiveTests(TestCase):
         self.assertNotIn('sleep.example', json.dumps(idx['catUrls'], ensure_ascii=False))
         self.assertNotIn('sleep.example', json.dumps(idx['siteMap'], ensure_ascii=False))
         # 但站还在,顶栏计数仍算它(用户拍板:含休眠,括号里注明)
-        self.assertIn('休眠中(1)', html)   # 2026-11-14:emoji 换成线框图标
+        self.assertIn('休眠中（1）', html)   # 2026-11-14:emoji 换成线框图标
         self.assertIn('含休眠 1', html)
         self.assertIn('id="navArchiveList"', html)
         self.assertIn('data-arch-search', html)
@@ -1725,7 +1725,7 @@ class NavArchiveTests(TestCase):
         self.assertFalse(obj.is_archived)
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('data-url="https://sleep.example"', html)
-        self.assertNotIn('休眠中(1)', html)
+        self.assertNotIn('休眠中（1）', html)
 
     def test_api_guards(self):
         self.assertEqual(400, self._post({'id': 'abc'}).status_code)

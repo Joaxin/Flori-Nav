@@ -80,8 +80,8 @@
         { key: 'dead', title: '体检失败', titleEn: 'Check failed', hint: '最近一次本机探测打不开', hintEn: 'Could not be opened in the latest local check' },
         { key: 'untested', title: '尚未体检', titleEn: 'Not checked yet', hint: '还没有本机体检记录', hintEn: 'No local check record yet' },
         { key: 'never', title: '从未点击', titleEn: 'Never clicked', hint: '导入后一次都没打开过', hintEn: 'Never opened since import' },
-        { key: 'stale', title: '久未访问', titleEn: 'Not visited recently', hint: '按本机时间戳估算,超过 ' + STALE_DAYS + ' 天未更新', hintEn: 'Estimated from local timestamps; not updated for over ' + STALE_DAYS + ' days' },
-        { key: 'archived', title: '归档 / 休眠', titleEn: 'Archived / dormant', hint: '已归档,可在下方搜索并逐条唤醒', hintEn: 'Archived; search below and restore one by one' }
+        { key: 'stale', title: '久未访问', titleEn: 'Not visited recently', hint: '按本机时间戳估算，超过 ' + STALE_DAYS + ' 天未更新', hintEn: 'Estimated from local timestamps; not updated for over ' + STALE_DAYS + ' days' },
+        { key: 'archived', title: '归档 / 休眠', titleEn: 'Archived / dormant', hint: '已归档，可在下方搜索并逐条唤醒', hintEn: 'Archived; search below and restore one by one' }
     ];
 
     function groupsOf(s) {
@@ -295,7 +295,7 @@
         if (!box) return;
         if (!hygieneScanned) {
             box.innerHTML =
-                '<div class="alert alert-light border py-3 small mb-2">先在本机书签里扫描可规整的网址;只生成预览,确认前不会写入。</div>'
+                '<div class="alert alert-light border py-3 small mb-2">先在本机书签里扫描可规整的网址；只生成预览，确认前不会写入。</div>'
                 + '<button type="button" class="btn btn-sm btn-primary" id="ngcUrlScan">扫描本机书签</button>';
             document.getElementById('ngcUrlScan').addEventListener('click', scanHygiene);
             return;
@@ -307,7 +307,7 @@
         var issueCount = hygieneRows.length;
         var conflictCount = hygieneRows.filter(function (r) { return r.conflict; }).length;
         var html =
-            '<div class="alert alert-secondary small py-2 mb-2">本机书签网址规整:只改这台浏览器里保存的网址,不代表站点真实可用;删除跟踪参数可能影响来源统计,http 升级 https 若站点不支持会打不开。</div>'
+            '<div class="alert alert-secondary small py-2 mb-2">本机书签网址规整：只改这台浏览器里保存的网址，不代表站点真实可用；删除跟踪参数可能影响来源统计，http 升级 https 若站点不支持会打不开。</div>'
             + '<div class="d-flex align-items-center gap-2 mb-2 flex-wrap">'
             + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlRescan">重新扫描</button>'
             + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlAll">全选</button>'
@@ -346,7 +346,7 @@
                 + '<span class="ngc-hyg-arrow">→</span>'
                 + '<span class="ngc-hyg-new" title="' + esc(r.next) + '">' + esc(r.next) + '</span></div>'
                 + '<div class="ngc-hyg-meta"><span class="text-truncate">' + esc(r.name) + '</span>' + badges + '</div>'
-                + (r.conflict ? '<div class="ngc-hyg-conflict">建议网址已被本机其它书签占用,已跳过</div>' : '')
+                + (r.conflict ? '<div class="ngc-hyg-conflict">建议网址已被本机其它书签占用，已跳过</div>' : '')
                 + '</div></div>';
         });
         box.innerHTML = html;
@@ -627,7 +627,7 @@
             return Object.assign({}, it, { valid: valid, conflict: conflict, checked: valid && !conflict });
         });
         renderImportPreview();
-        if (result) result.textContent = '解析出 ' + linkPreview.length + ' 条,请核对后应用。';
+        if (result) result.textContent = '解析出 ' + linkPreview.length + ' 条，请核对后应用。';
     }
     function changesForLink(r, overwrite) {
         var changes = {};
@@ -719,7 +719,7 @@
             + '<div class="tab-pane fade show active" id="ngcCheckPane" role="tabpanel">'
             + '<div class="d-flex gap-2 mb-2 flex-wrap align-items-center">'
             + '<button type="button" class="btn btn-sm btn-primary" id="ngcLinkRun"><i class="fas fa-heart-pulse me-1"></i>检测全部书签</button>'
-            + '<span class="small text-muted">浏览器直连,只判能否连上;403/404 也可能算可连,不记状态码</span>'
+            + '<span class="small text-muted">浏览器直连，只判能否连上；403 / 404 也可能算可连，不记状态码</span>'
             + '<div class="ms-auto d-flex gap-1 align-items-center flex-wrap">'
             + '<input type="search" id="ngcLinkSearch" class="form-control form-control-sm ngc-link-search" placeholder="筛名称 / 网址">'
             + '<button type="button" class="btn btn-sm btn-outline-secondary active" data-ngc-link-filter="all">全部</button>'
@@ -738,10 +738,10 @@
             + '<button type="button" class="btn btn-sm btn-primary ms-auto" id="ngcPromptCopy"><i class="fas fa-copy me-1"></i>复制提示词与清单</button>'
             + '</div>'
             + '<textarea id="ngcPromptInput" class="form-control font-monospace" rows="12" style="font-size:.78rem"></textarea>'
-            + '<div class="small text-muted mt-1">把清单发给任意 AI,再把整段回复粘回「粘贴导入」页签;提示词可直接在上方文本框里改。</div>'
+            + '<div class="small text-muted mt-1">把清单发给任意 AI，再把整段回复粘回「粘贴导入」页签；提示词可直接在上方文本框里改。</div>'
             + '</div>'
             + '<div class="tab-pane fade" id="ngcImportPane" role="tabpanel">'
-            + '<textarea id="ngcImportInput" class="form-control font-monospace mb-2" rows="5" style="font-size:.78rem" placeholder="粘贴 AI 的整段回复(JSON 数组,或每行 原网址 -> 新网址)"></textarea>'
+            + '<textarea id="ngcImportInput" class="form-control font-monospace mb-2" rows="5" style="font-size:.78rem" placeholder="粘贴 AI 的整段回复（JSON 数组，或每行 原网址 -> 新网址）"></textarea>'
             + '<div class="d-flex gap-2 mb-2 flex-wrap align-items-center">'
             + '<button type="button" class="btn btn-sm btn-outline-primary" id="ngcImportParse"><i class="fas fa-clipboard-list me-1"></i>解析预览</button>'
             + '<div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="ngcFillMode" id="ngcFillModeFill" checked><label class="form-check-label small" for="ngcFillModeFill">仅补空字段</label></div>'
@@ -834,14 +834,14 @@
         linkPreview.forEach(function (r, i) {
             var badges = [];
             if (!r.valid) badges.push('<span class="ngc-hyg-rule ngc-badge-danger">非法网址</span>');
-            if (r.conflict) badges.push('<span class="ngc-hyg-rule ngc-badge-danger">冲突,跳过</span>');
+            if (r.conflict) badges.push('<span class="ngc-hyg-rule ngc-badge-danger">冲突，跳过</span>');
             html += '<div class="ngc-hyg-row' + (r.conflict || !r.valid ? ' is-conflict' : '') + '">'
                 + '<label class="ngc-hyg-check"><input type="checkbox" data-ngc-import="' + i + '"'
                 + (r.checked ? ' checked' : '') + ((r.conflict || !r.valid) ? ' disabled' : '') + '></label>'
                 + '<div class="ngc-hyg-body">'
                 + '<div class="ngc-hyg-line"><span class="ngc-hyg-old" title="' + esc(r.url) + '">' + esc(r.url) + '</span>'
                 + '<span class="ngc-hyg-arrow">→</span>'
-                + '<span class="ngc-hyg-new" title="' + esc(r.newUrl || '') + '">' + esc(r.newUrl || '(无新网址)') + '</span></div>'
+                + '<span class="ngc-hyg-new" title="' + esc(r.newUrl || '') + '">' + esc(r.newUrl || '（无新网址）') + '</span></div>'
                 + '<div class="ngc-hyg-meta"><span class="text-truncate">' + esc(r.name || r.description || '') + '</span>' + badges.join('') + '</div>'
                 + '</div></div>';
         });

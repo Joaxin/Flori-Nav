@@ -54,7 +54,7 @@
             '<div class="modal-body">' +
             '<div class="d-flex align-items-end gap-1 mb-3">' +
             '<ul class="nav nav-tabs small flex-nowrap sf-tabs" id="ngeTabs" role="tablist"></ul>' +
-            '<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="ngeAddTab" title="再加一个站点表单(批量添加，最多 20 个)"><i class="fas fa-plus"></i></button>' +
+            '<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="ngeAddTab" title="再加一个站点表单（批量添加，最多 20 个）"><i class="fas fa-plus"></i></button>' +
             '<datalist id="ngeCatList"></datalist>' +
             '</div>' +
             '<div class="tab-content" id="ngePanes"></div>' +
@@ -84,13 +84,13 @@
         return '<div class="sf-form">' +
             '<div class="row g-2">' +
             '<div class="col-12"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>' +
-            '<div class="input-group input-group-sm"><input class="form-control form-control-sm font-monospace nge-url" maxlength="300" placeholder="dhl.com(自动加 https://)">' +
+            '<div class="input-group input-group-sm"><input class="form-control form-control-sm font-monospace nge-url" maxlength="300" placeholder="dhl.com（自动加 https://）">' +
             '<button type="button" class="btn btn-outline-secondary nge-meta" title="抓取对方首页的标题、图标和简介">' +
             '<i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div></div>' +
             '<div class="col-7"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>' +
             '<div class="d-flex align-items-center gap-2">' +
             '<button type="button" class="sf-icon-preview nge-icon" title="点击更换图标"><img class="site-fav nge-fav d-none" alt=""><span class="site-fav fav-letter nge-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>' +
-            '<input class="form-control form-control-sm nge-name" maxlength="100" placeholder="例如： DHL Express"></div></div>' +
+            '<input class="form-control form-control-sm nge-name" maxlength="100" placeholder="例如：DHL Express"></div></div>' +
             '<div class="col-5"><label class="form-label small mb-1">简介 ' +
             '<button type="button" class="btn btn-link btn-sm p-0 nge-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>' +
             '<input class="form-control form-control-sm nge-desc" maxlength="200" placeholder="一句话说明用途">' +
@@ -104,20 +104,20 @@
             '<div class="row g-2 mb-2">' +
             '<div class="col-4"><label class="form-label small mb-1">大类</label>' +
             '<input class="form-control form-control-sm nge-cat" maxlength="50" list="ngeCatList" placeholder="输入新名称即新建"></div>' +
-            '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">(可空)</span></label>' +
+            '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">（可空）</span></label>' +
             '<input class="form-control form-control-sm nge-sub" maxlength="24" placeholder="如:视频"></div>' +
-            '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">(可选)</span></label>' +
+            '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">（可选）</span></label>' +
             '<input class="form-control form-control-sm nge-sub2" maxlength="24" placeholder="如:图生视频"></div>' +
             '</div>' +
-            '<div class="mb-2"><label class="form-label small mb-1">标签 <span class="text-muted">(可选,逗号分隔,最多 8 个;点卡片上的标签可按标签筛选)</span></label>' +
-            '<input class="form-control form-control-sm nge-tags" maxlength="120" placeholder="如:免费,常用,推理"></div>' +
+            '<div class="mb-2"><label class="form-label small mb-1">标签 <span class="text-muted">（可选，逗号分隔，最多 8 个；点卡片上的标签可按标签筛选）</span></label>' +
+            '<input class="form-control form-control-sm nge-tags" maxlength="120" placeholder="如：免费，常用，推理"></div>' +
             '<button type="button" class="btn btn-sm btn-link p-0 mb-1 nge-adv-toggle" aria-expanded="false">' +
-            '<i class="fas fa-chevron-down me-1"></i>高级选项(子网页 / 备用网址)</button>' +
+            '<i class="fas fa-chevron-down me-1"></i>高级选项（子网页 / 备用网址）</button>' +
             '<div class="collapse nge-adv mb-1">' +
-            '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择；每行可填标签，同标签自动分 Tab)</span></label>' +
+            '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">（可选，点卡片底部的「子页 / 备用」胶囊选择；每行可填标签，同标签自动分 Tab）</span></label>' +
             '<div class="nge-children"></div>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-child"><i class="fas fa-plus me-1"></i>添加子页</button>' +
-            '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点的资源站/备份/新域名/国内版/国外版等,点胶囊选择；同标签自动分 Tab)</span></label>' +
+            '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">（可选，同一站点的资源站 / 备份 / 新域名 / 国内版 / 国外版等，点胶囊选择；同标签自动分 Tab）</span></label>' +
             '<div class="nge-alts"></div>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-alt"><i class="fas fa-plus me-1"></i>添加备用网址</button>' +
             '<input type="hidden" class="nge-title"><input type="hidden" class="nge-favicon">' +
@@ -295,7 +295,7 @@
             var titleEl = paneField(pane, 'nge-title');
             if (mode === 'desc') {
                 if (res.d.description) descEl.value = res.d.description.slice(0, 200);
-                status.textContent = res.d.description ? '简介已抓取,可修改' : '没解析到简介,可手动填写';
+                status.textContent = res.d.description ? '简介已抓取，可修改' : '没解析到简介，可手动填写';
             } else {
                 if (res.d.title && !nameEl.value.trim()) nameEl.value = res.d.title.slice(0, 80);
                 if (res.d.title && !titleEl.value.trim()) titleEl.value = res.d.title.slice(0, 80);
@@ -303,11 +303,11 @@
                 if (res.d.favicon && !favEl.value.trim()) favEl.value = res.d.favicon;
                 paintFav(pane);
                 status.textContent = (res.d.title || res.d.favicon || res.d.description)
-                    ? '已识别,可修改' : '没解析到标题/图标/简介,可手动填写';
+                    ? '已识别，可修改' : '没解析到标题 / 图标 / 简介，可手动填写';
             }
         }).catch(function (err) {
-            if (err && err.name === 'AbortError') status.textContent = '抓取超时,可手动填写';
-            else status.textContent = (err && err.message) || '识别失败,可手动填写';
+            if (err && err.name === 'AbortError') status.textContent = '抓取超时，可手动填写';
+            else status.textContent = (err && err.message) || '识别失败，可手动填写';
         }).then(function () {
             if (timer) clearTimeout(timer);
             if (btn) { btn.disabled = false; btn.dataset.busy = ''; if (mode === 'desc') btn.textContent = '抓取'; }
@@ -409,7 +409,7 @@
         var name = document.createElement('input');
         name.className = 'form-control form-control-sm';
         name.maxLength = 80;
-        name.placeholder = kind === 'child' ? '子网页名称' : '备用名称(可空)';
+        name.placeholder = kind === 'child' ? '子网页名称' : '备用名称（可空）';
         name.value = (data && data.name) || '';
         var url = document.createElement('input');
         url.className = 'form-control form-control-sm font-monospace';
@@ -418,12 +418,12 @@
         var desc = document.createElement('input');
         desc.className = 'form-control form-control-sm';
         desc.maxLength = 200;
-        desc.placeholder = '简介(可空)';
+        desc.placeholder = '简介（可空）';
         desc.value = (data && data.description) || '';
         var tag = document.createElement('input');
         tag.className = 'form-control form-control-sm';
         tag.maxLength = 20;
-        tag.placeholder = '标签(可选)';
+        tag.placeholder = '标签（可选）';
         tag.title = '自定义标签: 相同标签会在子页弹窗里分到同一个 Tab';
         tag.value = (data && data.tag) || '';
         var del = document.createElement('button');
@@ -486,8 +486,8 @@
         var s = String(v == null ? '' : v).trim();
         if (!s) return { value: '', error: '' };
         if (/^data:/i.test(s)) {
-            if (!/^data:image\//i.test(s)) return { value: '', error: 'data URI 必须是图片(data:image/...)' };
-            if (s.length > FAV_DATA_MAX) return { value: '', error: '图标 data URI 超过 100KB,请改用外链或文字图标' };
+            if (!/^data:image\//i.test(s)) return { value: '', error: 'data URI 必须是图片（data:image/...）' };
+            if (s.length > FAV_DATA_MAX) return { value: '', error: '图标 data URI 超过 100KB，请改用外链或文字图标' };
             return { value: s, error: '' };
         }
         if (/^https?:\/\//i.test(s)) {
@@ -581,7 +581,7 @@
         try {
             parsed = new URL(url);
             if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname) throw new Error('bad');
-        } catch (e) { return { error: '网址无效,需要 http/https 链接' }; }
+        } catch (e) { return { error: '网址无效，需要 http / https 链接' }; }
         var children = collectLinks('child', pane.querySelector('.nge-children'));
         if (children.error) return { error: children.error };
         var alternates = collectLinks('alt', pane.querySelector('.nge-alts'));
@@ -775,7 +775,7 @@
             });
             var menu = document.querySelector('[data-nav-basket]');
             if (menu && menu.classList.contains('dropdown-item')) {
-                menu.innerHTML = '<i class="fas fa-basket-shopping"></i> 体检篮(本机)' + (n ? '(' + n + ')' : '');
+                menu.innerHTML = '<i class="fas fa-basket-shopping"></i> 体检篮（本机）' + (n ? '(' + n + ')' : '');
             }
             // 抽屉里的「死链篮」页签跟主人一样带条数
             var badge = document.getElementById('ngbTabCount');
@@ -995,13 +995,13 @@
                 scanBtn.disabled = false;
                 basketRefreshLabels();
                 renderBasket();
-                statusText('体检完成:' + alive + ' 条可连,' + dead.length + ' 条打不开' + (added ? ',新叼进 ' + added + ' 条' : '') + '。');
+                statusText('体检完成:' + alive + ' 条可连,' + dead.length + ' 条打不开' + (added ? '，新叼进 ' + added + ' 条' : '') + '。');
                 if (added && window.navPetSay) window.navPetSay('我把 ' + added + ' 个打不开的书签叼回篮子了~', 3600);
             });
         }).catch(function () {
             basketBusy = false;
             scanBtn.disabled = false;
-            statusText('体检中断,请重试');
+            statusText('体检中断，请重试');
         });
     }
     function recheckBasket() {
@@ -1035,7 +1035,7 @@
             }).catch(function () {
                 basketBusy = false;
                 btn.disabled = false;
-                statusText('重测失败,请重试');
+                statusText('重测失败，请重试');
             });
         });
     }
@@ -1160,7 +1160,7 @@
                     + '<span class="ngs-bar"><i style="width:' + Math.round(tagCounts[t] / maxTag * 100) + '%"></i></span>'
                     + '<span class="ngs-bar-num">' + tagCounts[t] + '</span></div>';
             });
-            if (!Object.keys(tagCounts).length) html += '<div class="small text-muted">还没有标签,可在编辑书签或 AI 分类时补上</div>';
+            if (!Object.keys(tagCounts).length) html += '<div class="small text-muted">还没有标签，可在编辑书签或 AI 分类时补上</div>';
             html += '</div></div></div>';
             html += '<div class="ngs-block mt-3"><div class="ngs-block-title">点得最多的书签</div>';
             if (!top.length) html += '<div class="small text-muted">还没有书签</div>';

@@ -298,6 +298,24 @@ class NavPwaTests(TestCase):
         self.assertEqual('standalone', payload['display'])
         self.assertEqual(reverse('nav_pwa_icon'), payload['icons'][0]['src'])
 
+    def test_manifest_splash_and_theme_colors_unified_with_png_icons(self):
+        """启动页背景与主题色必须同一砖红，避免白底 + 白色状态栏图标看不见。"""
+        from nav.brand import BRAND_ZHU
+
+        payload = json.loads(self.client.get(reverse('nav_manifest')).content)
+        self.assertEqual('#B23A2B', BRAND_ZHU)
+        self.assertEqual(BRAND_ZHU, payload['background_color'])
+        self.assertEqual(BRAND_ZHU, payload['theme_color'])
+        self.assertEqual(payload['background_color'], payload['theme_color'])
+        sizes = {icon.get('sizes') for icon in payload['icons']}
+        self.assertIn('192x192', sizes)
+        self.assertIn('512x512', sizes)
+        self.assertIn('maskable', {icon.get('purpose') for icon in payload['icons']})
+        for icon in payload['icons']:
+            if icon.get('type') == 'image/png':
+                fname = icon['src'].rsplit('/', 1)[-1]
+                self.assertTrue((pathlib.Path(NAV_DIR) / 'static' / 'img' / fname).is_file(), fname)
+
     def test_icon_is_svg(self):
         response = self.client.get(reverse('nav_pwa_icon'))
         self.assertEqual(200, response.status_code)
@@ -345,8 +363,12 @@ class NavBrandTests(TestCase):
         response = self.client.get(reverse('nav_pwa_icon'))
         self.assertEqual('image/svg+xml', response['Content-Type'])
         self.assertEqual(str(BRAND_MARK_SVG), response.content.decode('utf-8'))
-        # 印面是镂空(mask),不是白底方块 —— 换深色主题不会冒白块
-        self.assertIn('mask id="xhjSeal"', response.content.decode('utf-8'))
+        # 2026-12-21 新版枝梢五瓣花：512 画布、复用 #flower、砖红圆角底
+        body = response.content.decode('utf-8')
+        self.assertIn('viewBox="0 0 512 512"', body)
+        self.assertIn('id="flower"', body)
+        self.assertIn('#B23A2B', body)
+        self.assertIn('rx="112"', body)
 
 
 class NavToolEditTests(TestCase):
@@ -1159,7 +1181,7 @@ class NavI18nTests(TestCase):
                     # 2026-12-18 设置精简 / 快捷下拉瘦身 / 体检篮折叠 / AI 分场景模型
                     '动效与桌宠', '元素显隐', '顺序整理', '分类顺序', '站点顺序',
                     '更多微调', '宠物设置…', '分场景模型（可选）',
-                    '全站共用：找网站 · 分类 · 桌宠', '三列卡片 + 简介(默认)', '只留卡片本身',
+                    '全站共用：找网站 · 分类 · 桌宠', '三列卡片 + 简介（默认）', '只留卡片本身',
                     '体检健康', '无异常', '空'):
             self.assertIn(key, text, 'nav-i18n.js 缺少核心词条: ' + key)
 

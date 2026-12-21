@@ -1625,13 +1625,13 @@ window.NavPetBoot = function ($) {
             petMenuItem('meme', '🖼 来张表情包') +
             petMenuItem('noise-wave', '🌊 海浪声', 'id="navPetNoiseWave"') +
             petMenuItem('noise-rain', '🌧 雨声', 'id="navPetNoiseRain"') +
-            petMenuItem('whisper', '🔕 碎碎念:开', 'id="navPetWhisperItem"') +
+            petMenuItem('whisper', '🔕 碎碎念：开', 'id="navPetWhisperItem"') +
             petMenuItem('notifytest', '🔔 通知测试') +
             petMenuItem('cmdhelp', '⌨️ 指令列表')) +
         petSub('🧸 互动与聊天',
             petMenuItem('home', '🏠 回初始位') +
             petMenuItem('walk', '🚶 散步一会儿') +
-            petMenuItem('baifan', '🍱 吃白饭(玩法)') +
+            petMenuItem('baifan', '🍱 吃白饭（玩法）') +
             petMenuItem('sleep', '😴 打个盹') +
             petMenuItem('say', '💬 说一句') +
             petMenuItem('aichat', '💬 快捷问答…') +
@@ -1646,21 +1646,22 @@ window.NavPetBoot = function ($) {
             petMenuItem('shop', '🛒 积分商店…') +
             petMenuItem('weather', '🌤 问问天气') +
             petMenuItem('dailyen', '📖 每日英语') +
-            petMenuItem('balance', '💰 查看余额(AI)', 'id="navPetBalanceItem"') +
+            petMenuItem('balance', '💰 查看余额（AI）', 'id="navPetBalanceItem"') +
             petMenuItem('stats', '📊 报家底')) +
         // 2026-11-24 按用户口径:设置不再走二级子菜单 —— 顶层「设置」点一下直接开宠物设置窗;
         // 回初始位/碎碎念/隐藏桌宠原来挤在这个二级里,分别归到互动与聊天、演出与声音、顶层末项。
         petMenuItem('settings', '⚙️ 设置') +
-        petMenuItem('off', '👋 再见(隐藏桌宠)');
+        petMenuItem('off', '👋 再见（隐藏桌宠）');
     document.body.appendChild(petMenu);
     function petMenuShow(x, y) {
         petMenu.style.display = 'block';
+        petMenu.scrollTop = 0;
         petMenu.style.left = '0px'; petMenu.style.top = '0px';   // 先归零再量尺寸,防屏幕边缘量出负溢出
         const r = petMenu.getBoundingClientRect();
         petMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
         petMenu.style.top = Math.max(48, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
         const wi = document.getElementById('navPetWhisperItem');
-        if (wi) wi.textContent = localStorage.getItem('navPetWhisper') === '0' ? '💬 碎碎念:已关' : '🔕 碎碎念:开';
+        if (wi) wi.textContent = localStorage.getItem('navPetWhisper') === '0' ? '💬 碎碎念：已关' : '🔕 碎碎念：开';
         const bi = document.getElementById('navPetBalanceItem');
         if (bi) bi.style.display = (window.NavPetAi && window.NavPetAi.isReady && window.NavPetAi.isReady()) ? '' : 'none';   // 未接 AI 直接不显示(用户要求)
         const nw = document.getElementById('navPetNoiseWave'), nr = document.getElementById('navPetNoiseRain');
@@ -1669,6 +1670,7 @@ window.NavPetBoot = function ($) {
     }
     function petMenuHide() {
         petMenu.style.display = 'none';
+        petMenu.scrollTop = 0;
         petMenu.querySelectorAll('.pet-sub.open').forEach(el => el.classList.remove('open'));
     }
 
@@ -1683,6 +1685,20 @@ window.NavPetBoot = function ($) {
         list.style.maxHeight = '';
         list.style.overflowY = '';
         sub.classList.add('open');
+
+        // 2026-12-21 修复移动端触屏点子菜单误触:手机/触屏下子菜单是菜单内联展开(position:static)。
+        // 这里绝不能再做负 margin 上移——列表会盖住手指刚点的父项,浏览器随后的 mousedown/click
+        // 按新布局命中到列表里的另一项,实测点「导航帮手」会直接触发「问问天气」。
+        // 改为把整个菜单往上挪到视口内、必要时只滚菜单自身,并让新展开的列表滚进可视区。
+        if (getComputedStyle(list).position === 'static') {
+            const mr = petMenu.getBoundingClientRect();
+            if (mr.bottom > window.innerHeight - 8) {
+                petMenu.style.top = Math.max(48, window.innerHeight - 8 - mr.height) + 'px';
+            }
+            const mr2 = petMenu.getBoundingClientRect(), lr = list.getBoundingClientRect();
+            if (lr.bottom > mr2.bottom - 4) petMenu.scrollTop += lr.bottom - mr2.bottom + 8;
+            return;
+        }
 
         // 横向:右侧空间不够就向左翻
         let r = list.getBoundingClientRect();
@@ -1992,7 +2008,7 @@ window.NavPetBoot = function ($) {
     petSetModal.setAttribute('data-keep-in-viewport', '1');
     petSetModal.innerHTML =
         '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
-        '<div class="modal-header"><h6 class="modal-title"><i class="fas fa-gear me-1"></i>宠物设置</h6>' +
+        '<div class="modal-header"><h6 class="modal-title">宠物设置</h6>' +
         '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
         // 设置弹窗按用途分 3 组页签，保留 6 个原子 pane ID；切换走垫片 data-bs-toggle="tab" 委托，
         // 不 new Tab 实例；页签不加 fade（兼容层 .tab-content>.fade 默认 opacity:0，漏 show 会整页空白）。
@@ -2005,38 +2021,38 @@ window.NavPetBoot = function ($) {
         '<div class="tab-content">' +
         /* ① 外观:体型 / 透明度 / 气泡大小 —— 都是「看起来怎样」 */
         '<div class="tab-pane nav-pet-set-pane active" id="petPaneStyle" role="tabpanel">' +
-        '<div class="nav-pet-set-sub"><i class="fas fa-palette me-1"></i>外观</div>' +
+        '<div class="nav-pet-set-sub">外观</div>' +
         '<div id="petPaneLook">' +
         '<label class="form-label d-flex justify-content-between">大小 <span id="navPetSizeV"></span></label>' +
         '<input type="range" class="form-range" id="navPetSizeR" min="64" max="448" step="8">' +
         '<label class="form-label d-flex justify-content-between">透明度 <span id="navPetOpacityV"></span></label>' +
         '<input type="range" class="form-range" id="navPetOpacityR" min="40" max="100" step="5">' +
-        '<label class="form-label d-flex justify-content-between mt-2"><i class="far fa-comment-dots me-1"></i>气泡缩放 <span id="navPetBubbleV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between mt-2">气泡缩放 <span id="navPetBubbleV"></span></label>' +
         '<input type="range" class="form-range" id="navPetBubbleR" min="60" max="160" step="10">' +
-        '<label class="form-label d-flex justify-content-between mt-2"><i class="fas fa-text-height me-1"></i>界面字号 <span id="navPetUiScaleV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between mt-2">界面字号 <span id="navPetUiScaleV"></span></label>' +
         '<select class="form-select form-select-sm" id="navPetUiScaleSel">' +
         '<option value="auto">自动（按屏幕分辨率）</option><option value="1">100%</option>' +
         '<option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select>' +
-        '<label class="form-label d-flex justify-content-between mt-2"><i class="fas fa-gauge-high me-1"></i>播放速度 <span id="navPetSpeedV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between mt-2">播放速度 <span id="navPetSpeedV"></span></label>' +
         '<input type="range" class="form-range" id="navPetSpeedR" min="50" max="200" step="10">' +
         '</div>' +
         /* ② 互动:说话频率 / 动作节奏 / 活动范围 —— 都是「它自己会干什么」 */
-        '<div class="nav-pet-set-sub"><i class="fas fa-hand-sparkles me-1"></i>互动</div>' +
+        '<div class="nav-pet-set-sub">互动</div>' +
         '<div id="petPaneAct">' +
-        '<label class="form-label" for="navPetToneSel"><i class="far fa-face-smile me-1"></i>语气程度</label>' +
+        '<label class="form-label" for="navPetToneSel">语气程度</label>' +
         '<select class="form-select form-select-sm" id="navPetToneSel">' +
-        '<option value="quiet">安静(少说话少动)</option><option value="std">标准</option>' +
-        '<option value="lively">活泼(话痨 + 爱动)</option></select>' +
-        '<label class="form-label mt-2" for="navPetWhisperSel"><i class="far fa-comment me-1"></i>碎碎念频率</label>' +
+        '<option value="quiet">安静（少说话少动）</option><option value="std">标准</option>' +
+        '<option value="lively">活泼（话痨 + 爱动）</option></select>' +
+        '<label class="form-label mt-2" for="navPetWhisperSel">碎碎念频率</label>' +
         '<select class="form-select form-select-sm" id="navPetWhisperSel">' +
         '<option value="0">关闭</option><option value="5">每 5 分钟</option>' +
         '<option value="15">每 15 分钟</option><option value="30">每 30 分钟</option>' +
         '<option value="60">每 60 分钟</option></select>' +
-        '<label class="form-label mt-2" for="navPetIdleSel"><i class="fas fa-moon me-1"></i>闲置动作间隔</label>' +
+        '<label class="form-label mt-2" for="navPetIdleSel">闲置动作间隔</label>' +
         '<select class="form-select form-select-sm" id="navPetIdleSel">' +
         '<option value="1">每 1 分钟</option><option value="3">每 3 分钟</option>' +
         '<option value="5">每 5 分钟</option><option value="10">每 10 分钟</option></select>' +
-        '<label class="form-label mt-2"><i class="fas fa-cubes me-1"></i>闲置动作来源</label>' +
+        '<label class="form-label mt-2">闲置动作来源</label>' +
         '<div class="d-flex flex-wrap gap-2" style="font-size:.75rem;">' +
         '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpIdle"><label class="form-check-label" for="navPetIpIdle">待机</label></div>' +
         '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpPlay"><label class="form-check-label" for="navPetIpPlay">玩耍</label></div>' +
@@ -2044,27 +2060,27 @@ window.NavPetBoot = function ($) {
         '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpShow"><label class="form-check-label" for="navPetIpShow">表演</label></div>' +
         '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpFest"><label class="form-check-label" for="navPetIpFest">节日</label></div>' +
         '</div>' +
-        '<label class="form-label mt-2" for="navPetWalkSel"><i class="fas fa-person-walking me-1"></i>自动散步</label>' +
+        '<label class="form-label mt-2" for="navPetWalkSel">自动散步</label>' +
         '<select class="form-select form-select-sm" id="navPetWalkSel">' +
-        '<option value="0">不散步(手动点菜单)</option><option value="5">每 5 分钟</option>' +
+        '<option value="0">不散步（手动点菜单）</option><option value="5">每 5 分钟</option>' +
         '<option value="10">每 10 分钟</option><option value="20">每 20 分钟</option></select>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetCalmCk">' +
-        '<label class="form-check-label" for="navPetCalmCk"><i class="fas fa-feather me-1"></i>减少动态(关掉浮动/挤压动画)</label></div>' +
+        '<label class="form-check-label" for="navPetCalmCk">减少动态（关掉浮动/挤压动画）</label></div>' +
         '</div>' +
         // ③ 聊天：人设与记忆轮数存服务端（需点保存），碎碎念开关和聊天窗渲染是本机行为、勾选即生效。
         '</div>' +
         '<div class="tab-pane nav-pet-set-pane" id="petPaneChatAll" role="tabpanel">' +
-        '<div class="nav-pet-set-sub"><i class="fas fa-comment-dots me-1"></i>聊天</div>' +
+        '<div class="nav-pet-set-sub">聊天</div>' +
         '<div id="petPaneChat">' +
-        '<div class="nav-pet-set-sub"><i class="fas fa-cloud me-1"></i>AI 设定（写入服务端）</div>' +
-        '<label class="form-label" for="petAiPersona"><i class="fas fa-brain me-1"></i>桌宠人设</label>' +
+        '<div class="nav-pet-set-sub">AI 设定（写入服务端）</div>' +
+        '<label class="form-label" for="petAiPersona">桌宠人设</label>' +
         '<textarea id="petAiPersona" class="form-control form-control-sm" rows="3" maxlength="2000" placeholder="例：你是一个爱吐槽的程序员鲸鱼，说话简短毒舌但心软。"></textarea>' +
         '<div class="form-text">只影响小鲸鱼说话的风格；空 = 默认女仆小鲸鱼。</div>' +
-        '<label class="form-label mt-2" for="petAiRounds"><i class="fas fa-memory me-1"></i>记忆轮数</label>' +
+        '<label class="form-label mt-2" for="petAiRounds">记忆轮数</label>' +
         '<input id="petAiRounds" type="number" min="0" max="20" value="5" class="form-control form-control-sm" style="width:92px" aria-label="记忆对话轮数">' +
         '<div class="form-text">0 = 只记当前这句，最多 20 轮。</div>' +
-        '<label class="form-label mt-2" for="petAiModelPet"><i class="fas fa-robot me-1"></i>桌宠模型</label>' +
+        '<label class="form-label mt-2" for="petAiModelPet">桌宠模型</label>' +
         '<div class="input-group input-group-sm" style="position:relative">' +
         '<input id="petAiModelPet" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">' +
         '<button class="btn btn-outline-secondary" type="button" id="petAiModelPetBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>' +
@@ -2077,60 +2093,60 @@ window.NavPetBoot = function ($) {
         '<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">' +
         '<button type="button" class="btn btn-sm btn-outline-secondary" id="navPetPersonaSave">保存桌宠设置</button>' +
         '<span class="small text-muted" id="navPetPersonaHint" aria-live="polite"></span></div>' +
-        '<div class="nav-pet-set-sub"><i class="fas fa-desktop me-1"></i>界面选项（本机即时生效）</div>' +
+        '<div class="nav-pet-set-sub">界面选项（本机即时生效）</div>' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetChatReasoningCk">' +
-        '<label class="form-check-label" for="navPetChatReasoningCk"><i class="fas fa-lightbulb me-1"></i>显示「思考详情」</label></div>' +
-        '<div class="form-text">关掉后聊天窗口不再出现思考折叠行,回复本身照常显示。</div>' +
+        '<label class="form-check-label" for="navPetChatReasoningCk">显示「思考详情」</label></div>' +
+        '<div class="form-text">关掉后聊天窗口不再出现思考折叠行，回复本身照常显示。</div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetChatCopyCk">' +
-        '<label class="form-check-label" for="navPetChatCopyCk"><i class="far fa-copy me-1"></i>回复下方显示「复制」按钮</label></div>' +
-        '<div class="form-text">默认不显示;打开后每条回复(以及思考块)下方多一个复制按钮。</div>' +
+        '<label class="form-check-label" for="navPetChatCopyCk">回复下方显示「复制」按钮</label></div>' +
+        '<div class="form-text">默认不显示；打开后每条回复（以及思考块）下方多一个复制按钮。</div>' +
         '<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">' +
         '<button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none" id="navPetChatClearInSet">清空聊天记录（本机）</button>' +
         '<span class="small text-muted" id="navPetChatClearHint" aria-live="polite"></span></div>' +
         '</div>' +
         /* ④ 声音:音效开关/音量/界面 whoosh/朗读 */
-        '<div class="nav-pet-set-sub"><i class="fas fa-volume-high me-1"></i>声音</div>' +
+        '<div class="nav-pet-set-sub">声音</div>' +
         '<div id="petPaneSnd">' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetSoundCk">' +
-        '<label class="form-check-label" for="navPetSoundCk"><i class="fas fa-bell me-1"></i>8bit 音效</label></div>' +
+        '<label class="form-check-label" for="navPetSoundCk">8bit 音效</label></div>' +
         '<label class="form-label d-flex justify-content-between mt-2">音量 <span id="navPetVolV"></span></label>' +
         '<input type="range" class="form-range" id="navPetVolR" min="10" max="100" step="5">' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetUiSoundCk">' +
-        '<label class="form-check-label" for="navPetUiSoundCk"><i class="fas fa-music me-1"></i>界面开合音效(弹窗/抽屉/下拉 whoosh)</label></div>' +
+        '<label class="form-check-label" for="navPetUiSoundCk">界面开合音效（弹窗 / 抽屉 / 下拉 whoosh）</label></div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetSpeakCk">' +
-        '<label class="form-check-label" for="navPetSpeakCk"><i class="fas fa-volume-low me-1"></i>朗读气泡(浏览器语音,免 key)</label></div>' +
+        '<label class="form-check-label" for="navPetSpeakCk">朗读气泡（浏览器语音，免 Key）</label></div>' +
         '</div>' +
         /* ⑤ 提醒:加载问候 / 整点报时 / 任务完成通知 */
         '</div>' +
         '<div class="tab-pane nav-pet-set-pane" id="petPaneInfo" role="tabpanel">' +
-        '<div class="nav-pet-set-sub"><i class="fas fa-bell me-1"></i>提醒</div>' +
+        '<div class="nav-pet-set-sub">提醒</div>' +
         '<div id="petPaneRem">' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetGreetCk">' +
-        '<label class="form-check-label" for="navPetGreetCk"><i class="far fa-hand me-1"></i>加载问候 + 每日推荐</label></div>' +
+        '<label class="form-check-label" for="navPetGreetCk">加载问候 + 每日推荐</label></div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetChimeCk">' +
-        '<label class="form-check-label" for="navPetChimeCk"><i class="far fa-clock me-1"></i>整点报时</label></div>' +
+        '<label class="form-check-label" for="navPetChimeCk">整点报时</label></div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetNotifyCk">' +
-        '<label class="form-check-label" for="navPetNotifyCk"><i class="fas fa-bell me-1"></i>任务完成系统通知</label></div>' +
+        '<label class="form-check-label" for="navPetNotifyCk">任务完成系统通知</label></div>' +
         '</div>' +
         /* ⑥ 天气:省市两连选 + 手动输入 */
-        '<div class="nav-pet-set-sub"><i class="fas fa-cloud-sun me-1"></i>天气</div>' +
+        '<div class="nav-pet-set-sub">天气</div>' +
         '<div id="petPaneWx">' +
-        '<label class="form-label"><i class="fas fa-cloud-sun me-1"></i>天气城市(中国城市列表)</label>' +
+        '<label class="form-label">天气城市（中国城市列表）</label>' +
         '<div class="d-flex gap-1 mb-1">' +
         '<select class="form-select form-select-sm" id="navPetProvSel" title="选省"></select>' +
-        '<select class="form-select form-select-sm" id="navPetCitySel" title="选市,选中即生效并记住经纬度"></select>' +
+        '<select class="form-select form-select-sm" id="navPetCitySel" title="选市，选中即生效并记住经纬度"></select>' +
         '</div>' +
-        '<label class="form-label" for="navPetCityIn">或手动输入(海外/列表外城市,走地名解析)</label>' +
-        '<input type="text" class="form-control form-control-sm" id="navPetCityIn" placeholder="城市名,如 广州">' +
-        '<div class="form-text">问天气用;数据来自中国气象局 weather.cma.cn(免 key,国内实测 0.2 秒),海外城市回落 Open-Meteo。重名/区县名会自动消歧,气泡里显示解析到哪(如「朝阳→朝阳区·北京市」)</div>' +
+        '<label class="form-label" for="navPetCityIn">或手动输入（海外/列表外城市，走地名解析）</label>' +
+        '<input type="text" class="form-control form-control-sm" id="navPetCityIn" placeholder="城市名，如 广州">' +
+        '<div class="form-text">问天气用；数据来自中国气象局 weather.cma.cn（免 Key，国内实测 0.2 秒），海外城市回落 Open-Meteo。重名 / 区县名会自动消歧，气泡里显示解析到哪（如「朝阳→朝阳区 · 北京市」）</div>' +
         '</div>' +
         '</div>' +
         '</div>' +
@@ -2563,7 +2579,12 @@ window.NavPetBoot = function ($) {
         petSettingsSync();
         petSay('恢复默认身材啦', 1800);
     });
-    petMenu.addEventListener('mouseover', function(e) {
+    // 悬停展开只认真鼠标指针:触屏轻点也会先补发 mouseover/pointerover(touch),
+    // 若在这里展开,同一次点击的 click 会看到子菜单已 open 又把它收回(点了没反应),
+    // 或在列表重排后误触到列表项。触屏统一交给下面的 click 开关。
+    const petHoverMq = window.matchMedia ? window.matchMedia('(hover: hover) and (pointer: fine)') : null;
+    petMenu.addEventListener('pointerover', function(e) {
+        if (e.pointerType !== 'mouse' || (petHoverMq && !petHoverMq.matches)) return;
         const sub = e.target.closest('.pet-sub');
         if (sub && !sub.classList.contains('open')) petSubOpen(sub);
     });

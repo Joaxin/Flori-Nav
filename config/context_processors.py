@@ -24,12 +24,13 @@ def nav_brand(request):
     模板里要出现三处(标题、顶栏字标、PWA 名称),统一从 nav.brand 取,
     改名字只改一个常量。标识是内联 SVG,不是静态文件 —— 顶栏要跟着字号缩放。
     """
-    from nav.brand import BRAND_MARK_SVG, BRAND_NAME, BRAND_TAGLINE
+    from nav.brand import BRAND_MARK_SVG, BRAND_NAME, BRAND_TAGLINE, BRAND_ZHU
 
     return {
         'nav_brand_name': BRAND_NAME,
         'nav_brand_tagline': BRAND_TAGLINE,
         'nav_brand_mark': BRAND_MARK_SVG,
+        'nav_brand_zhu': BRAND_ZHU,
     }
 
 

@@ -173,18 +173,29 @@ def nav_manifest(request):
     start = reverse('nav_sites')
     from .brand import BRAND_NAME, BRAND_ZHU
 
+    from django.templatetags.static import static
+
     manifest = {
         'name': BRAND_NAME,
         'short_name': BRAND_NAME,
         'start_url': start,
         'scope': start if start.endswith('/') else start.rsplit('/', 1)[0] + '/',
         'display': 'standalone',
-        'background_color': '#f8f9fa',
-        # 主题色跟品牌朱印红单源(brand.py):2026-11-14 朱印定稿时图标换了,
-        # 这里漏改还是旧紫罗盘的 #635bff —— 装成 PWA 后标题栏/启动画面是紫色,和 UI 对不上
+        # 2026-12-21 启动页状态栏对比度修复：background_color 与 theme_color 同用品牌砖红。
+        # 之前 background_color 是近白 #f8f9fa、theme_color 是砖红，安卓启动窗口可能出现
+        # 白底 + 白色状态栏图标的组合（时间/信号/电量几乎隐形），两色统一后白图标压在砖红上清晰可见。
+        'background_color': BRAND_ZHU,
         'theme_color': BRAND_ZHU,
-        'icons': [{'src': reverse('nav_pwa_icon'), 'sizes': 'any',
-                   'type': 'image/svg+xml', 'purpose': 'any maskable'}],
+        'icons': [
+            {'src': reverse('nav_pwa_icon'), 'sizes': 'any',
+             'type': 'image/svg+xml', 'purpose': 'any'},
+            {'src': static('img/pwa-192.png'), 'sizes': '192x192',
+             'type': 'image/png', 'purpose': 'any'},
+            {'src': static('img/pwa-512.png'), 'sizes': '512x512',
+             'type': 'image/png', 'purpose': 'any'},
+            {'src': static('img/pwa-maskable-512.png'), 'sizes': '512x512',
+             'type': 'image/png', 'purpose': 'maskable'},
+        ],
     }
     return HttpResponse(json.dumps(manifest, ensure_ascii=False),
                         content_type='application/manifest+json')

@@ -16,7 +16,9 @@
     function showBackdrop() {
         if (!backdropEl) {
             backdropEl = document.createElement('div');
-            backdropEl.className = 'ui-backdrop fade';
+            // 2026-12-21:打开时直接带 show 挂上,和弹窗同帧变暗;原先先 fade 再等下一帧加 show,
+            // 弹窗内容已经半透明淡入而遮罩还没暗下来,移动端看起来就是整窗闪一下。
+            backdropEl.className = 'ui-backdrop show';
             // 点遮罩 = 关闭最上层浮层。缺这一条时:点外部抽屉不关,但透明遮罩留在页面上,
             // 之后所有点击都被它吃掉 —— 表现就是"设置打不开/页面点不动"(2026-11-12 实测)。
             backdropEl.addEventListener('click', function () {
@@ -30,10 +32,6 @@
             });
             document.body.appendChild(backdropEl);
             lockScroll();
-            // 捕获当前遮罩:on/off 连续切换时 backdropEl 会在下一帧前被置空,
-            // 直接闭包引用模块变量会抛 null.classList(2026-11-14 实测踩到)
-            const back = backdropEl;
-            requestAnimationFrame(() => { if (back) back.classList.add('show'); });
         }
         backdropCount += 1;
     }
@@ -67,6 +65,7 @@
         if (backdropCount === 0 && backdropEl) {
             const b = backdropEl; backdropEl = null;
             unlockScroll();
+            b.classList.add('fade');
             b.classList.remove('show');
             setTimeout(() => b.remove(), 200);
         }
@@ -91,13 +90,14 @@
         const st = document.createElement('style');
         st.textContent =
             '@media (prefers-reduced-motion: no-preference) {' +
-            '  .modal.show .modal-content { animation: uiModalIn .2s cubic-bezier(0.23, 1, 0.32, 1); }' +
+            '  .modal.show .modal-content { animation: uiModalIn .18s cubic-bezier(0.23, 1, 0.32, 1); }' +
             '}' +
             '@media (prefers-reduced-motion: reduce) {' +
-            '  .modal.show .modal-content { animation: uiModalFade .15s ease; }' +
+            '  .modal.show .modal-content { animation: none; }' +
             '}' +
-            '@keyframes uiModalIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }' +
-            '@keyframes uiModalFade { from { opacity: 0; } to { opacity: 1; } }';
+            // 2026-12-21:入场只做 6px 轻抬升,不再从 opacity:0 淡入——遮罩已同帧变暗,
+            // 避免移动端低帧率下第一帧透明、下一帧直接全显的“闪一下”观感。
+            '@keyframes uiModalIn { from { transform: translateY(6px); } to { transform: none; } }';
         document.head.appendChild(st);
     })();
 
@@ -237,7 +237,11 @@
        打开时把菜单临时挂到 body 上做 fixed 定位,关闭时原位插回 —— 不再受列碎片、
        后续兄弟或滚动容器影响。只在分栏容器或弹窗正文内生效,顶栏/筛选等其他下拉不走这条路。 */
     function portalMenu(menu, toggle) {
-        if (!menu.closest('.nav-hub.lyr-cols') && !menu.closest('.modal-body')) return;
+        // 2026-12-21:手机端标签筛选 / 顶栏「更多」不再挂在小按钮下，统一挂到 body 做底部抽屉；
+        // 既不受 sticky 顶栏毛玻璃包含块影响，也不会再向右溢出屏幕。
+        const mobileSheet = menu.classList.contains('nav-mobile-sheet-menu') &&
+            window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches;
+        if (!mobileSheet && !menu.closest('.nav-hub.lyr-cols') && !menu.closest('.modal-body')) return;
         // 分类菜单原来靠 closest('.nav-cat') 找分类;挂到 body 后链断了,先把分类名带上。
         const cat = menu.closest('.nav-cat');
         if (cat && cat.getAttribute('data-collapse-id')) {
@@ -247,6 +251,10 @@
         document.body.appendChild(menu);
         menu._uiPortal = true;
         menu.classList.add('nav-menu-portal');
+        if (mobileSheet) {
+            menu.classList.add('nav-mobile-sheet');
+            return;
+        }
         placePortalMenu(menu, toggle);
     }
     function placePortalMenu(menu, toggle) {
@@ -277,6 +285,7 @@
     function unportalMenu(menu) {
         if (!menu || !menu._uiPortal) return;
         menu.classList.remove('nav-menu-portal');
+        menu.classList.remove('nav-mobile-sheet');
         ['position', 'left', 'top', 'right', 'bottom', 'margin', 'maxHeight', 'overflowY']
             .forEach(function (p) { menu.style[p] = ''; });
         const home = menu._uiHome;

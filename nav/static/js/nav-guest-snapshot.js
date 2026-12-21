@@ -396,6 +396,7 @@
     }
     function toggleBulk(force) {
         bulkOn = typeof force === 'boolean' ? force : !bulkOn;
+        document.body.classList.toggle('bulk-mode', bulkOn);
         var groups = document.getElementById('navGroups');
         if (!groups) return;
         if (bulkOn) {

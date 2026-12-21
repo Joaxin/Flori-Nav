@@ -123,7 +123,7 @@ class NavCardMarkupTests(TestCase):
         owner_js = static_text('js/nav-sites.js')
         guest_js = static_text('js/nav-guest-manage.js')
         for js in (owner_js, guest_js):
-            self.assertIn('标签(可选)', js)
+            self.assertIn('标签（可选）', js)
             self.assertIn('同标签自动分 Tab', js)
         self.assertIn('sub-row-tag', owner_js)
         self.assertIn("inputs[3]", guest_js)

@@ -52,7 +52,7 @@ jQuery(function ($) {
         let subs = {};
         try { subs = JSON.parse(document.getElementById('navCatSubs').textContent) || {}; } catch (e) {}
         const cat = $('#navAiCat').val();
-        const $sub = $('#navAiSub').html('<option value="">(不指定,大类直属)</option>');
+        const $sub = $('#navAiSub').html('<option value="">（不指定，大类直属）</option>');
         (subs[cat] || []).forEach(s => $sub.append('<option value="' + esc(s) + '">' + esc(s) + '</option>'));
     }
     $('#navAiCat').on('change', navAiSyncSubs);
@@ -106,7 +106,7 @@ jQuery(function ($) {
         localStorage.setItem('navAiProxy', $('#navAiProxy').val());
         const $btn = $('#navAiGo').prop('disabled', true);
         if (window.navPetState) { navPetState('work'); navPetSay('我去找网站了,挑好回来汇报~', 2800); }   // 任务联动
-        $('#navAiPreview').html('<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm"></div> AI 正在挑选网站,约 10~60 秒…</div>');
+        $('#navAiPreview').html('<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm"></div> AI 正在挑选网站，约 10~60 秒…</div>');
         navAiFootState(0);
         const footHint = document.getElementById('navAiFootHint');
         if (footHint) footHint.textContent = '正在生成候选…';
@@ -125,7 +125,7 @@ jQuery(function ($) {
                                   {model: d.model, elapsed_ms: d.elapsed_ms, repaired: d.repaired});
             })
             .catch(() => { $btn.prop('disabled', false);
-                           $('#navAiPreview').html('<div class="alert alert-danger mb-0">请求失败,请重试</div>');
+                           $('#navAiPreview').html('<div class="alert alert-danger mb-0">请求失败，请重试</div>');
                            navAiFootState(0);
                            const footHint = document.getElementById('navAiFootHint');
                            if (footHint) footHint.textContent = '生成失败，请检查网络后重试'; });
@@ -156,13 +156,13 @@ jQuery(function ($) {
                 }
                 $('#navManualPrompt').val(d.prompt);
                 navCopyText(d.prompt).then(() => {
-                    $('#navManualStatus').html('<span class="text-success">✓ 提示词已复制到剪贴板——去任意 AI 粘贴发送,再把回复完整复制回来粘到下方。</span>');
+                    $('#navManualStatus').html('<span class="text-success">✓ 提示词已复制到剪贴板——去任意 AI 粘贴发送，再把回复完整复制回来粘到下方。</span>');
                 }).catch(() => {
-                    $('#navManualStatus').html('<span class="text-warning">已生成,但自动复制失败:请手动全选复制上方提示词。</span>');
+                    $('#navManualStatus').html('<span class="text-warning">已生成，但自动复制失败：请手动全选复制上方提示词。</span>');
                 });
             })
             .catch(() => { $btn.prop('disabled', false);
-                           $('#navManualStatus').html('<span class="text-danger">请求失败,请重试</span>'); });
+                           $('#navManualStatus').html('<span class="text-danger">请求失败，请重试</span>'); });
     };
     window.navManualParse = function() {
         const text = $('#navManualPaste').val();
@@ -179,7 +179,7 @@ jQuery(function ($) {
                 navAiRenderDrafts(d.drafts, []);
             })
             .catch(() => { $btn.prop('disabled', false);
-                           $('#navAiPreview').html('<div class="alert alert-danger mb-0">请求失败,请重试</div>');
+                           $('#navAiPreview').html('<div class="alert alert-danger mb-0">请求失败，请重试</div>');
                            navAiFootState(0); });
     };
     window.navAiImport = function() {
@@ -193,14 +193,14 @@ jQuery(function ($) {
         });
         if (!picked.length) { aiSay('未勾选任何候选', 'preview'); return; }
         const proxy = $('#navAiProxy').val();
-        $('#navAiPreview').prepend('<div class="alert alert-info py-2 small" id="navAiImporting"><span class="spinner-border spinner-border-sm me-1"></span>正在测活并导入(每条 8 秒超时,请稍候)…</div>');
+        $('#navAiPreview').prepend('<div class="alert alert-info py-2 small" id="navAiImporting"><span class="spinner-border spinner-border-sm me-1"></span>正在测活并导入（每条 8 秒超时，请稍候）…</div>');
         post(AI_URLS.importUrl, {category: $('#navAiCat').val(), subcat: $('#navAiSub').val(),
                                  proxy: proxy, sites: picked})
             .then(r => r.json()).then(d => {
                 $('#navAiImporting').remove();
                 if (d.status !== 'ok') { aiSay(d.message || '导入失败', 'preview'); navAiFootState(picked.length); return; }
-                let html = '<div class="alert alert-success py-2 mb-2"><i class="fas fa-circle-check me-1"></i>成功入库 ' + d.imported.length + ' 条(已自动抓取标题与图标)。'
-                         + '<span class="ms-1 text-muted" id="navAiReloadHint">4 秒后自动刷新,</span>'
+                let html = '<div class="alert alert-success py-2 mb-2"><i class="fas fa-circle-check me-1"></i>成功入库 ' + d.imported.length + ' 条（已自动抓取标题与图标）。'
+                         + '<span class="ms-1 text-muted" id="navAiReloadHint">4 秒后自动刷新，</span>'
                          + '<a href="javascript:location.reload()" class="alert-link">立即刷新</a></div>';
                 if (d.dead.length) {
                     html += '<div class="alert alert-warning py-2 small mb-2"><i class="fas fa-ban me-1"></i>以下 ' + d.dead.length
@@ -230,7 +230,7 @@ jQuery(function ($) {
                     if (!hint) { clearInterval(timer); return; }
                     secs -= 1;
                     if (secs <= 0) { clearInterval(timer); location.reload(); return; }
-                    hint.textContent = secs + ' 秒后自动刷新,';
+                    hint.textContent = secs + ' 秒后自动刷新，';
                 }, 1000);
             })
             .catch(() => { $('#navAiImporting').remove(); aiSay('导入请求失败', 'preview'); navAiFootState(picked.length); });

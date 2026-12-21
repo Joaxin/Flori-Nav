@@ -18,7 +18,7 @@
 4. `python manage.py migrate`
 
 **成功判据**(2026-10-16 在全新 `startproject` 项目里实测通过,可照此验收):
-- `python manage.py test nav` → **1176 个测试通过（1 个跳过）**（这份测试就是移植契约；2026-12-21 复测，默认 `config.test_runner.FastTestRunner` 双进程并行约 6 秒；调试可设 `NAV_TEST_PARALLEL=1` 串行）
+- `python manage.py test nav` → **1188 个测试通过（1 个跳过）**（这份测试就是移植契约；2026-12-21 复测，默认 `config.test_runner.FastTestRunner` 双进程并行约 6 秒；调试可设 `NAV_TEST_PARALLEL=1` 串行）
 - 视图与测试都按域拆好了,移植时整包拷贝即可:`views.py` 是回填门面,实现分在 `views_nav_{base,sites,assets,check,export,tools,ai,pet,guest}.py`;测试按域分在 `tests_nav_{sites,categories,ai,health,icons,pet,shell,guest,markup,frontend,layout,security}.py`,审核回归集中在 `tests_nav_audit_fixes.py`(公共底座 `tests_nav_common.py`)
 - 5 个静态资源全 200:`/static/vendor/js/jquery-3.7.1.min.js`、`/static/vendor/css/all.min.css`、`/static/vendor/webfonts/fa-solid-900.woff2`、`/static/css/tailwind.gen.css`、`/static/bootstrap-shim.js`
 - 浏览器打开 `/nav/`:`typeof window.jQuery === 'function'`、过滤/零命中提示/清空还原/标签面板/添加站点弹窗全部可用、**console 无错误**

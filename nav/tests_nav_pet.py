@@ -473,7 +473,7 @@ class NavPetAiTests(TestCase):
         self.assertIn('navPetAiUrls', html)               # URL 配置岛在模板
         self.assertIn('petAiChatOpen', pet_js)
         self.assertIn('navPetAiWhisper', pet_js)
-        self.assertIn('查看余额(AI)', pet_js)
+        self.assertIn('查看余额（AI）', pet_js)
         self.assertIn('快捷问答…', pet_js)
         self.assertIn('聊天窗口…', pet_js)
 
@@ -757,9 +757,32 @@ class PetMenuConsolidationTests(SimpleTestCase):
                      '#navPetMenu .pet-sub.flip > .pet-sub-list'):
             self.assertIn(rule, css)
         js = self._js()
-        # 悬停展开 + 越界向左翻,两个都在
-        self.assertIn("petMenu.addEventListener('mouseover'", js)
+        # 悬停展开 + 越界向左翻,两个都在;悬停必须只认真鼠标 pointerover
+        self.assertIn("petMenu.addEventListener('pointerover'", js)
+        self.assertIn("if (e.pointerType !== 'mouse'", js)
+        self.assertNotIn("petMenu.addEventListener('mouseover'", js)
         self.assertIn("classList.add('flip')", js)
+
+    def test_touch_submenu_tap_not_hijacked(self):
+        """2026-12-21:修复移动端点子菜单直接误触列表项(点「导航帮手」直接开天气)。
+        触屏不触发悬停展开;子菜单在菜单内联展开(position:static),菜单自己限高滚动,
+        不再用负 margin 把列表拉到父项上方盖住手指的点击点。"""
+        js = self._js()
+        self.assertIn("if (getComputedStyle(list).position === 'static') {", js)
+        self.assertIn("petMenu.style.top = Math.max(48, window.innerHeight - 8 - mr.height) + 'px';", js)
+        self.assertIn("petMenu.scrollTop += lr.bottom - mr2.bottom + 8;", js)
+        self.assertIn('petMenu.scrollTop = 0;', js)
+        css = self._css()
+        mobile = css.split('@media (max-width: 575.98px), (hover: none)', 1)[1].split('/* 表情包浮层', 1)[0]
+        self.assertIn('overflow-y: auto;', mobile)
+        self.assertIn('overscroll-behavior: contain;', mobile)
+        self.assertIn('max-height: calc(100dvh - 56px);', mobile)
+        self.assertIn('position: static;', mobile)
+        self.assertIn('#navPetMenu .pet-sub-list .dropdown-item { padding-left: 1.5rem; }', mobile)
+        # 静态内联分支必须在桌面负 margin 上移代码之前 return,避免手机也走位移逻辑
+        static_branch = js.split("if (getComputedStyle(list).position === 'static') {", 1)[1].split('// 横向:右侧空间不够就向左翻', 1)[0]
+        self.assertIn('return;', static_branch)
+        self.assertNotIn('marginTop = -shift', static_branch)
 
 
 class NavPetFallbackSourceTests(SimpleTestCase):
@@ -1708,7 +1731,7 @@ class PetHiddenBugRegressionTests(SimpleTestCase):
         self.assertIn('petApplyUiScale();', handler)
         sync = self._slice('function petSettingsSync() {', "petSizeR.addEventListener('input'")
         self.assertIn('petUiScaleSync();', sync)
-        reset = self._slice("petSetModal.querySelector('#navPetLookReset').addEventListener", "petMenu.addEventListener('mouseover'")
+        reset = self._slice("petSetModal.querySelector('#navPetLookReset').addEventListener", '// 悬停展开只认真鼠标指针')
         for k in ('navPetUiScale', 'navPetWhisper', 'navPetWhisperMin', 'navPetIdleSleepMs',
                   'navPetHaptic', 'navPetTilt', 'navPetAiWhisper', 'navPetCitySrc', 'navPetGeoAt'):
             self.assertIn("'%s'" % k, reset)
@@ -2079,7 +2102,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn('<div id="navWxBody" class="nav-wx-body" role="tabpanel" aria-live="polite"></div>', b)
         self.assertIn('b.tabIndex = on ? 0 : -1;', b)
         self.assertIn("let petWxCardErr = '';", b)
-        self.assertIn("petWxCardErr = '天气暂时取不到,检查网络后点右上角 ↻ 再试一次。';", b)
+        self.assertIn("petWxCardErr = '天气暂时取不到，检查网络后点右上角 ↻ 再试一次。';", b)
         self.assertIn('petWxCardErr || (ctx.saved || localStorage.getItem(\'navPetCity\')', b)
         # 声明 + 打开卡片 + 每次发起拉取:三处把旧错误清掉
         self.assertEqual(3, b.count("petWxCardErr = '';"))

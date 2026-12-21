@@ -571,7 +571,7 @@ class GuestLocalAiTests(_StaticGuestPagesMixin, TestCase):
         # 手机端顶栏减法:体检篮收进「更多」菜单；桌面顶栏的 data-nav-basket="nav" 仍保留
         self.assertIn('data-nav-basket="menu"', self.template)
         self.assertIn('data-nav-basket="nav"', self.template)
-        self.assertIn('体检篮(本机)', self.template)
+        self.assertIn('体检篮（本机）', self.template)
         # 体检篮只做浏览器探测,不请求本站写接口
         self.assertIn('no-cors', self.ai_js)
         self.assertIn('window.navGuestProbeUrl', self.mg_js)
@@ -648,7 +648,7 @@ class GuestSchemaV2Tests(_StaticGuestPagesMixin, TestCase):
         render = static_text('js/nav-card-render.js')
         self.assertIn("setAttribute('data-tag', item.tag || '')", render)
         self.assertIn('nge-link-row { display: grid; grid-template-columns: 1.05fr 1.35fr 1.05fr .72fr auto;', self.css)
-        for token in ('inputs[3]', "item.tag = tag", '标签(可选)'):
+        for token in ('inputs[3]', "item.tag = tag", '标签（可选）'):
             self.assertIn(token, self.mg_js)
 
     def test_group_order_migrates_legacy_array_and_writes_object(self):

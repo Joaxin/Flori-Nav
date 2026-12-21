@@ -862,7 +862,7 @@
         if (!history.length) {
             var empty = document.createElement('div');
             empty.className = 'nav-pet-msg system';
-            empty.textContent = '填好接口地址 / Key / 模型后直接聊;记录与记忆只存本机。';
+            empty.textContent = '填好接口地址 / Key / 模型后直接聊；记录与记忆只存本机。';
             msgsBox.appendChild(empty);
             return;
         }
@@ -1022,8 +1022,9 @@
         panel.setAttribute('data-no-resize', '1');
         panel.innerHTML =
             '<div class="modal-dialog"><div class="modal-content">' +
-            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-robot me-2"></i>AI 接口 ' +
-            '<small class="text-muted fw-normal fs-6">仅本机：Key 不出浏览器</small></h5>' +
+            '<div class="modal-header"><div class="nav-modal-head">' +
+            '<h5 class="modal-title"><i class="fas fa-robot me-2"></i>AI 接口</h5>' +
+            '<span class="nav-modal-tag">仅本机 · Key 不出浏览器</span></div>' +
             '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
             '<div class="modal-body">' +
             '<div class="small mb-2">填一份 OpenAI 兼容接口（DeepSeek 只是最常见的例子）。「AI 找网站」和桌宠的聊天、AI 碎碎念、查余额都用这一份。不接也完全不影响——找网站有手动模式，桌宠本地碎碎念、动画、互动一切照旧。</div>' +
@@ -1301,7 +1302,7 @@
             '<div class="nav-ai-form">' +
             '<div class="row g-2 mb-2">' +
             '<div class="col-md-5"><label class="small text-muted mb-0" for="gaiCat">大类</label><select id="gaiCat" class="form-select form-select-sm"></select></div>' +
-            '<div class="col-md-4"><label class="small text-muted mb-0" for="gaiSub">小分类(可选)</label><select id="gaiSub" class="form-select form-select-sm"><option value="">(不指定，大类直属)</option></select></div>' +
+            '<div class="col-md-4"><label class="small text-muted mb-0" for="gaiSub">小分类（可选）</label><select id="gaiSub" class="form-select form-select-sm"><option value="">（不指定，大类直属）</option></select></div>' +
             '<div class="col-md-3"><label class="small text-muted mb-0" for="gaiCount">条数</label><input id="gaiCount" type="number" min="1" max="15" value="8" class="form-control form-control-sm"></div>' +
             '</div>' +
             '<div class="row g-2 mb-2 align-items-end">' +
@@ -1325,8 +1326,8 @@
             '<div class="d-flex gap-2">' +
             '<button class="btn btn-sm btn-outline-primary flex-grow-1" id="gaiPrompt"><i class="fas fa-copy me-1"></i>第 1 步：生成提示词并复制</button>' +
             '<button class="btn btn-sm btn-outline-secondary" id="gaiCopyPrompt" type="button">复制</button></div>' +
-            '<textarea id="gaiPromptText" class="form-control form-control-sm mt-2" rows="7" readonly placeholder="点上面按钮生成提示词(自动复制)，粘贴到任意 AI 对话框发送" aria-label="生成的提示词"></textarea>' +
-            '<textarea id="gaiPaste" class="form-control form-control-sm mt-2" rows="8" placeholder="第 2 步：把 AI 的完整回复粘贴到这里(带 ```json 围栏或前后说明文字都能解析)" aria-label="粘贴 AI 回复"></textarea>' +
+            '<textarea id="gaiPromptText" class="form-control form-control-sm mt-2" rows="7" readonly placeholder="点上面按钮生成提示词（自动复制），粘贴到任意 AI 对话框发送" aria-label="生成的提示词"></textarea>' +
+            '<textarea id="gaiPaste" class="form-control form-control-sm mt-2" rows="8" placeholder="第 2 步：把 AI 的完整回复粘贴到这里（带 ```json 围栏或前后说明文字都能解析）" aria-label="粘贴 AI 回复"></textarea>' +
             '<button class="btn btn-sm btn-success nav-modal-primary mt-2" id="gaiParse">第 3 步：解析并预览（预览后照常检测并导入）</button>' +
             '</div></div></div>' +
             '<div id="gaiPreview" class="nav-ai-preview"></div>' +
@@ -1394,7 +1395,7 @@
             '<div class="modal-body">' +
             '<div class="row g-2 mb-2 align-items-end">' +
             '<div class="col-md-4"><label class="small text-muted mb-0" for="gacScope">范围</label>' +
-            '<select id="gacScope" class="form-select form-select-sm"><option value="all">全部书签</option><option value="uncategorized">未分类(含「自定义」)</option><option value="category">指定大类…</option></select></div>' +
+            '<select id="gacScope" class="form-select form-select-sm"><option value="all">全部书签</option><option value="uncategorized">未分类（含「自定义」）</option><option value="category">指定大类…</option></select></div>' +
             '<div class="col-md-3 d-none" id="gacCatWrap"><label class="small text-muted mb-0" for="gacCat">大类</label><select id="gacCat" class="form-select form-select-sm"></select></div>' +
             '<div class="col-6 col-md-2"><label class="small text-muted mb-0" for="gacLimit">条数</label><input id="gacLimit" type="number" min="1" max="200" value="60" class="form-control form-control-sm"></div>' +
             '<div class="col-6 col-md-3"><button type="button" class="btn btn-sm btn-primary w-100" id="gacRun"><i class="fas fa-wand-magic-sparkles me-1"></i>开始分类</button></div>' +
@@ -1406,8 +1407,8 @@
             '<button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" data-bs-toggle="collapse" data-bs-target="#gacManual">展开/收起</button></div>' +
             '<div id="gacManual" class="collapse mt-2">' +
             '<button type="button" class="btn btn-sm btn-outline-primary w-100" id="gacPrompt"><i class="fas fa-copy me-1"></i>第 1 步：生成提示词并复制</button>' +
-            '<textarea id="gacPromptText" class="form-control form-control-sm mt-2" rows="6" readonly placeholder="点上面按钮生成提示词(会自动复制)，粘到任意 AI 对话框发送" aria-label="生成的提示词"></textarea>' +
-            '<textarea id="gacPaste" class="form-control form-control-sm mt-2" rows="6" placeholder="第 2 步：把 AI 的完整回复粘到这里(带 ```json 围栏或前后说明都能解析)" aria-label="粘贴 AI 回复"></textarea>' +
+            '<textarea id="gacPromptText" class="form-control form-control-sm mt-2" rows="6" readonly placeholder="点上面按钮生成提示词（会自动复制），粘到任意 AI 对话框发送" aria-label="生成的提示词"></textarea>' +
+            '<textarea id="gacPaste" class="form-control form-control-sm mt-2" rows="6" placeholder="第 2 步：把 AI 的完整回复粘到这里（带 ```json 围栏或前后说明都能解析）" aria-label="粘贴 AI 回复"></textarea>' +
             '<button type="button" class="btn btn-sm btn-success nav-modal-primary mt-2" id="gacParse">第 3 步：解析并对比</button>' +
             '</div></div>' +
             '<div id="gacStatus" class="small mt-3"></div>' +
@@ -1474,7 +1475,7 @@
             if (window.navGuestLocal && typeof window.navGuestLocal.subs === 'function') {
                 try { subs = (window.navGuestLocal.subs() || {})[cat] || []; } catch (e) { subs = []; }
             }
-            subSel.innerHTML = '<option value="">(不指定，大类直属)</option>';
+            subSel.innerHTML = '<option value="">（不指定，大类直属）</option>';
             subs.forEach(function (t) {
                 var o = document.createElement('option'); o.value = t; o.textContent = t; subSel.appendChild(o);
             });
@@ -1559,7 +1560,7 @@
         var foot = document.getElementById('gaiFootHint');
         if (foot) foot.textContent = drafts.length ? '勾选要导入的候选，点右侧「检测并导入所选」' : '生成候选后在这里检测能否连上并导入';
         if (!drafts.length) {
-            html += '<div class="alert alert-warning mb-0 py-2 small">没有可导入的候选(可能全部与本机重复),可调整要求后重试。</div>';
+            html += '<div class="alert alert-warning mb-0 py-2 small">没有可导入的候选（可能全部与本机重复），可调整要求后重试。</div>';
         }
         drafts.forEach(function (d, i) {
             html += '<div class="border rounded p-2 mb-2" data-gai-draft="' + i + '">'
@@ -1571,7 +1572,7 @@
         });
         box.innerHTML = html;
         document.getElementById('gaiImport').disabled = !drafts.length;
-        document.getElementById('gaiImport').textContent = drafts.length ? ('导入所选(' + drafts.length + ')') : '导入所选';
+        document.getElementById('gaiImport').textContent = drafts.length ? ('导入所选（' + drafts.length + '）') : '导入所选';
         setStatus('find', drafts.length ? ('已生成 ' + drafts.length + ' 个候选,可改字段后导入') : '没有候选', drafts.length ? 'success' : 'warning');
     }
     function importDrafts() {
@@ -1712,7 +1713,7 @@
     function renderClassify() {
         var box = document.getElementById('gacResult');
         if (!classifyRows.length) {
-            box.innerHTML = '<div class="alert alert-success py-2 small mb-0">这批书签的分类和标签都没问题,不用改。</div>';
+            box.innerHTML = '<div class="alert alert-success py-2 small mb-0">这批书签的分类和标签都没问题，不用改。</div>';
             return;
         }
         var html = '<div class="d-flex align-items-center gap-2 mb-1"><span class="small text-muted me-auto" id="gacCount"></span>'
@@ -1751,7 +1752,7 @@
     function paintApply() {
         var n = classifyAdopt.filter(Boolean).length;
         var c = document.getElementById('gacCount');
-        if (c) c.textContent = '共 ' + classifyRows.length + ' 条建议,默认全采纳';
+        if (c) c.textContent = '共 ' + classifyRows.length + ' 条建议，默认全采纳';
         var ac = document.getElementById('gacApplyCount');
         if (ac) ac.textContent = '已采纳 ' + n + ' / 共 ' + classifyRows.length + ' 条';
         var btn = document.getElementById('gacApply');

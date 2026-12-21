@@ -720,7 +720,7 @@
             .catch(function() {
                 /* 预报缺了:实况与本地快照照常看,不打断;连快照都没有时才落一条失败提示(P11) */
                 if (!petWxCardCtx().snap) {
-                    petWxCardErr = '天气暂时取不到,检查网络后点右上角 ↻ 再试一次。';
+                    petWxCardErr = '天气暂时取不到，检查网络后点右上角 ↻ 再试一次。';
                     petWxCardRender();
                 }
             })
@@ -784,7 +784,7 @@
         });
         if (!snap) {
             heroEl.innerHTML = '<div class="nav-wx-empty">' + (petWxCardErr || (ctx.saved || localStorage.getItem('navPetCity')
-                ? '正在获取天气…' : '还没定位到城市:去桌宠设置里选个城市,或让桌宠问问天气。')) + '</div>';
+                ? '正在获取天气…' : '还没定位到城市：去桌宠设置里选个城市，或让桌宠问问天气。')) + '</div>';
             bodyEl.innerHTML = '';
             return;
         }
@@ -855,14 +855,14 @@
     function petWxCardDaily(days, loading) {
         if (!days || !days.length) {
             if (loading) return petWxCardPending();
-            return '<div class="nav-wx-empty">七日预报暂时取不到,稍后再试。</div>';
+            return '<div class="nav-wx-empty">七日预报暂时取不到，稍后再试。</div>';
         }
         let lo = Infinity, hi = -Infinity;
         days.forEach(function(d) {
             if (typeof d.tmin === 'number' && d.tmin < lo) lo = d.tmin;
             if (typeof d.tmax === 'number' && d.tmax > hi) hi = d.tmax;
         });
-        if (!isFinite(lo) || !isFinite(hi)) return '<div class="nav-wx-empty">七日预报暂时取不到,稍后再试。</div>';
+        if (!isFinite(lo) || !isFinite(hi)) return '<div class="nav-wx-empty">七日预报暂时取不到，稍后再试。</div>';
         const span = Math.max(1, hi - lo);
         return '<div class="nav-wx-days">' + days.map(function(d, i) {
             const tmin = typeof d.tmin === 'number' ? d.tmin : null;
@@ -890,7 +890,7 @@
                 '<span class="nav-wx-hi">' + (tmax === null ? '—' : tmax + '°') + '</span>' +
                 '<span class="nav-wx-dayrain-slot">' + rain + '</span></div>';
         }).join('') + '</div>' +
-        '<div class="nav-wx-note">高低温带按七天统一刻度;降水概率低于 20% 不显示。</div>';
+        '<div class="nav-wx-note">高低温带按七天统一刻度；降水概率低于 20% 不显示。</div>';
     }
     // 预报还在路上的占位(P13):此前加载中直接落到「暂时取不到」,点快一点会先看到一句吓人的报错
     function petWxCardPending() {
@@ -901,7 +901,7 @@
         if (!hs.length) {
             if (!fc && loading) return petWxCardPending();
             return '<div class="nav-wx-empty">' + (fc && fc.source === 'cma-fallback'
-                ? '逐小时预报源暂时连不上;七日高低温带和日出日落已用本地推算顶上,稍后会自动重试。'
+                ? '逐小时预报源暂时连不上；七日高低温带和日出日落已用本地推算顶上，稍后会自动重试。'
                 : '逐小时预报暂时取不到,稍后再试。') + '</div>';
         }
         // 「现在」列按 tzOffset + 本机时钟算出当地当前整点去匹配 hourly[].time；缺 tzOffset 退回第一列，找不到匹配不硬贴。
@@ -927,7 +927,7 @@
                 '<span class="nav-wx-hr-t">' + (isNow ? '现在' : petWxEsc(h.time || '')) + '</span>' +
                 '<span class="nav-wx-hr-ico">' + petWxIcon(petWxKind(h.text, h.isDay !== false), '') + '</span>' +
                 '<span class="nav-wx-hr-temp">' + (typeof h.temp === 'number' ? h.temp + '°' : '—') + '</span>' + rain + '</div>';
-        }).join('') + '</div><div class="nav-wx-note">从当前小时起未来 24 小时(当地时间)。</div>';
+        }).join('') + '</div><div class="nav-wx-note">从当前小时起未来 24 小时（当地时间）。</div>';
     }
     function petWxToMin(hm) {
         const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || ''));
@@ -989,8 +989,13 @@
         const rp = Math.max(0, Math.min(100, (rise / 1440) * 100)).toFixed(1);
         const sp = Math.max(0, Math.min(100, (set / 1440) * 100)).toFixed(1);
         const nowP = nowM != null ? Math.max(0, Math.min(100, (nowM / 1440) * 100)).toFixed(1) : null;
-        return '<div class="nav-wx-sun">' +
+        const isNight = nowM != null && (nowM < rise || nowM > set);
+        return '<div class="nav-wx-sun' + (isNight ? ' nav-wx-sun--night' : '') + '">' +
             '<svg class="nav-wx-sun-svg" viewBox="0 0 200 92" aria-hidden="true">' +
+            '<defs><linearGradient id="navWxNightFade" x1="0" y1="0" x2="0" y2="1">' +
+            '<stop offset="0" stop-color="#9db4ff" stop-opacity=".28"/>' +
+            '<stop offset="1" stop-color="#9db4ff" stop-opacity="0"/></linearGradient></defs>' +
+            '<path class="nav-wx-sun-fill" d="M10 80 Q100 -56 190 80 Z"/>' +
             '<path class="nav-wx-sun-arc" d="M10 80 Q100 -56 190 80"/>' +
             '<line class="nav-wx-sun-horizon" x1="4" y1="80" x2="196" y2="80"/>' + marker + '</svg>' +
             '<div class="nav-wx-sun-times"><span>' + petWxEsc(fc.sunrise) + ' 日出</span><span>' + petWxEsc(fc.sunset) + ' 日落</span></div>' +
@@ -998,6 +1003,7 @@
             '<div class="nav-wx-daybar" title="24 小时昼夜条">' +
             '<span class="nav-wx-daybar-day" style="left:' + rp + '%;width:' + (sp - rp) + '%"></span>' +
             (nowP !== null ? '<span class="nav-wx-daybar-now" style="left:' + nowP + '%"></span>' : '') +
+            (isNight && nowP !== null ? '<span class="nav-wx-daybar-moon" style="left:' + nowP + '%" aria-hidden="true"></span>' : '') +
             '</div>' +
             '<div class="nav-wx-sun-foot"><span>00:00</span><span>24:00</span></div></div>';
     }

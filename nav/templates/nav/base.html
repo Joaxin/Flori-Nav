@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
-    <meta name="theme-color" id="navThemeColorMeta" content="#f8f9fb">
+    <meta name="theme-color" id="navThemeColorMeta" content="{{ nav_brand_zhu|default:'#B23A2B' }}">
     <meta name="color-scheme" content="light dark">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -37,7 +37,7 @@
             }, true);
         })();
     </script>
-    <link rel="apple-touch-icon" href="{% url 'nav_pwa_icon' %}">
+    <link rel="apple-touch-icon" href="{% static 'img/pwa-192.png' %}">
     <!-- Bootstrap JS API 兼容垫片(样式已改为预编译 CSS,不再加载 Tailwind 运行时) -->
     <script defer src="{% static 'bootstrap-shim.js' %}?v={{ static_version }}"></script>
     <!-- 多语言词条表(2026-11-23):中文默认;cookie nav_lang=en 时把页面文案换成英文 -->

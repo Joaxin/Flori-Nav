@@ -1247,3 +1247,189 @@ class NavUiRegressionDec19Tests(SimpleTestCase):
         src = open(os.path.join(settings.BASE_DIR, 'config', 'context_processors.py'), encoding='utf-8').read()
         self.assertIn('VERCEL_GIT_COMMIT_SHA', src)
         self.assertIn('VERCEL_DEPLOYMENT_ID', src)
+
+
+class NavUiAuditDec21Tests(SimpleTestCase):
+    """2026-12-21 新版界面审核回归：五布局细节、手机浮层、多选星标、设置滚动与默认值。"""
+
+    def test_card_and_magazine_name_rows_are_nowrap_flex_and_tags_center(self):
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('.nav-hub:not([class*="lyr-"]):not(.nav-preset-portal) .site-card .site-name {', css)
+        card = slice_between(css,
+                             '.nav-hub:not([class*="lyr-"]):not(.nav-preset-portal) .site-card .site-name {',
+                             '.nav-hub:not([class*="lyr-"]):not(.nav-preset-portal) .site-card .site-favwrap {')
+        self.assertIn('display: flex; flex-wrap: nowrap; align-items: center;', card)
+        mag = slice_between(css,
+                            '.nav-hub.lyr-mag .site-card .site-name {',
+                            '.nav-hub.lyr-mag .site-card .site-text {')
+        self.assertIn('display: flex; flex-wrap: nowrap; align-items: center;', mag)
+        self.assertIn('.nav-hub .site-card .site-tags { align-items: center; }', css)
+
+    def test_no_result_and_mobile_sheets_are_contained(self):
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('#navNoResult {', css)
+        self.assertIn('#navNoResult .nav-empty-recs {', css)
+        self.assertIn('overflow-x: auto; overflow-y: hidden;', css)
+        self.assertIn('body > .dropdown-menu.nav-mobile-sheet.show {', css)
+        self.assertIn('body:has(> .dropdown-menu.nav-mobile-sheet.show)::before {', css)
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertEqual(2, html.count('nav-mobile-sheet-menu'))
+        shim = static_text('bootstrap-shim.js')
+        self.assertIn("menu.classList.contains('nav-mobile-sheet-menu')", shim)
+        self.assertIn("menu.classList.add('nav-mobile-sheet');", shim)
+
+    def test_settings_body_scrolls_only_tab_content(self):
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        body = slice_between(css,
+                             '#navSettingsMenu .offcanvas-body {\n    display: flex; flex-direction: column; overflow: hidden;',
+                             '#navSettingsMenu .offcanvas-body > .nav-set-mode-note')
+        self.assertIn('display: flex; flex-direction: column; overflow: hidden;', body)
+        pane = slice_between(css,
+                             '#navSettingsMenu .offcanvas-body > .tab-content {',
+                             '#navSettingsMenu.nav-set-center .offcanvas-body { overflow: hidden; }')
+        self.assertIn('overflow-y: auto; overflow-x: hidden;', pane)
+        self.assertIn('flex: 1 1 auto; min-height: 0;', pane)
+
+    def test_mobile_view_toggle_moves_into_category_title(self):
+        js = strip_comments(static_text('js/nav-sites.js'))
+        body = slice_between(js, 'function bindMobileViewMore() {', 'const focusExit =')
+        self.assertIn('function placeToggle()', body)
+        self.assertIn("host.classList.add('nav-has-view-toggle')", body)
+        self.assertIn('host.appendChild(toggle)', body)
+        stars = strip_comments(static_text('js/stars-filter.js'))
+        self.assertIn('#navViewMoreToggle', stars)
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('.nav-cat-title.nav-has-view-toggle {', css)
+        self.assertIn('#navViewBar:not(.is-open):not(:has(> #navViewMoreToggle))', css)
+
+    def test_mobile_defaults_and_desktop_only_settings_hidden(self):
+        js = strip_comments(static_text('js/nav-sites.js'))
+        self.assertIn('function navDefaultLayout() {', js)
+        body = slice_between(js, 'function navDefaultLayout() {', 'function applyNavLayout(v) {')
+        self.assertIn("matchMedia('(max-width: 767.98px)').matches", body)
+        self.assertIn("return 'list';", body)
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertIn('<option value="blank">新标签页</option>', html)
+        self.assertIn('<option value="self">当前页</option>', html)
+        self.assertIn('nav-set-mobile-hide', html)
+        self.assertIn('nav-weather-switch-row', html)
+        quick = nav_text('templates/nav/partials/quick_settings.html')
+        self.assertIn('nav-weather-switch-row', quick)
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('.nav-set-mobile-hide { display: none !important; }', css)
+        self.assertIn('.nav-weather-switch-row { display: none !important; }', css)
+
+    def test_bulk_star_hidden_and_bars_concede_to_overlays(self):
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('.site-card-box:has(.site-bulk-check, .ng-check) .site-star { display: none !important; }', css)
+        self.assertIn('body:has(.dropdown-menu.show) #navMsBar', css)
+        self.assertIn('body:has(.offcanvas.show) #navMsBar', css)
+        self.assertIn('body:has(#navToc.show) #navMsBar', css)
+        snap = strip_comments(static_text('js/nav-guest-snapshot.js'))
+        self.assertIn("document.body.classList.toggle('bulk-mode', bulkOn);", snap)
+        self.assertIn('bottom: max(14px, env(safe-area-inset-bottom, 0px));', css)
+
+    def test_art_polish_brand_accent_empty_line_icon_and_fav_tray(self):
+        """2026-12-21 美术细节：品牌朱砂红色板、搜索空态细线 SVG、favicon 浅灰描边白底托盘。"""
+        from nav.brand import BRAND_ZHU
+
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertIn('data-accent="%s"' % BRAND_ZHU, html)
+        self.assertIn('title="朱砂红（品牌色）"', html)
+        self.assertNotIn('fa-face-meh', html)
+        self.assertIn('class="nav-empty-ico"', html)
+        self.assertIn('stroke-width="1.6"', html)
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('#navNoResult .nav-empty-ico {', css)
+        self.assertIn('.nav-hub .site-card img.site-fav {', css)
+        self.assertIn('background: #fff;', css)
+        self.assertIn('0 0 0 1px rgba(0, 0, 0, .06)', css)
+
+    def test_modal_titles_use_subtitle_tag_and_mobile_hides_pet_grip(self):
+        """2026-12-21 美术细节：AI 接口标题改双行小标签，手机隐藏桌宠设置拖拽抓手。"""
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertIn('<div class="nav-modal-head">', html)
+        self.assertIn('<span class="nav-modal-tag">全站共用：找网站 · 分类 · 桌宠</span>', html)
+        guest_ai = strip_comments(static_text('js/nav-guest-ai.js'))
+        self.assertIn('<span class="nav-modal-tag">仅本机 · Key 不出浏览器</span>', guest_ai)
+        self.assertNotIn('<small class="text-muted fw-normal fs-6">仅本机：Key 不出浏览器</small>', guest_ai)
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('.nav-modal-head {', css)
+        self.assertIn('.nav-modal-tag {', css)
+        self.assertIn('#navPetSettingsModal .nav-pet-resize-grip { display: none !important; }', css)
+        # 标签行居中（6 项审核 1）：父容器 + 子项双重兜底，避免被「子页」胶囊拉高
+        self.assertIn('.nav-hub .site-card .site-tags { align-items: center; }', css)
+        self.assertIn('.nav-hub .site-card .site-tags > * { align-self: center; }', css)
+
+    def test_final_pixel_polish_punctuation_topbar_icons_footer_nums_weather_night(self):
+        """2026-12-21 像素级复核：全角标点、手机顶栏纯图标、宠物设置去图标、footer 右对齐、等宽数字、夜间天气情绪。"""
+        import re
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('body, button, input, select, textarea { font-variant-numeric: tabular-nums; }', css)
+        self.assertIn('.modal-footer { justify-content: flex-end; }', css)
+        self.assertIn('.nav-topbar .nav-chip--icon,', css)
+        self.assertIn('body[data-nav-wall="1"] .nav-topbar .nav-chip--icon {', css)
+        self.assertIn('border-color: transparent;', css)
+        self.assertIn('.nav-wx-sun-fill { fill: url(#navWxNightFade);', css)
+        self.assertIn('.nav-wx-daybar-moon {', css)
+
+        wx = static_text('js/pet-weather.js')
+        self.assertIn('const isNight = nowM != null && (nowM < rise || nowM > set);', wx)
+        self.assertIn('nav-wx-sun--night', wx)
+        self.assertIn('nav-wx-sun-fill', wx)
+        self.assertIn('id="navWxNightFade"', wx)
+        self.assertIn('nav-wx-daybar-moon', wx)
+
+        pet = static_text('js/pet-core.js')
+        a = pet.index("const petSetModal = document.createElement('div');")
+        b = pet.index('document.body.appendChild(petSetModal);', a)
+        block = pet[a:b]
+        self.assertNotIn('fas fa-gear me-1"></i>宠物设置', block)
+        self.assertEqual(8, block.count('class="nav-pet-set-sub"'))
+        for sub in re.findall(r'<div class="nav-pet-set-sub">(.*?)</div>', block, re.S):
+            self.assertNotIn('<i', sub, sub)
+        # 只剩顶部 3 个 Tab 按钮保留图标
+        self.assertEqual(3, len(re.findall(r'data-bs-toggle="tab"[^>]*><i class="', block)))
+        for phrase in ('朗读气泡（浏览器语音，免 Key）', '安静（少说话少动）', '不散步（手动点菜单）',
+                       '界面开合音效（弹窗 / 抽屉 / 下拉 whoosh）',
+                       'weather.cma.cn（免 Key，国内实测 0.2 秒）', '问天气用；数据来自'):
+            self.assertIn(phrase, block)
+        self.assertNotIn('免 key', block)
+        self.assertNotIn('朗读气泡(浏览器语音', block)
+
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertIn('用自带 Key，候选只存本机', html)
+        self.assertIn('重判本机书签，补齐标签', html)
+        self.assertNotIn('用自带 Key,候选只存本机', html)
+        self.assertIn('随机图片（picsum 公开图库，免 Key，每次刷新换一张）', html)
+
+        guest_ai = strip_comments(static_text('js/nav-guest-ai.js'))
+        self.assertIn('填好接口地址 / Key / 模型后直接聊；记录与记忆只存本机。', guest_ai)
+        self.assertIn('小分类（可选）', guest_ai)
+        self.assertNotIn('(不指定，大类直属)', guest_ai)
+        manage = static_text('js/nav-guest-manage.js')
+        self.assertIn('高级选项（子网页 / 备用网址）', manage)
+        self.assertIn('placeholder="如：免费，常用，推理"', manage)
+        self.assertIn('还没有标签，可在编辑书签或 AI 分类时补上', manage)
+
+        i18n = static_text('js/nav-i18n.js')
+        for key in ('用自带 Key，候选只存本机', '三列卡片 + 简介（默认）', '桌宠物（小鲸鱼）',
+                    '高级选项（子网页 / 备用网址）', '随机图片（picsum 公开图库，免 Key，每次刷新换一张）'):
+            self.assertIn("'" + key + "':", i18n)
+
+    def test_modal_open_no_mobile_flash(self):
+        """2026-12-21:弹窗打开不再闪：遮罩同帧变暗、入场不透明淡入、手机去掉 backdrop blur 合成层。"""
+        shim = (NAV_DIR / 'static' / 'bootstrap-shim.js').read_text(encoding='utf-8')
+        self.assertIn("backdropEl.className = 'ui-backdrop show';", shim)
+        self.assertNotIn("requestAnimationFrame(() => { if (back) back.classList.add('show'); });", shim)
+        self.assertIn("b.classList.add('fade');", shim)
+        self.assertIn('.modal.show .modal-content { animation: none; }', shim)
+        self.assertIn('@keyframes uiModalIn { from { transform: translateY(6px); } to { transform: none; } }', shim)
+        self.assertNotIn('@keyframes uiModalFade', shim)
+        # 入场 keyframe 不再出现 opacity:0（否则低帧率移动端第一帧透明、下一帧全显 = 闪一下）
+        anim = slice_between(shim, '@keyframes uiModalIn', ';')
+        self.assertNotIn('opacity', anim)
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        self.assertIn('@media (max-width: 767.98px), (pointer: coarse) {\n    .ui-backdrop {', css)
+        self.assertIn('backdrop-filter: none;', css)
+        self.assertIn('background: rgba(6, 10, 16, .58);', css)
