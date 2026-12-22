@@ -124,7 +124,8 @@ settings 只读 `NAV_BASE_TEMPLATE`/`NAV_LINK_TOTAL_TIMEOUT`/`NAV_PAGE_CACHE`(�
   - `/api/nav/category-create/` `{level:1|2|3, name, category?, parent?}`:新建一/二/三级空分类；`NavSubcategory` 模型(迁移 `0022`)显式记录尚无站点的二三级空分类，一级空分类由分类名注册表保留
   - `/api/nav/category-delete/` `{level:1|2|3, name, category?, parent?}`:删除空分类；分类下仍有站点(含休眠)返回 409 并附数量，不级联删除站点；删除二级时只级联清掉其下空三级节点
   - `/api/nav/site-order/` `{order:[站点id,…]}`(按页面 DOM 顺序整表提交,依序赋 `order=1..N`;未列入的清空 order 排到最后,**当前隐藏的分类里的站点不参与清空**,工具不参与)
-  - `/api/nav/click/` `{id}`:卡片点击埋点,累加 `click_count`(设置 → 排序 的「按常用度排序」读它)
+  - `/api/nav/site-order/usage/`(POST,无参数):把「按常用度」的顺序固化进 `NavSite.order`(2026-12-22)——每个显示分组(`category + subcat`,与上面组作用域同口径)内按 `click_count` 降序编号 1..N,点击数并列时沿用原显示顺序(现有 `order` 升序、空排最后 → 名称 → id);只处理未休眠站点,休眠站不参与也不清空其 `order`;只写 `order` 一列。平时「按常用度」只是本机视图(`localStorage.navSortMode`,不写库);这个端点只由设置「卡片排序」里**仅 `usage` 时出现**的「把常用度顺序写入默认顺序」按钮在 `navConfirm` 二次确认后调用(确认框写明:会覆盖现有手工顺序、无法撤销、影响所有设备与访客页),成功后前端切回「默认顺序」并刷新
+  - `/api/nav/click/` `{id}`:卡片点击埋点,累加 `click_count`(设置 → 布局 的「排序方式 → 按常用度」读它)
   - `/api/nav/export/`(GET 下载 JSON)/ `/api/nav/export-bookmark/`(GET 下载 Netscape 书签 HTML:
     大类 → 文件夹、小分类 → 子文件夹、直属站点挂大类下,供浏览器「导入收藏夹」读回;站点范围与 JSON 导出一致)
     / `/api/nav/import/`(multipart `nav_file`,v1–v11 兼容,幂等 upsert)

@@ -1433,3 +1433,77 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         self.assertIn('@media (max-width: 767.98px), (pointer: coarse) {\n    .ui-backdrop {', css)
         self.assertIn('backdrop-filter: none;', css)
         self.assertIn('background: rgba(6, 10, 16, .58);', css)
+
+    def test_modal_open_mobile_hardening_round2(self):
+        """2026-12-22:真机(iOS Safari 26)仍闪 → 手机端弹窗完全不做动画/过渡/毛玻璃重合成。
+
+        1) 入场动画只留给桌面鼠标端(悬停精确指针 + ≥768px),手机/触屏 animation:none;
+        2) 手机遮罩 transition:none(直接显隐),弹窗内容(含主题皮肤)也不当毛玻璃;
+        3) 弹窗打开时停掉背后吸顶顶栏的 backdrop-filter;
+        4) 吸底多选条隐藏改用 body.ui-modal-open(Modal.show 同帧加类),不再用 body:has(.modal.show)。
+        """
+        shim = (NAV_DIR / 'static' / 'bootstrap-shim.js').read_text(encoding='utf-8')
+        self.assertIn(
+            "'@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) and (min-width: 768px) {'",
+            shim)
+        self.assertIn(
+            "'@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse), (max-width: 767.98px) {'",
+            shim)
+        # 入场动画只在桌面鼠标端的媒体查询后面,别的地方不得再挂无条件的 uiModalIn 动画
+        self.assertEqual(1, shim.count('animation: uiModalIn'))
+        self.assertIn("document.body.classList.add('ui-modal-open');", shim)
+        self.assertIn("document.body.classList.remove('ui-modal-open');", shim)
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        mobile = css.split('@media (max-width: 767.98px), (pointer: coarse) {', 1)[1]
+        self.assertIn('transition: none;', mobile)                 # 手机遮罩不做透明度过渡
+        self.assertIn('backdrop-filter: none !important;', mobile)  # .modal-content/.modal-dialog 去毛玻璃
+        self.assertIn('body.ui-modal-open .nav-topbar.is-stuck {', mobile)
+        self.assertIn('body.ui-modal-open #navMsBar', css)
+        self.assertNotIn('body:has(.modal.show)', css)
+
+
+class UsageOrderSolidifyTests(TestCase):
+    """2026-12-22:「按常用度 → 写入默认顺序」——写库前必须 navConfirm 二次确认。"""
+
+    def test_template_button_only_on_owner_page(self):
+        tpl = nav_text('templates/nav/nav_sites.html')
+        self.assertIn("{% if not nav_guest_mode %}\n                    {% comment %} 2026-12-22", tpl)
+        self.assertIn('id="navSortSolidifyRow"', tpl)
+        self.assertIn('id="navSortSolidify"', tpl)
+        self.assertIn('把常用度顺序写入默认顺序', tpl)
+        self.assertIn('"usageOrder": "{% url \'nav_site_order_usage\' %}"', tpl)
+        # 访客端不渲染写库入口;主人页有且只有一份
+        self.assertNotIn('id="navSortSolidify"', cached_guest_page_html())
+        owner = cached_owner_page_html()
+        self.assertEqual(1, owner.count('id="navSortSolidify"'))
+        self.assertIn('"usageOrder"', owner)
+        # 按钮在「卡片排序」卡片内、紧跟在排序方式 select 之后
+        card = tpl.split('<div class="nav-set-h">卡片排序</div>', 1)[1].split('元素显隐', 1)[0]
+        self.assertIn('id="navSortMode"', card)
+        self.assertIn('id="navSortSolidify"', card)
+
+    def test_js_confirms_before_writing_and_syncs_visibility(self):
+        js = strip_comments(static_text('js/stars-filter.js'))
+        start = js.index('NAV_SOLIDIFY_BTN.addEventListener')
+        block = js[start:js.index('navSyncSortSolidify();', start)]
+        # 顺序锁死:先弹确认框(危险样式),确认后才发 POST
+        ask = block.index('window.navConfirm')
+        ajax = block.index('SF_URLS.usageOrder, method')
+        self.assertLess(ask, ajax)
+        self.assertIn('danger: true', block[ask:ajax])
+        self.assertIn('if (!window.navConfirm) return;', block)   # 没有确认层绝不写库
+        self.assertIn('if (!ok) return;', block)
+        self.assertIn("method: 'POST'", block)
+        self.assertIn("'X-CSRFToken': csrf()", block)
+        # 成功后切回默认顺序并刷新(否则页面还停在旧的默认 DOM 顺序)
+        self.assertIn("localStorage.setItem(NAV_SORT_KEY, 'default')", block)
+        self.assertIn('window.location.reload()', block)
+        # 只有 usage 时露出按钮
+        self.assertIn("navSortModeGet() !== 'usage'", js)
+        self.assertIn('navSyncSortSolidify();', js)
+
+    def test_i18n_keys_present(self):
+        i18n = static_text('js/nav-i18n.js')
+        for key in ('把常用度顺序写入默认顺序', '写入数据库给所有设备共用，会覆盖现有手工顺序',
+                    '把常用度顺序写入默认顺序？', '写入并覆盖', '写入失败，请重试'):
+            self.assertIn("'" + key + "':", i18n, key)

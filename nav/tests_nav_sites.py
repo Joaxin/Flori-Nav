@@ -787,6 +787,108 @@ class NavSiteOrderTests(TestCase):
         self.assertEqual(['S3', 'S2', 'S1'], self._page_order())
 
 
+class NavSiteOrderUsageTests(TestCase):
+    """2026-12-22:「把常用度顺序写入默认顺序」——按 click_count 固化 NavSite.order。
+
+    口径与前端「按常用度」视图一致:每个显示分组(category + subcat)内按点击次数
+    降序编号 1..N;并列时沿用原显示顺序(order 升序、空排最后 → 名称 → id)。
+    休眠站不参与也不清空;只写 order,不碰 click_count。
+    """
+
+    def _post(self):
+        return self.client.post(reverse('nav_site_order_usage'), data='{}',
+                                content_type='application/json')
+
+    def _page_order(self, category):
+        page = self.client.get(reverse('nav_sites'))
+        self.assertEqual(200, page.status_code)
+        group = next(g for g in page.context['groups'] if g['category'] == category)
+        return [s.name for _, sites in group['items'] for s in sites]
+
+    def test_sorts_each_group_by_clicks_desc_and_writes_order(self):
+        alpha = [NavSite.objects.create(name=f'A{i}', url=f'https://a{i}.example',
+                                        category='Alpha', click_count=clicks)
+                 for i, clicks in ((1, 3), (2, 0), (3, 9))]
+        resp = self._post()
+        self.assertEqual(200, resp.status_code)
+        data = resp.json()
+        self.assertEqual('ok', data['status'])
+        self.assertEqual(3, data['total'])
+        self.assertEqual(3, data['saved'])
+        for s in alpha:
+            s.refresh_from_db()
+        self.assertEqual([2, 3, 1], [alpha[0].order, alpha[1].order, alpha[2].order])
+        self.assertEqual(['A3', 'A1', 'A2'], self._page_order('Alpha'))
+
+    def test_groups_scoped_by_category_and_subcat(self):
+        a1 = NavSite.objects.create(name='A1', url='https://a1.example', category='Alpha', click_count=1)
+        a2 = NavSite.objects.create(name='A2', url='https://a2.example', category='Alpha', click_count=50)
+        s1 = NavSite.objects.create(name='S1', url='https://s1.example', category='Alpha',
+                                    subcat='Tools', click_count=0)
+        s2 = NavSite.objects.create(name='S2', url='https://s2.example', category='Alpha',
+                                    subcat='Tools', click_count=7)
+        b1 = NavSite.objects.create(name='B1', url='https://b1.example', category='Beta', click_count=0)
+        b2 = NavSite.objects.create(name='B2', url='https://b2.example', category='Beta', click_count=99)
+        self.assertEqual(200, self._post().status_code)
+        for s in (a1, a2, s1, s2, b1, b2):
+            s.refresh_from_db()
+        self.assertEqual([2, 1], [a1.order, a2.order])   # 大类直属组:A2(50) → A1(1)
+        self.assertEqual([2, 1], [s1.order, s2.order])   # 小分类组:S2(7) → S1(0)
+        self.assertEqual([2, 1], [b1.order, b2.order])   # 其它分类独立编号 1..N
+
+    def test_ties_keep_existing_display_order_then_name(self):
+        a = NavSite.objects.create(name='A', url='https://aa.example', category='Tie',
+                                   click_count=5, order=20)
+        b = NavSite.objects.create(name='B', url='https://bb.example', category='Tie',
+                                   click_count=5, order=10)
+        c = NavSite.objects.create(name='C', url='https://cc.example', category='Tie', click_count=5)
+        z = NavSite.objects.create(name='Z', url='https://zz.example', category='Tie', click_count=5)
+        self.assertEqual(200, self._post().status_code)
+        for s in (a, b, c, z):
+            s.refresh_from_db()
+        # 原显示顺序(b=10 → a=20 → C → Z,空 order 按名称垫后)保留,编号 1..4
+        self.assertEqual([2, 1, 3, 4], [a.order, b.order, c.order, z.order])
+
+    def test_archived_sites_untouched_and_not_counted(self):
+        keep1 = NavSite.objects.create(name='K1', url='https://k1.example', category='Arc',
+                                       click_count=1, order=50)
+        keep2 = NavSite.objects.create(name='K2', url='https://k2.example', category='Arc',
+                                       click_count=2, order=40)
+        arch = NavSite.objects.create(name='Old', url='https://old.example', category='Arc',
+                                      click_count=999, order=77, archived_at=timezone.now())
+        data = self._post().json()
+        self.assertEqual(2, data['total'])
+        keep1.refresh_from_db(); keep2.refresh_from_db(); arch.refresh_from_db()
+        self.assertEqual([2, 1], [keep1.order, keep2.order])
+        self.assertEqual(77, arch.order)   # 休眠站不参与,也不清空
+
+    def test_idempotent_and_second_call_writes_nothing(self):
+        a = NavSite.objects.create(name='A', url='https://a.example', category='Re', click_count=2)
+        b = NavSite.objects.create(name='B', url='https://b.example', category='Re', click_count=1)
+        self.assertEqual(200, self._post().status_code)
+        a.refresh_from_db(); b.refresh_from_db()
+        self.assertEqual([1, 2], [a.order, b.order])
+        data = self._post().json()
+        self.assertEqual('ok', data['status'])
+        self.assertEqual(0, data['saved'])   # 顺序没变:不重复写库
+        b.click_count = 10
+        b.save(update_fields=['click_count'])
+        self.assertEqual(200, self._post().status_code)
+        a.refresh_from_db(); b.refresh_from_db()
+        self.assertEqual([2, 1], [a.order, b.order])
+
+    def test_only_order_column_is_touched(self):
+        a = NavSite.objects.create(name='A', url='https://a.example', category='Only', click_count=4)
+        self.assertEqual(200, self._post().status_code)
+        a.refresh_from_db()
+        self.assertEqual(4, a.click_count)
+        self.assertEqual('Only', a.category)
+        self.assertIsNone(a.archived_at)
+
+    def test_post_only(self):
+        self.assertEqual(405, self.client.get(reverse('nav_site_order_usage')).status_code)
+
+
 class NavSiteGroupOrderTests(TestCase):
     """阶段二:就地组内排序按 category + subcat 提交,不能把邻组 id 混进来。
 

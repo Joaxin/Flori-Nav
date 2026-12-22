@@ -12,7 +12,8 @@ BRAND_TAGLINE = '网址导航'
 BRAND_ZHU = '#B23A2B'
 
 # 512×512 版：砖红圆角底 + 白色微弧枝干 + 一大两小五瓣花与花苞。
-# 顶栏与 /nav/icon.svg 共用；PWA PNG 由它导出（pwa-192 / pwa-512 / pwa-maskable-512）。
+# 顶栏与 /nav/icon.svg 共用；PWA PNG（pwa-192 / pwa-512 / pwa-maskable-512）由它导出：
+#   python3 scripts/build_pwa_icons.py   （2026-12-22 起；别手工导，满幅砖红不透明方底）
 BRAND_MARK_SVG = mark_safe("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="寻花集">
   <defs>
     <!-- 统一的标准五瓣小花（圆润花瓣 + 砖红花心） -->

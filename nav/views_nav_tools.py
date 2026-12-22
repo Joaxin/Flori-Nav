@@ -175,6 +175,14 @@ def nav_manifest(request):
 
     from django.templatetags.static import static
 
+    # 2026-12-22:PNG 图标换成满幅砖红新版(scripts/build_pwa_icons.py),带 ?v= 让浏览器/CDN 不再吃旧图
+    from config.context_processors import static_version
+    _v = static_version(request).get('static_version') or ''
+    _q = f'?v={_v}' if _v else ''
+
+    def _png(name):
+        return f"{static('img/' + name)}{_q}"
+
     manifest = {
         'name': BRAND_NAME,
         'short_name': BRAND_NAME,
@@ -189,11 +197,11 @@ def nav_manifest(request):
         'icons': [
             {'src': reverse('nav_pwa_icon'), 'sizes': 'any',
              'type': 'image/svg+xml', 'purpose': 'any'},
-            {'src': static('img/pwa-192.png'), 'sizes': '192x192',
+            {'src': _png('pwa-192.png'), 'sizes': '192x192',
              'type': 'image/png', 'purpose': 'any'},
-            {'src': static('img/pwa-512.png'), 'sizes': '512x512',
+            {'src': _png('pwa-512.png'), 'sizes': '512x512',
              'type': 'image/png', 'purpose': 'any'},
-            {'src': static('img/pwa-maskable-512.png'), 'sizes': '512x512',
+            {'src': _png('pwa-maskable-512.png'), 'sizes': '512x512',
              'type': 'image/png', 'purpose': 'maskable'},
         ],
     }

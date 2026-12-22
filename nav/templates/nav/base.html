@@ -37,7 +37,7 @@
             }, true);
         })();
     </script>
-    <link rel="apple-touch-icon" href="{% static 'img/pwa-192.png' %}">
+    <link rel="apple-touch-icon" href="{% static 'img/pwa-192.png' %}?v={{ static_version }}">
     <!-- Bootstrap JS API 兼容垫片(样式已改为预编译 CSS,不再加载 Tailwind 运行时) -->
     <script defer src="{% static 'bootstrap-shim.js' %}?v={{ static_version }}"></script>
     <!-- 多语言词条表(2026-11-23):中文默认;cookie nav_lang=en 时把页面文案换成英文 -->

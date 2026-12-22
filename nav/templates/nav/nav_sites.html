@@ -786,7 +786,7 @@ document.documentElement.classList.add('nav-guest-mode');
 <script type="text/plain" data-nav-lazy="{% static 'js/card-menu.js' %}?v={{ static_version }}"></script>
     {# 桌宠 JS 拆到 static/js/pet.js;URL 走配置岛(静态文件里禁模板标签)。主脚本在前=>ready 先注册先执行，pet.js 拿得到 window 上的共享工具 #}
     {# 星标/过滤/拖拽 JS 拆到 static/js/stars-filter.js(第五刀);必须先于 pet.js 加载(pet.js ready 取 window.navLsGet) #}
-    {% load static %}<script id="navStarsUrls" type="application/json">{"move": "{% url 'api_nav_move' %}", "siteOrder": "{% url 'nav_site_order' %}", "categoryOrder": "{% url 'nav_category_order' %}", "categoryRename": "{% url 'nav_category_rename' %}", "subcatRename": "{% url 'nav_subcat_rename' %}"}</script>
+    {% load static %}<script id="navStarsUrls" type="application/json">{"move": "{% url 'api_nav_move' %}", "siteOrder": "{% url 'nav_site_order' %}", "usageOrder": "{% url 'nav_site_order_usage' %}", "categoryOrder": "{% url 'nav_category_order' %}", "categoryRename": "{% url 'nav_category_rename' %}", "subcatRename": "{% url 'nav_subcat_rename' %}"}</script>
     <script src="{% static 'js/nav-store.js' %}?v={{ static_version }}"></script>
     {# 足迹热力图 / 整包备份(2026-11-20):都只读写本机(navStore),不碰服务端 #}
     <script src="{% static 'js/footprint.js' %}?v={{ static_version }}"></script>
@@ -1225,6 +1225,13 @@ document.documentElement.classList.add('nav-guest-mode');
                         </select>
                         <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="只改这台浏览器里的站点顺序，不写入共享数据，也不影响其他设备。" aria-label="说明"></i>
                     </div>
+                    {% if not nav_guest_mode %}
+                    {% comment %} 2026-12-22:「按常用度」只是本机视图;要写进数据库必须先经 navConfirm 二次确认(会覆盖手工顺序、影响所有设备与访客页)。仅「按常用度」时露出,由 stars-filter.js 同步显隐。 {% endcomment %}
+                    <div class="d-flex align-items-center gap-2 flex-wrap d-none" id="navSortSolidifyRow">
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="navSortSolidify"><i class="fas fa-database me-1"></i><span>把常用度顺序写入默认顺序</span></button>
+                        <span class="form-text small mb-0">写入数据库给所有设备共用，会覆盖现有手工顺序</span>
+                    </div>
+                    {% endif %}
                     </div>
                     <div class="nav-set-card">
                         <div class="nav-set-h">元素显隐</div>

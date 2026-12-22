@@ -5723,8 +5723,10 @@ body.bulk-mode .site-card-box .site-star,
 }
 
 /* P1-3 任意浮层（设置/抽屉/弹窗/下拉/底部工具条）打开时，隐藏吸底多选条避免层级打架 */
-body:has(.modal.show) #navMsBar, body:has(.modal.show) #navBulkBar,
-body:has(.modal.show) #ngSnapBulkBar, body:has(.modal.show) .ng-bulkbar:not(#ngSnapHiddenBar),
+/* 2026-12-22:弹窗改用 body.ui-modal-open 类选择器(Modal.show 同一帧加上),不再用 body:has(.modal.show)——
+   :has 会在弹窗每次加节点/改类时触发整页样式重算,手机端容易掉帧闪一下 */
+body.ui-modal-open #navMsBar, body.ui-modal-open #navBulkBar,
+body.ui-modal-open #ngSnapBulkBar, body.ui-modal-open .ng-bulkbar:not(#ngSnapHiddenBar),
 body:has(.offcanvas.show) #navMsBar, body:has(.offcanvas.show) #navBulkBar,
 body:has(.offcanvas.show) #ngSnapBulkBar, body:has(.offcanvas.show) .ng-bulkbar:not(#ngSnapHiddenBar),
 body:has(.offcanvas.showing) #navMsBar, body:has(.offcanvas.showing) #navBulkBar,
@@ -5832,5 +5834,19 @@ body, button, input, select, textarea { font-variant-numeric: tabular-nums; }
         -webkit-backdrop-filter: none;
         backdrop-filter: none;
         background: rgba(6, 10, 16, .58);
+        /* 2026-12-22:手机端遮罩直接显隐,不做透明度过渡——iOS Safari 26 上过渡/合成层变化会白闪一帧 */
+        transition: none;
+    }
+    /* 2026-12-22:手机端弹窗内容也不当毛玻璃(主题皮肤给 .modal-content 加的 backdrop-filter 在 iOS 上
+       和圆角叠加会白闪);同时把背后吸顶顶栏的毛玻璃停掉,避免 body 锁滚/加层时重合成闪屏 */
+    .modal-content,
+    .modal-dialog {
+        -webkit-backdrop-filter: none !important;
+        backdrop-filter: none !important;
+    }
+    body.ui-modal-open .nav-topbar.is-stuck {
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+        background: var(--bs-body-bg);
     }
 }

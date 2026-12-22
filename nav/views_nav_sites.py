@@ -1123,6 +1123,48 @@ def nav_site_order(request):
 
 
 @require_POST
+def nav_site_order_usage(request):
+    """把「按常用度」的当前顺序固化为默认顺序(2026-12-22)。
+
+    前端「按常用度」只是本机视图(stars-filter.js 按 click_count 降序重排 DOM,不写库);
+    本端点只由设置里的「写入默认顺序」按钮在用户二次确认后调用,把结果落进 NavSite.order。
+
+    口径与前端视图一致:同一个显示分组(category + subcat,与 `/site-order/` 的组作用域
+    同口径)内按 click_count 降序编号 1..N;点击数并列时沿用原显示顺序(现有 order 升序、
+    空 order 排最后,再按名称、id)兜底。只处理未休眠站点;休眠站不参与、也不清空其
+    order(与 `/site-order/` 同一条规矩)。只写 `order` 一列,不碰 click_count 等其它字段。
+    """
+    sites = list(NavSite.objects.filter(archived_at__isnull=True).only(
+        'id', 'name', 'category', 'subcat', 'click_count', 'order'))
+    groups = {}
+    for site in sites:
+        groups.setdefault((site.category or '', site.subcat or ''), []).append(site)
+    pending = []
+    for rows in groups.values():
+        rows.sort(key=lambda s: (
+            -(s.click_count or 0),
+            s.order is None,
+            s.order if s.order is not None else 0,
+            s.name or '',
+            s.pk,
+        ))
+        for pos, site in enumerate(rows, 1):
+            if site.order != pos:
+                site.order = pos
+                pending.append(site)
+    if pending:
+        with transaction.atomic():
+            NavSite.objects.bulk_update(pending, ['order'])
+    try:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
+    except Exception:
+        pass
+    return JsonResponse({'status': 'ok', 'saved': len(pending), 'total': len(sites),
+                         'groups': len(groups)})
+
+
+@require_POST
 def nav_fetch_meta(request):
     """添加站点时抓取对方首页的 <title>、favicon 和 meta description(用户主动提供网址,本机自用工具)。"""
     data, err = _json_body(request)

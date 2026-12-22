@@ -504,13 +504,70 @@ jQuery(function ($) {
         window.navApplySiteSort(mode);
         const sel = document.getElementById('navSortMode');
         if (sel) sel.value = mode;
+        navSyncSortSolidify();
     };
+    // 2026-12-22:加载时把下拉框回填成本机已保存的排序方式(之前只在切换时赋值,
+    // 刷新后仍显示「默认顺序」,与页面实际按常用度排好的状态对不上)。
+    const navSortSelInit = document.getElementById('navSortMode');
+    if (navSortSelInit) navSortSelInit.value = navSortModeGet();
     if (navSortModeGet() !== 'default') window.navApplySiteSort(navSortModeGet());
     $(document).on('change', '#navSortMode', function() {
         window.navSetSortMode(this.value);
         if (this.value === 'usage') showToast('已按常用度排序');
         else if (this.value === 'default') showToast('已恢复默认顺序');
     });
+
+    // ===== 2026-12-22:把「按常用度」的顺序固化进数据库(写 NavSite.order) =====
+    // 平时「按常用度」只改这台浏览器的 DOM 顺序;这个按钮是唯一把常用度写进共享数据的入口,
+    // 必须走 navConfirm 二次确认(会覆盖现有手工 order,并影响所有设备与访客页快照)。
+    // 只有排序方式 = usage 时才露出按钮;成功后切回「默认顺序」并刷新页面。
+    const NAV_SOLIDIFY_ROW = document.getElementById('navSortSolidifyRow');
+    const NAV_SOLIDIFY_BTN = document.getElementById('navSortSolidify');
+    function navSyncSortSolidify() {
+        if (NAV_SOLIDIFY_ROW) NAV_SOLIDIFY_ROW.classList.toggle('d-none', navSortModeGet() !== 'usage');
+    }
+    function navSortT(zh, en) {
+        return (window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en') ? en : zh;
+    }
+    if (NAV_SOLIDIFY_BTN) {
+        NAV_SOLIDIFY_BTN.addEventListener('click', function() {
+            if (NAV_SOLIDIFY_BTN.disabled || !SF_URLS.usageOrder) return;
+            if (!window.navConfirm) return;   // 没有确认层就绝不写库
+            const ask = window.navConfirm({
+                title: navSortT('把常用度顺序写入默认顺序？', 'Write most-used order as the default?'),
+                body: navSortT(
+                    '每个分组内会按点击次数从高到低重新编号并写入数据库，之后所有设备和访客页都默认按这个顺序显示。\n现有手工顺序会被覆盖，无法撤销；写入后自动切回「默认顺序」。',
+                    'Within each group, sites will be renumbered by click count (high to low) and saved to the database. All devices and the guest page will follow this order by default.\nYour current manual order will be overwritten and cannot be undone. The sort mode switches back to Default order afterwards.'
+                ),
+                confirmLabel: navSortT('写入并覆盖', 'Write & overwrite'),
+                danger: true
+            });
+            ask.then(function(ok) {
+                if (!ok) return;
+                NAV_SOLIDIFY_BTN.disabled = true;
+                $.ajax({
+                    url: SF_URLS.usageOrder, method: 'POST', contentType: 'application/json',
+                    headers: { 'X-CSRFToken': csrf() },
+                    data: '{}'
+                }).then(function(d) {
+                    if (!d || d.status !== 'ok') {
+                        showToast(navSortT('写入失败，请重试', 'Save failed, please retry'));
+                        NAV_SOLIDIFY_BTN.disabled = false;
+                        return;
+                    }
+                    const n = Number(d.total) || 0;
+                    showToast(navSortT('已按常用度写入默认顺序（' + n + ' 个站点）',
+                                       'Most-used order saved as default (' + n + ' sites)'));
+                    try { localStorage.setItem(NAV_SORT_KEY, 'default'); } catch (err) { /* 隐私模式忽略 */ }
+                    setTimeout(function() { window.location.reload(); }, 700);
+                }).catch(function() {
+                    showToast(navSortT('写入失败，请重试', 'Save failed, please retry'));
+                    NAV_SOLIDIFY_BTN.disabled = false;
+                });
+            });
+        });
+    }
+    navSyncSortSolidify();
 
     // ===== 搜索高亮:缓存原始文本,清空搜索时原样还原 =====
     const navTextCache = new WeakMap();

@@ -63,6 +63,12 @@
         '按常用度': 'Most used',
         '按名称': 'Name',
         '最近添加': 'Recently added',
+        /* 2026-12-22:把常用度顺序写入默认顺序(写库前二次确认) */
+        '把常用度顺序写入默认顺序': 'Write most-used order as default',
+        '写入数据库给所有设备共用，会覆盖现有手工顺序': 'Saves to the database for all devices; overwrites your manual order',
+        '把常用度顺序写入默认顺序？': 'Write most-used order as the default?',
+        '写入并覆盖': 'Write & overwrite',
+        '写入失败，请重试': 'Save failed, please retry',
         '显示内容': 'Visible content',
         '界面模式': 'Interface mode',
         '浏览': 'Browse',

@@ -313,14 +313,92 @@ class NavPwaTests(TestCase):
         self.assertIn('maskable', {icon.get('purpose') for icon in payload['icons']})
         for icon in payload['icons']:
             if icon.get('type') == 'image/png':
-                fname = icon['src'].rsplit('/', 1)[-1]
+                # 2026-12-22 起 src 带 ?v= 版本戳(换图标不吃旧缓存),取文件名前先去掉查询串
+                fname = icon['src'].split('?', 1)[0].rsplit('/', 1)[-1]
                 self.assertTrue((pathlib.Path(NAV_DIR) / 'static' / 'img' / fname).is_file(), fname)
+                self.assertIn('?v=', icon['src'])   # 带版本戳,避免手机/CDN 继续用旧图标
 
     def test_icon_is_svg(self):
         response = self.client.get(reverse('nav_pwa_icon'))
         self.assertEqual(200, response.status_code)
         self.assertEqual('image/svg+xml', response['Content-Type'])
         self.assertIn(b'<svg', response.content)
+
+    def test_png_icons_are_full_bleed_brick_red_without_red_soil_band(self):
+        """2026-12-22 回归:三张 PWA PNG 必须是满幅砖红、不透明,且没有纯红 #FF0000 色块。
+
+        2026-12-21 曾导出坏图(pwa-192 只剩左上角,pwa-512 底部 87px 透明,maskable
+        底部被填成 #FF0000,手机主屏图标下面像一块「红色土地」)。这里直接解 PNG 像素验证。
+        """
+        import struct
+        import zlib
+
+        def decode(path):
+            data = path.read_bytes()
+            self.assertEqual(b'\x89PNG\r\n\x1a\n', data[:8])
+            pos, idat = 8, b''
+            w = h = ctype = None
+            while pos < len(data):
+                ln = int.from_bytes(data[pos:pos + 4], 'big')
+                typ = data[pos + 4:pos + 8]
+                chunk = data[pos + 8:pos + 8 + ln]
+                pos += 12 + ln
+                if typ == b'IHDR':
+                    w, h, depth, ctype = struct.unpack('>IIBB', chunk[:10])
+                    self.assertEqual(8, depth)
+                elif typ == b'IDAT':
+                    idat += chunk
+                elif typ == b'IEND':
+                    break
+            self.assertEqual(2, ctype)   # RGB 无 alpha:整张不透明,不留透明缺角
+            raw = zlib.decompress(idat)
+            stride = w * 3
+            rows, prev, p = [], bytearray(stride), 0
+            for _ in range(h):
+                ft = raw[p]; p += 1
+                line = bytearray(raw[p:p + stride]); p += stride
+                if ft == 1:
+                    for i in range(3, stride):
+                        line[i] = (line[i] + line[i - 3]) & 255
+                elif ft == 2:
+                    for i in range(stride):
+                        line[i] = (line[i] + prev[i]) & 255
+                elif ft == 3:
+                    for i in range(stride):
+                        left = line[i - 3] if i >= 3 else 0
+                        line[i] = (line[i] + ((left + prev[i]) >> 1)) & 255
+                elif ft == 4:
+                    for i in range(stride):
+                        a = line[i - 3] if i >= 3 else 0
+                        b, c = prev[i], (prev[i - 3] if i >= 3 else 0)
+                        pa, pb, pc = abs(b - c), abs(a - c), abs(a + b - 2 * c)
+                        pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                        line[i] = (line[i] + pr) & 255
+                rows.append(line); prev = line
+            return w, h, rows
+
+        brick = bytes((178, 58, 43))
+        for name, size in (('pwa-192.png', 192), ('pwa-512.png', 512),
+                           ('pwa-maskable-512.png', 512)):
+            with self.subTest(name=name):
+                w, h, rows = decode(pathlib.Path(NAV_DIR) / 'static' / 'img' / name)
+                self.assertEqual((size, size), (w, h))
+                # 四角都是砖红:满幅方底,没有透明圆角/缺块
+                for row in (rows[0], rows[-1]):
+                    self.assertEqual(brick, bytes(row[:3]))
+                    self.assertEqual(brick, bytes(row[-3:]))
+                white = 0
+                for y, row in enumerate(rows):
+                    for x in range(0, w * 3, 3):
+                        px = bytes(row[x:x + 3])
+                        self.assertNotEqual(b'\xff\x00\x00', px, f'{name} 出现纯红「土地」块')
+                        if px == b'\xff\xff\xff':
+                            white += 1
+                            if name == 'pwa-maskable-512.png':
+                                # maskable 的图案必须落在中心 80% 安全圆内,避免被系统裁切
+                                dx, dy = x // 3 - w / 2, y - h / 2
+                                self.assertLessEqual((dx * dx + dy * dy) ** 0.5, size * 0.4 + 1.5)
+                self.assertGreater(white, size * size * 0.01)   # 白花图案确实画出来了
 
     def test_service_worker_js(self):
         response = self.client.get(reverse('nav_sw'))

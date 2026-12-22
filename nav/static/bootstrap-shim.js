@@ -89,10 +89,12 @@
     (function () {
         const st = document.createElement('style');
         st.textContent =
-            '@media (prefers-reduced-motion: no-preference) {' +
+            // 2026-12-22:入场动画只留给桌面鼠标端(悬停精确指针 + 宽屏)。手机/触屏(尤其 iOS WebKit)
+            // 对「新合成层 + transform 动画」容易白闪/掉帧重绘,弹窗与遮罩改为同一帧直接出现、完全不做动画。
+            '@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) and (min-width: 768px) {' +
             '  .modal.show .modal-content { animation: uiModalIn .18s cubic-bezier(0.23, 1, 0.32, 1); }' +
             '}' +
-            '@media (prefers-reduced-motion: reduce) {' +
+            '@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse), (max-width: 767.98px) {' +
             '  .modal.show .modal-content { animation: none; }' +
             '}' +
             // 2026-12-21:入场只做 6px 轻抬升,不再从 opacity:0 淡入——遮罩已同帧变暗,

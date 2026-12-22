@@ -46,6 +46,7 @@ urlpatterns = [
     path('api/nav/category-create/', views.api_nav_category_create, name='api_nav_category_create'),
     path('api/nav/category-delete/', views.api_nav_category_delete, name='api_nav_category_delete'),
     path('api/nav/site-order/', views.nav_site_order, name='nav_site_order'),
+    path('api/nav/site-order/usage/', views.nav_site_order_usage, name='nav_site_order_usage'),
     path('api/nav/site-order/pin/', views.nav_site_pin, name='nav_site_pin'),
     path('api/nav/site-order/swap/', views.nav_site_swap, name='nav_site_swap'),
     # 单张卡片重绘:保存站点后原地换卡,不再整页刷新(2026-12-13)

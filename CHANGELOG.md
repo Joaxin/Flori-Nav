@@ -1,5 +1,13 @@
 # Changelog
 
+## 2026-12-22
+
+- 新增「把常用度顺序写入默认顺序」：设置 → 布局 → 卡片排序里，排序方式选「按常用度」后露出按钮；点击先弹站内确认框（写明会按点击次数从高到低重新编号、覆盖现有手工顺序、无法撤销、所有设备与访客页都按它显示），确认后才 `POST /api/nav/site-order/usage/`。成功后自动切回「默认顺序」并刷新页面。平时切「按常用度」仍只是本机视图（`localStorage.navSortMode`，不写库）；非默认排序下保存手工顺序仍被拦截，非 `usage` 时按钮隐藏。
+- 新端点 `/api/nav/site-order/usage/`：把每个显示分组（`category + subcat`）内未休眠站点按 `click_count` 降序编号 `order=1..N`，并列时沿用原显示顺序（现有 `order` 升序、空排最后 → 名称 → id），只写 `order` 一列；休眠站不参与也不清空，重复调用无变化时 `saved=0` 不写库，写完触发访客快照防抖刷新。配套 `navConfirm` 二次确认走 `navStarsUrls.usageOrder`（仅主人页渲染按钮），补中英词条。
+- 修复手机主屏 PWA 图标底部出现亮红「土地」条带：旧 PNG 实际是坏图（`pwa-192` 只画了左上角、`pwa-512` 底部 87px 透明、`pwa-maskable-512` 底部被填成纯红 `#FF0000`）。新增 `scripts/build_pwa_icons.py`，从 `BRAND_MARK_SVG` 用无头 Chromium 统一重导三张满幅品牌砖红 `#B23A2B` 不透明 RGB 方底（白色花枝居中；maskable 图案缩到 0.78 落在中心 80% 安全圆内），圆角交给系统蒙版去切。manifest 与 `apple-touch-icon` 的 PNG 链接带 `?v=` 版本戳防浏览器/CDN 吃旧图；`NavPwaTests` 新增像素级回归（四角砖红、无 alpha 通道、无 `#FF0000`、maskable 安全圆、白花图案存在）。
+- 移动端弹窗“闪一下”二轮加固（2026-12-21 那条 `978ecd1` 推送后真机实测仍闪）：入场动画 `uiModalIn` 只在桌面鼠标端（`hover:hover` + `pointer:fine` + 宽 ≥768px）启用，手机/触屏/减少动态一律 `animation:none`；手机端遮罩 `transition:none` 直接显隐；`.modal-content` / `.modal-dialog` 强制去掉 `backdrop-filter`（含主题皮肤），弹窗打开期间吸顶顶栏也停用毛玻璃改纯底色；吸底多选条让位由 `body:has(.modal.show)` 改成 `body.ui-modal-open` 类（`Modal.show` 同帧加类，避免 `:has()` 触发整页样式重算），新增 `test_modal_open_mobile_hardening_round2` 锁定以上规则。
+- 本轮回归：`python manage.py test nav` 1200 个测试通过（1 个跳过），`manage.py check`、迁移检查与改动 JS 的 `node --check` 均通过。
+
 ## 2026-12-21
 
 - 分类管理补齐空分类：设置 → 顺序整理新增「分类管理」面板，可直接新建一级分类、在任意一级/二级下新建二三级分类、改名、删除空分类；分类下仍有站点（含休眠）时会拦截并说明数量，不会误删站点。新增 `NavSubcategory` 模型（迁移 `0022`）与 `/api/nav/category-tree/`、`/api/nav/category-create/`、`/api/nav/category-delete/` 三个主人端点；新建首个分类不再整页刷新，空一级分类在主页面有明确空态提示。

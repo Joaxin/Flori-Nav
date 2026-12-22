@@ -31,7 +31,7 @@ from .views_nav_sites import (
     api_nav_hygiene, api_nav_category_unhide, api_nav_category_tree, api_nav_category_create,
     api_nav_category_delete, api_nav_site_tree, api_nav_site_card, nav_add,
     nav_category_order, nav_category_rename, nav_subcat_rename, nav_delete, nav_edit, nav_fetch_meta, nav_move,
-    nav_restore, nav_site_order, nav_site_pin, nav_site_swap, nav_sites,
+    nav_restore, nav_site_order, nav_site_order_usage, nav_site_pin, nav_site_swap, nav_sites,
 )  # noqa: F401
 from .views_nav_assets import (
     NAV_FAVICON_MAX_BYTES, api_nav_bing_bg, api_nav_bing_bg_raw, api_nav_favicon_localize,
