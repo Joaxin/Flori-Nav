@@ -26,6 +26,29 @@
         return String(cat.getAttribute('data-lazy-cat') || '');
     }
 
+    // 把骨架块铺成与真实卡片网格一致的占位卡（按剩余条数），避免加载完成时整块替换导致页面跳动。
+    function buildSkeletonGhosts() {
+        cats.forEach(function (cat) {
+            var sk = cat.querySelector('.nav-lazy-skeleton');
+            if (!sk) return;
+            var grid = sk.querySelector('.nav-lazy-skel-grid');
+            if (!grid) return;
+            var n = parseInt(sk.style.getPropertyValue('--lazy-n'), 10) || 0;
+            if (n <= 0) return;
+            var previewBox = cat.querySelector('.nav-lazy-preview .site-card-box');
+            var measured = previewBox ? Math.round(previewBox.getBoundingClientRect().height) : 0;
+            if (measured >= 24) grid.style.setProperty('--skel-h', measured + 'px');
+            var frag = document.createDocumentFragment();
+            for (var i = 0; i < n; i++) {
+                var card = document.createElement('div');
+                card.className = 'nav-lazy-skel-card';
+                frag.appendChild(card);
+            }
+            grid.appendChild(frag);
+        });
+    }
+    buildSkeletonGhosts();
+
     function bodyOf(cat) {
         return cat.querySelector('.cat-body');
     }
@@ -96,7 +119,7 @@
         // 卡片是 localStorage 星标、tooltip、拖拽等组件的动态节点：星标状态要补一次，
         // 其余交互都已委托在 document 上。过滤索引会按卡片数量变化自动重建。
         if (typeof window.navSyncStarButtons === 'function') {
-            try { window.navSyncStarButtons(); } catch (e) { /* 星标补状态失败不影响内容 */ }
+            try { window.navSyncStarButtons(); } catch (e) { console.warn('[nav-lazy] 星标状态补同步失败', e); }
         }
         // 如果当前已经有过滤词，补完的卡片也要进入过滤结果
         if (typeof window.navApplyFilter === 'function') {
@@ -104,7 +127,9 @@
             // 还有其它分类没拉完时不要每拉一块就全量过滤一遍：过滤入口自己会在
             // ensureAll 全部结束后重跑。这里只处理“最后一块/单块手动加载”的情况。
             var pendingOthers = !window.navLazy || !window.navLazy.hasPending();
-            if (input && input.value.trim() && pendingOthers) window.navApplyFilter();
+            if (input && input.value.trim() && pendingOthers) {
+                try { window.navApplyFilter(); } catch (e) { console.warn('[nav-lazy] 懒加载后补过滤失败', e); }
+            }
         }
         cat.dispatchEvent(new CustomEvent('nav:category-loaded', {
             bubbles: true,

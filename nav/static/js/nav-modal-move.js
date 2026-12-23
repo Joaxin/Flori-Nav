@@ -43,8 +43,13 @@
         handle.addEventListener('pointermove', function (e) {
             if (!on) return;
             var r = el.getBoundingClientRect();
+            var modal = el.closest ? el.closest('.modal') : null;
+            var keepInViewport = !!(modal && modal.hasAttribute('data-keep-in-viewport'));
+            var maxTop = keepInViewport
+                ? Math.max(EDGE, window.innerHeight - r.height - EDGE)
+                : Math.max(EDGE, window.innerHeight - TITLE_KEEP);
             el.style.left = clamp(ox + (e.clientX - sx), EDGE, Math.max(EDGE, window.innerWidth - r.width - EDGE)) + 'px';
-            el.style.top = clamp(oy + (e.clientY - sy), EDGE, Math.max(EDGE, window.innerHeight - TITLE_KEEP)) + 'px';
+            el.style.top = clamp(oy + (e.clientY - sy), EDGE, maxTop) + 'px';
         });
         function stop() { on = false; }
         handle.addEventListener('pointerup', stop);

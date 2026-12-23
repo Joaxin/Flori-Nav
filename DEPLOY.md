@@ -90,7 +90,7 @@ postgresql://user:pass@ep-xxx-pooler.ap-southeast-1.aws.neon.tech/flori_nav?sslm
 |---|---|---|---|
 | `DJANGO_SECRET_KEY` | 第 1.1 步生成的密钥 | ✅ 必填 | 不填且非 DEBUG 时直接报错 |
 | `DJANGO_DEBUG` | `False` | ✅ 必填 | 生产必须 False |
-| `DATABASE_URL` | 第 2.2 步复制的 pooler 连接串 | ✅ 建议填 | 不填会用 SQLite(Vercel 上不持久) |
+| `DATABASE_URL` | 第 2.2 步复制的 pooler 连接串 | ✅ 必填 | 不填构建直接失败(Vercel 上 SQLite 不持久) |
 | `NAV_WRITE_TOKEN` | 第 1.2 步生成的令牌 | ✅ 公网必填 | 主人写接口与页面身份令牌 |
 | `DJANGO_ALLOWED_HOSTS` | `.vercel.app` | ✅ 公网必填 | Django 子域通配符是**前导点** `.vercel.app`,不是 `*.vercel.app`;写错会导致自定义域名 400 |
 | `DJANGO_CSRF_TRUSTED_ORIGINS` | 留空即可 | 可选 | 自定义域名时才需要填 `https://你的域名` |
@@ -122,22 +122,14 @@ postgresql://user:pass@ep-xxx-pooler.ap-southeast-1.aws.neon.tech/flori_nav?sslm
 
 构建失败时看第 6 节的排查表。
 
-### 4.2 首次数据库迁移(必须做一次)
+### 4.2 数据库迁移(构建自动执行)
 
-**Vercel 构建不会自动执行 migrate**,第一次部署成功后需要手动建表。两种方式选一个:
-
-**方式 A —— 本地用 Vercel CLI(推荐)**
+`scripts/vercel_build.sh` 会在 collectstatic 之后校验 `DATABASE_URL` 并自动执行 `manage.py migrate --noinput`,正常情况下不需要再手动建表。如果构建日志里 migrate 失败,按第 6 节排查数据库连接;临时需要本地连 Neon 时也可以:
 
 ```bash
 vercel env pull .env.local     # 把 Vercel 环境变量拉到本地
 python manage.py migrate       # 连到 Neon 建表
 ```
-
-> 这会生成本地 `.env.local`,它不在代码仓库里(被 `.gitignore` 忽略),不算改动代码。`DATABASE_URL` 会从 Vercel 拉下来,所以 migrate 连的就是线上 Neon 库。
-
-**方式 B —— 不装 CLI 的话**
-
-在 Neon 控制台的 SQL Editor 里手工执行 `nav/migrations/` 下的 SQL——较繁琐,一般不推荐。
 
 ### 4.3 生成访客快照(可选)
 
@@ -291,6 +283,6 @@ python manage.py export_nav_public
 - [ ] Neon 项目已建,复制的是带 `-pooler` 的 Connection string
 - [ ] `DATABASE_URL` 填入 Vercel
 - [ ] 部署成功(构建无 `AppRegistryNotReady` 等错误)
-- [ ] 已执行 `python manage.py migrate`
+- [ ] 构建日志中 `migrate` 步骤成功(无待执行迁移)
 - [ ] 访客页能看到数据
 - [ ] `?nav_token=` 能进主人态,写接口能写进 Neon

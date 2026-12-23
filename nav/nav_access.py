@@ -30,7 +30,8 @@ from nav.textfmt import tidy_description
 
 from config.middleware import (
     NAV_WRITE_TOKEN_COOKIE, NAV_WRITE_TOKEN_HEADER, NAV_WRITE_TOKEN_MAX_AGE,
-    NAV_WRITE_TOKEN_QUERY, _nav_write_token, _token_eq,
+    NAV_WRITE_TOKEN_QUERY, _client_ip, _nav_write_token, _token_eq,
+    clear_login_fails, login_rate_limited, record_login_fail,
 )
 from .views_nav_base import NAV_SEARCH_ENGINES
 
@@ -253,6 +254,10 @@ def nav_login(request):
         # 没配令牌 = 本来就不分角色,告诉前端"重新打开就是自用版",别让人以为密码错了
         return JsonResponse({'status': 'ok', 'owner': True, 'token_required': False})
 
+    client_ip = _client_ip(request)
+    if login_rate_limited(client_ip):
+        return JsonResponse({'status': 'error', 'message': '密码尝试次数过多，请稍后再试'}, status=429)
+
     supplied = ''
     if 'application/json' in (request.content_type or ''):
         try:
@@ -267,7 +272,9 @@ def nav_login(request):
     if not supplied:
         return JsonResponse({'status': 'error', 'message': '请输入访问密码'}, status=400)
     if not _token_eq(supplied, token):
+        record_login_fail(client_ip)
         return JsonResponse({'status': 'error', 'message': '密码不对'}, status=403)
+    clear_login_fails(client_ip)
 
     response = JsonResponse({'status': 'ok', 'owner': True})
     response.set_cookie(NAV_WRITE_TOKEN_COOKIE, token,

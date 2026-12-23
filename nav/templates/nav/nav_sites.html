@@ -454,10 +454,13 @@ document.documentElement.classList.add('nav-guest-mode');
             </div>
             <div class="nav-lazy-more">先显示前 {{ group.preview_count }} 个，正在加载剩余 {{ group.preview_remaining }} 个…</div>
             {% endif %}
-            <div class="nav-lazy-skeleton" role="status" aria-live="polite" style="--lazy-n:{{ group.count }}">
-                <span class="nav-lazy-spinner" aria-hidden="true"></span>
-                <span class="nav-lazy-text">正在加载「{{ group.category }}」…</span>
-                <span class="text-muted small">{{ group.count }} 个站点</span>
+            <div class="nav-lazy-skeleton" role="status" aria-live="polite" style="--lazy-n:{% if group.preview_sites %}{{ group.preview_remaining }}{% else %}{{ group.count }}{% endif %}">
+                <div class="nav-lazy-skel-grid" aria-hidden="true"></div>
+                <span class="nav-lazy-skel-status">
+                    <span class="nav-lazy-spinner" aria-hidden="true"></span>
+                    <span class="nav-lazy-text">正在加载「{{ group.category }}」…</span>
+                    <span class="text-muted small">{{ group.count }} 个站点</span>
+                </span>
             </div>
             {% else %}
             {% include 'nav/components/_nav_category_body.html' with group=group cat_no=forloop.counter %}
@@ -788,6 +791,7 @@ document.documentElement.classList.add('nav-guest-mode');
     {# 星标/过滤/拖拽 JS 拆到 static/js/stars-filter.js(第五刀);必须先于 pet.js 加载(pet.js ready 取 window.navLsGet) #}
     {% load static %}<script id="navStarsUrls" type="application/json">{"move": "{% url 'api_nav_move' %}", "siteOrder": "{% url 'nav_site_order' %}", "usageOrder": "{% url 'nav_site_order_usage' %}", "categoryOrder": "{% url 'nav_category_order' %}", "categoryRename": "{% url 'nav_category_rename' %}", "subcatRename": "{% url 'nav_subcat_rename' %}"}</script>
     <script src="{% static 'js/nav-store.js' %}?v={{ static_version }}"></script>
+    <script src="{% static 'js/nav-viewport.js' %}?v={{ static_version }}"></script>
     {# 足迹热力图 / 整包备份(2026-11-20):都只读写本机(navStore),不碰服务端 #}
     <script src="{% static 'js/footprint.js' %}?v={{ static_version }}"></script>
     <script type="text/plain" data-nav-lazy="{% static 'js/nav-backup.js' %}?v={{ static_version }}"></script>

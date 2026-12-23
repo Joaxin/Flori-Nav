@@ -631,7 +631,7 @@ class NavCategoryOrderTests(TestCase):
         from .models import NavCategory
         self._post_json('nav_category_order', {'order': ['我的收藏', '内置网站']})
         payload = json.loads(self.client.get(reverse('nav_export')).content)
-        self.assertEqual(11, payload['version'])
+        self.assertEqual(12, payload['version'])
         self.assertEqual([{'name': '我的收藏', 'hidden': False}, {'name': '内置网站', 'hidden': False}],
                          payload['category_order'])
         NavCategory.objects.all().delete()
@@ -776,7 +776,7 @@ class NavSiteOrderTests(TestCase):
         a, b, c = self.sites
         self._post_json('nav_site_order', {'order': [c.id, b.id, a.id]})
         payload = json.loads(self.client.get(reverse('nav_export')).content)
-        self.assertEqual(11, payload['version'])
+        self.assertEqual(12, payload['version'])
         orders = {s['url']: s.get('order') for s in payload['sites']}
         self.assertEqual([1, 2, 3], [orders['https://s3.example'], orders['https://s2.example'],
                                      orders['https://s1.example']])
@@ -1516,7 +1516,7 @@ class NavTagsTests(TestCase):
         payload = json.loads(self.client.get(reverse('nav_export')).content)
         item = next(s for s in payload['sites'] if s['url'] == 'https://r.example')
         self.assertEqual(['设计素材', '免费'], item['tags'])
-        self.assertEqual(11, payload['version'])
+        self.assertEqual(12, payload['version'])
         NavSite.objects.filter(url='https://r.example').delete()
         upload = SimpleUploadedFile('nav.json', json.dumps(payload, ensure_ascii=False).encode('utf-8'),
                                     content_type='application/json')
@@ -2406,16 +2406,23 @@ class NavLazyCategoryBodyTests(TestCase):
 
     @override_settings(NAV_LAZY_MIN_SITES=5, NAV_LAZY_INITIAL_SITES=3)
     def test_lazy_skeleton_carries_count_for_height(self):
-        """骨架必须带 --lazy-n(2026-12-05):固定 76px 高会让 IntersectionObserver
-        一屏抓住 5~6 个分类,2000 站时首屏一次拉 1300+ 张卡。"""
+        """骨架必须带 --lazy-n 并按卡片网格铺出占位(2026-12-23):
+        以前单条骨架高度 clamp(...,180px) 封顶,加载完整块替换时下方内容被顶走;
+        现在按 --lazy-n 生成卡片占位,高度跟真实卡片一致。"""
         self._sites('Alpha', 4)
         self._sites('Beta', 4)
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         self.assertIn('--lazy-n:', html)
+        self.assertIn('nav-lazy-skel-grid', html)
         css = static_text('css/nav-sites.css')
-        self.assertIn('var(--lazy-n', css)
-        self.assertIn('clamp(76px, calc(var(--lazy-n, 8) * 25px), 180px)', css)
-        self.assertIn('clamp(76px, calc(var(--lazy-n, 8) * 136px), 168px)', css)
+        self.assertIn('.nav-lazy-skel-grid', css)
+        self.assertIn('.nav-lazy-skel-card', css)
+        self.assertIn('var(--skel-h', css)
+        self.assertNotIn('clamp(76px, calc(var(--lazy-n, 8) * 25px), 180px)', css)
+        self.assertNotIn('clamp(76px, calc(var(--lazy-n, 8) * 136px), 168px)', css)
+        js = static_text('js/nav-lazy.js')
+        self.assertIn('buildSkeletonGhosts', js)
+        self.assertIn('nav-lazy-skel-card', js)
 
 
 class NavLinkIndexApiTests(TestCase):

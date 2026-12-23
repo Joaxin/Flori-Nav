@@ -12,12 +12,15 @@
     function findModal(el) { return el.closest('.modal'); }
     function findOffcanvas(el) { return el.closest('.offcanvas-md, .offcanvas'); }
 
-    let backdropEl = null, backdropCount = 0, modalOpenCount = 0;
+    let backdropEl = null, backdropTimer = 0, backdropCount = 0, modalOpenCount = 0;
+    function backdropFadeMs() {
+        return (window.matchMedia && window.matchMedia('(max-width: 767.98px), (pointer: coarse)').matches) ? 0 : 200;
+    }
     function showBackdrop() {
+        // 快速重开时复用还没淡出完的旧遮罩，避免页面上短暂叠出两层遮罩。
+        if (backdropTimer) { clearTimeout(backdropTimer); backdropTimer = 0; }
         if (!backdropEl) {
             backdropEl = document.createElement('div');
-            // 2026-12-21:打开时直接带 show 挂上,和弹窗同帧变暗;原先先 fade 再等下一帧加 show,
-            // 弹窗内容已经半透明淡入而遮罩还没暗下来,移动端看起来就是整窗闪一下。
             backdropEl.className = 'ui-backdrop show';
             // 点遮罩 = 关闭最上层浮层。缺这一条时:点外部抽屉不关,但透明遮罩留在页面上,
             // 之后所有点击都被它吃掉 —— 表现就是"设置打不开/页面点不动"(2026-11-12 实测)。
@@ -31,8 +34,14 @@
                 if (off) Offcanvas.getOrCreateInstance(off).hide();
             });
             document.body.appendChild(backdropEl);
-            lockScroll();
         }
+        const firstForThisLock = backdropCount === 0;
+        if (backdropEl.isConnected) backdropEl.style.transition = 'none';
+        backdropEl.style.pointerEvents = '';
+        backdropEl.classList.remove('fade');
+        backdropEl.classList.add('show');
+        if (backdropEl.isConnected) { void backdropEl.offsetWidth; backdropEl.style.transition = ''; }
+        if (firstForThisLock) lockScroll();
         backdropCount += 1;
     }
     /* 锁定页面滚动时把滚动条占的宽度补回 body(2026-11-12)。
@@ -63,11 +72,22 @@
     function hideBackdrop() {
         backdropCount = Math.max(0, backdropCount - 1);
         if (backdropCount === 0 && backdropEl) {
-            const b = backdropEl; backdropEl = null;
+            const b = backdropEl;
             unlockScroll();
             b.classList.add('fade');
             b.classList.remove('show');
-            setTimeout(() => b.remove(), 200);
+            b.style.pointerEvents = 'none';
+            if (backdropTimer) clearTimeout(backdropTimer);
+            const ms = backdropFadeMs();
+            const remove = function () {
+                backdropTimer = 0;
+                if (backdropEl === b && backdropCount === 0) {
+                    backdropEl = null;
+                    b.remove();
+                }
+            };
+            if (ms <= 0) remove();
+            else backdropTimer = setTimeout(remove, ms);
         }
     }
     // ESC 逐层出栈:旧实现只有单个全局处理器,后开的弹窗会覆盖前一个的,
@@ -93,13 +113,17 @@
             // 对「新合成层 + transform 动画」容易白闪/掉帧重绘,弹窗与遮罩改为同一帧直接出现、完全不做动画。
             '@media (prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) and (min-width: 768px) {' +
             '  .modal.show .modal-content { animation: uiModalIn .18s cubic-bezier(0.23, 1, 0.32, 1); }' +
+            '  .modal.closing .modal-content { animation: uiModalOut .18s cubic-bezier(0.4, 0, 0.2, 1) forwards; }' +
             '}' +
             '@media (prefers-reduced-motion: reduce), (hover: none), (pointer: coarse), (max-width: 767.98px) {' +
             '  .modal.show .modal-content { animation: none; }' +
+            '  .modal.closing .modal-content { animation: none; }' +
             '}' +
+            '.modal.closing, .modal.closing .modal-content { pointer-events: none !important; }' +
             // 2026-12-21:入场只做 6px 轻抬升,不再从 opacity:0 淡入——遮罩已同帧变暗,
             // 避免移动端低帧率下第一帧透明、下一帧直接全显的“闪一下”观感。
-            '@keyframes uiModalIn { from { transform: translateY(6px); } to { transform: none; } }';
+            '@keyframes uiModalIn { from { transform: translateY(6px); } to { transform: none; } }' +
+            '@keyframes uiModalOut { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(6px); } }';
         document.head.appendChild(st);
     })();
 
@@ -127,7 +151,6 @@
         // 2026-11-28:宠物设置窗要自己守 max-width/max-height(拖拽缩放也不能越界),
         // 用 data-keep-max-width 标记后这里不把 max-width 置 none。
         const keepMaxWidth = modalEl.hasAttribute('data-keep-max-width');
-        const keepInViewport = modalEl.hasAttribute('data-keep-in-viewport');
         dialog._uiKeepMaxWidth = keepMaxWidth;
         const cap = parseFloat(getComputedStyle(dialog).maxWidth);
         if (cap > 0 && !keepMaxWidth) {
@@ -141,20 +164,20 @@
         // .modal-content),而原生 resize 抓手属于 dialog 本身 —— 不改成 auto,右下角
         // 能看见斜纹却怎么也拖不动(2026-11-18 用户实测"拖拽大小没反应")。
         dialog.style.pointerEvents = 'auto';
-        let dx = 0, dy = 0, sx = 0, sy = 0, dragging = false;
+        // 标题栏拖动/缩放统一交给 nav-modal-move.js（pointer events + left/top + 缩放角），
+        // 这里只保留弹窗初始宽度和双击标题栏复位，避免两套拖拽同时改 transform 与 left/top。
         const header = dialog.querySelector('.modal-header');
         if (header) {
-            header.style.cursor = 'move';
             header.style.userSelect = 'none';
-            header.addEventListener('mousedown', function (ev) {
-                if (ev.button !== 0) return;
-                if (ev.target.closest('.btn, .btn-close, input, select, textarea, a, label')) return;
-                dragging = true; sx = ev.clientX - dx; sy = ev.clientY - dy;
-                ev.preventDefault();
-            });
             header.addEventListener('dblclick', function (ev) {
                 if (ev.target.closest('.btn, .btn-close, input, select, textarea, a, label')) return;
-                dx = 0; dy = 0; dialog.style.transform = '';
+                dialog.style.transform = '';
+                dialog.style.left = '';
+                dialog.style.top = '';
+                dialog.style.right = '';
+                dialog.style.bottom = '';
+                dialog.style.margin = '';
+                dialog.style.maxHeight = dialog.querySelector('.nav-resize-corner') ? 'calc(100vh - 24px)' : '';
                 if (dialog._uiKeepMaxWidth) {
                     // 宠物设置:宽高都回到 CSS 默认档,别只复位宽度留下一个手拉的高度
                     dialog.style.width = '';
@@ -164,32 +187,22 @@
                 }
             });
         }
-        document.addEventListener('mousemove', function (ev) {
-            if (!dragging) return;
-            const r = dialog.getBoundingClientRect();
-            if (keepInViewport) {
-                // 整窗留在视口内:用未位移的基准位置算允许的 transform 范围。
-                const baseLeft = r.left - dx, baseTop = r.top - dy;
-                const minDx = 8 - baseLeft;
-                const maxDx = Math.max(minDx, window.innerWidth - r.width - 8 - baseLeft);
-                const minDy = 8 - baseTop;
-                const maxDy = Math.max(minDy, window.innerHeight - r.height - 8 - baseTop);
-                dx = Math.min(Math.max(ev.clientX - sx, minDx), maxDx);
-                dy = Math.min(Math.max(ev.clientY - sy, minDy), maxDy);
-            } else {
-                dx = Math.min(Math.max(ev.clientX - sx, -r.left - r.width + 80), Math.max(0, window.innerWidth - r.left - 80));
-                dy = Math.min(Math.max(ev.clientY - sy, 52 - r.top), Math.max(0, window.innerHeight - r.top - 40));
-            }
-            dialog.style.transform = 'translate(' + dx + 'px,' + dy + 'px)';
-        });
-        document.addEventListener('mouseup', function () { dragging = false; });
     }
     const Modal = function (el, config) {
         this._el = typeof el === 'string' ? document.querySelector(el) : el;
         this._static = !!(config && config.backdrop === 'static');
     };
+    function canAnimateModal() {
+        return !!(window.matchMedia && window.matchMedia(
+            '(prefers-reduced-motion: no-preference) and (hover: hover) and (pointer: fine) and (min-width: 768px)'
+        ).matches);
+    }
     Modal.prototype.show = function () {
         const el = this._el;
+        // 关闭淡出途中重新打开:取消收尾定时器,继续用同一个弹窗
+        if (el._uiHideTimer) { clearTimeout(el._uiHideTimer); el._uiHideTimer = 0; }
+        el.classList.remove('closing');
+        el.style.pointerEvents = '';
         if (el.classList.contains('show')) return;   // 已显示:重复 show 不重复计数/不加遮罩
         uiSound('open');
         uiFire(el, 'show.bs.modal');
@@ -213,12 +226,19 @@
         uiSound('close');
         uiFire(el, 'hide.bs.modal');
         el.classList.remove('show');
-        el.style.display = 'none';
+        el.classList.add('closing');
         modalOpenCount = Math.max(0, modalOpenCount - 1);   // 叠开的另一个弹窗还在时不能解锁 body 滚动
         if (modalOpenCount === 0) document.body.classList.remove('ui-modal-open');
         if (!this._static) hideBackdrop();
         offEsc(this._escCb);
-        uiFire(el, 'hidden.bs.modal');
+        const finishHide = function () {
+            if (el._uiHideTimer) { clearTimeout(el._uiHideTimer); el._uiHideTimer = 0; }
+            el.classList.remove('closing');
+            if (!el.classList.contains('show')) el.style.display = 'none';
+            uiFire(el, 'hidden.bs.modal');
+        };
+        if (canAnimateModal()) el._uiHideTimer = setTimeout(finishHide, 180);
+        else finishHide();
     };
     Modal.getInstance = function (el) {
         const el2 = typeof el === 'string' ? document.querySelector(el) : el;

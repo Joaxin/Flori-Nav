@@ -1,5 +1,5 @@
 {% load static %}<!DOCTYPE html>
-<html lang="{{ nav_lang_code|default:'zh-CN' }}" data-nav-lang="{{ nav_lang|default:'zh' }}" data-bs-theme="light">
+<html lang="{{ nav_lang_code|default:'zh-CN' }}" data-nav-lang="{{ nav_lang|default:'zh' }}" data-bs-theme="light" class="nav-theme-freeze">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
@@ -87,6 +87,18 @@
                 syncThemeColor();
             }
             apply(read());
+            // 极光皮肤本身是常驻深色:在 head 里同步预置深色底,避免 body 末尾 theme.js 执行前先闪一帧白底。
+            try {
+                var bootTheme = localStorage.getItem('navTheme');
+                // 含已退役的 ocean/candy/glass（theme.js 里会迁到极光），别等 body 末尾迁移时再变深
+                if (bootTheme === 'aurora' || bootTheme === 'ocean' || bootTheme === 'candy' || bootTheme === 'glass') {
+                    document.documentElement.setAttribute('data-bs-theme', 'dark');
+                    document.documentElement.style.backgroundColor = '#0a0f1e';
+                    document.documentElement.style.colorScheme = 'dark';
+                }
+            } catch (e) {}
+            // 主题切换/首次应用期间先禁用过渡,theme.js 应用完主题后会尽早移除;这里留一个兜底防止脚本异常导致永久禁用。
+            setTimeout(function () { document.documentElement.classList.remove('nav-theme-freeze'); }, 1500);
             // 供 nav-sites.js 的「明暗」快捷档调用
             window.navSetColorMode = apply;
             if (mq) {
@@ -103,6 +115,49 @@
     <link rel="stylesheet" href="{% static 'css/tailwind.gen.css' %}?v={{ static_version }}">
 </head>
 <body>
+    <script>
+        // 壁纸首屏预置:在 body 解析起点同步读本机标记,把壁纸/遮罩状态和背景先铺上,
+        // 避免等 body 末尾 theme.js 执行后才出现壁纸、整页先白再压暗。自定义背景只有 IndexedDB 里的大图时,
+        // 先用取色缓存的主色垫底,等 theme.js 回填图片后由 #navWallLayer 淡入。
+        (function () {
+            function read(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+            var last = read('navBgLast');
+            if (!last) return;
+            var body = document.body, root = document.documentElement;
+            function setBg(url) {
+                if (!url) return;
+                var safe = String(url).replace(/"/g, '%22').replace(/[\r\n]/g, '');
+                body.style.setProperty('background-image', 'url("' + safe + '")', 'important');
+                body.style.setProperty('background-size', 'cover', 'important');
+                body.style.setProperty('background-position', 'center', 'important');
+                body.style.setProperty('background-attachment', 'fixed', 'important');
+            }
+            function cachedPaletteColor() {
+                try {
+                    var p = JSON.parse(read('navWallPalette') || 'null');
+                    var c = p && p.colors && p.colors[0];
+                    return (c && /^#[0-9a-fA-F]{3,8}$/.test(c)) ? c : '';
+                } catch (e) { return ''; }
+            }
+            body.dataset.navWall = '1';
+            if (last === 'custom') {
+                var localCustom = read('navCustomBg');
+                if (localCustom) { setBg(localCustom); return; }
+                var pal = cachedPaletteColor();
+                if (pal) {
+                    body.style.backgroundColor = pal;
+                    root.style.backgroundColor = pal;
+                }
+                return;
+            }
+            var src = null;
+            try { src = JSON.parse(read('navBgSource') || 'null'); } catch (e) { src = null; }
+            if (src && src.type === 'bing' && src.url) setBg(src.url);
+            else if (src && src.type === 'random') { setBg(last); window.__navBootWallSrc = last; }
+            else if (/^(https?:|data:|blob:)/.test(last)) setBg(last);
+            else { delete body.dataset.navWall; }
+        })();
+    </script>
     {# 背景特效层：固定在最底(z-index:-1),不吃点击；每个主题靠 body 上的 --fx-* 变量换效果 #}
     <div class="nav-fx" aria-hidden="true"></div>
     <!-- 独立顶部条：点品牌即返回主页；全部工具控件收在 .nav-bar 里(样式见 nav-sites.css「顶栏」一节) -->

@@ -5,6 +5,22 @@ jQuery(function ($) {
     const csrf = window.navCsrf, showToast = window.navToast;
     const siteMap = window.siteMap;
     const IE_URLS = JSON.parse(document.getElementById('navIeUrls').textContent);
+
+    // 读文本文件:先按 UTF-8 严格解码,失败再回退 GBK(Windows 导出的旧书签常见 GBK),
+    // 避免中文书签导入后变乱码。
+    function readTextAuto(file) {
+        return new Promise(function(resolve, reject) {
+            const reader = new FileReader();
+            reader.onload = function() {
+                const buf = reader.result;
+                try { resolve(new TextDecoder('utf-8', {fatal: true}).decode(buf)); return; } catch (e) {}
+                try { resolve(new TextDecoder('gbk').decode(buf)); return; } catch (e2) {}
+                resolve(new TextDecoder('utf-8').decode(buf));
+            };
+            reader.onerror = function() { reject(reader.error || new Error('read failed')); };
+            reader.readAsArrayBuffer(file);
+        });
+    }
     // 导出 JSON(直接下载)
     $('#navExportBtn').on('click', function() {
         window.location.href = IE_URLS.export;
@@ -37,10 +53,9 @@ jQuery(function ($) {
     });
     let bmJsonFile = null;      // 非空 = 当前预览是 JSON 文件(确认时原样上传,工具不进勾选)
     function navJsonPreview(file) {
-        const reader = new FileReader();
-        reader.onload = function() {
+        readTextAuto(file).then(function(text) {
             let data;
-            try { data = JSON.parse(String(reader.result || '')); }
+            try { data = JSON.parse(String(text || '')); }
             catch (e) { showToast('这不是合法的 JSON 导出文件'); return; }
             if (!data || !Array.isArray(data.sites)) {
                 showToast('格式不对:要的是含 sites 数组的导航 JSON'); return;
@@ -64,14 +79,13 @@ jQuery(function ($) {
             $('#bmModalTitle').html('<i class="fas fa-file-import me-2 acc-ico"></i>导入 JSON 预览 '
                 + '<small class="text-muted fw-normal fs-6">确认后原样入库,工具 ' + ((data.tools || []).length) + ' 个随文件一起导入</small>');
             $('#bmSummary').html('共 ' + data.sites.length + ' 个站点:新增 ' + added + ',已存在 ' + exists
-                + '(已选 <b id="bmSelCount">' + bmItems.length + '</b> 条)');
+                + '(JSON 文件按整包导入)');
             bmRenderRows(rows);
             $('#bmImportConfirm').prop('disabled', bmItems.length === 0);
             $('#bmMetaWrap').addClass('d-none');   // JSON 恢复走原文件,不提供抓简介/合并
             $('#bmMergeWrap').addClass('d-none');
             bootstrap.Modal.getOrCreateInstance(document.getElementById('bookmarkModal')).show();
-        };
-        reader.readAsText(file);
+        }).catch(function() { showToast('读取文件失败'); });
     }
     function _legacy_json_import(file, wipe) {
         const fd = new FormData();
@@ -115,17 +129,18 @@ jQuery(function ($) {
     let bmMergeOn = true;      // 同域名合并为一个站点(其余作为子网页)
     let bmDescEls = {};        // 预览行里显示简介的节点,抓取完原地刷新
     let bmMetaHits = 0;
-    // 网址归一化(与后端 _normalize_nav_url 同效果):去空白、小写、补 https://、去结尾斜杠
+    // 网址归一化:去空白、补 https://、只把 scheme/host 转小写(路径/参数大小写敏感,不能整串小写)、去结尾斜杠
     function navBmNormalize(u) {
-        u = String(u || '').trim().toLowerCase();
+        u = String(u || '').trim();
         if (!u) return '';
-        if (!/^https?:\/\//.test(u)) u = 'https://' + u;
-        return u.replace(/\/+$/, '');
+        if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
+        const m = u.match(/^(https?):\/\/([^\/?#]*)(.*)$/i);
+        if (!m) return u.replace(/\/+$/, '');
+        return (m[1].toLowerCase() + '://' + m[2].toLowerCase() + (m[3] || '')).replace(/\/+$/, '');
     }
     function navBmReadFile(file) {
-        const reader = new FileReader();
-        reader.onload = () => navBmOpen(String(reader.result || ''));
-        reader.readAsText(file);
+        readTextAuto(file).then(function(text) { navBmOpen(String(text || '')); })
+            .catch(function() { showToast('读取文件失败'); });
     }
     // 解析收藏夹 HTML：根 DL → 递归 DT；H3=文件夹（1层大类、2层小分类、3层+拼 ' / '），A=书签；书签栏容器层不占层级。
     function bmIsToolbarFolder(h3) {
@@ -395,7 +410,7 @@ jQuery(function ($) {
                     .attr('data-idx', r.idx).appendTo($line);
             }
             // 列宽固定比例/固定像素:各行列边界对齐,不会因名字长短把分类列顶得前后不一
-            $('<span class="text-truncate" style="flex:0 0 22%" title="' + (r.name || '') + '">').text(r.name || '(无名)').appendTo($line);
+            $('<span class="text-truncate" style="flex:0 0 22%">').attr('title', r.name || '').text(r.name || '(无名)').appendTo($line);
             $('<span class="text-truncate text-muted" style="flex:1 1 auto;min-width:0">').text(r.url).appendTo($line);
             $('<span class="text-truncate text-muted" style="flex:0 0 96px">')
                 .text((r.cat || '') + (r.sub ? ' / ' + r.sub : ''))

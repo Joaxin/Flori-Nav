@@ -30,6 +30,14 @@ jQuery(function ($) {
     // ===== 壁纸取色(壁纸主题色):canvas 量化出 5 个主色,喂进主题色系统 =====
     // 可取色源:本机上传(dataURL)/picsum(带 CORS)/必应(走同源代理端点);跨域无 CORS 的图会 onerror 静默跳过
     const WALL_PALETTE_KEY = 'navWallPalette';
+    // 主题切换/首屏应用期间临时禁用颜色过渡,避免 250ms 过渡把整页主题变化放大成渐变闪烁。
+    var themeFreezeTimer = 0;
+    function navFreezeThemeTransitions() {
+        var root = document.documentElement;
+        root.classList.add('nav-theme-freeze');
+        clearTimeout(themeFreezeTimer);
+        themeFreezeTimer = setTimeout(function () { root.classList.remove('nav-theme-freeze'); }, 90);
+    }
     function navWallSrc() {
         const last = localStorage.getItem('navBgLast');
         if (last === 'custom') return customBgNow();
@@ -329,6 +337,7 @@ jQuery(function ($) {
         $('#navCustomSkinJsonInput').val('');
     }
     function navApplyTheme(t) {
+        navFreezeThemeTransitions();
         if (t && t !== 'default') document.body.dataset.navTheme = t;
         else delete document.body.dataset.navTheme;
         // 极光是暗色系:在 body 上声明 data-bs-theme 让 Bootstrap 变量整体转暗;其余皮肤跟随站点明暗
@@ -336,17 +345,25 @@ jQuery(function ($) {
         else delete document.body.dataset.bsTheme;
         // 背景画布:自定义上传 > 背景图源(随机/必应) > 主题默认;全部 !important 内联压过主题声明
         let custom = null, bgSource = null;
+        let lastWall = '';
         try {
             custom = customBgNow();
             bgSource = JSON.parse(localStorage.getItem('navBgSource') || 'null');
+            lastWall = localStorage.getItem('navBgLast') || '';
         } catch (e) {}
+        // 自定义背景存在 IndexedDB 里,首次应用时可能还没回填完;此时保留壁纸态和预铺底色,别把标记清掉。
+        const pendingCustom = !custom && lastWall === 'custom' && !!window.navStore;
+        const bootRandom = window.__navBootWallSrc;
+        const randomUrl = (bootRandom && /^https:\/\/picsum\.photos\//.test(bootRandom))
+            ? bootRandom : 'https://picsum.photos/seed/' + Date.now() + '/1920/1080';
         const bgExtract = custom ? 'custom'
-            : (bgSource && bgSource.type === 'random') ? 'https://picsum.photos/seed/' + Date.now() + '/1920/1080'
+            : (bgSource && bgSource.type === 'random') ? randomUrl
             : (bgSource && bgSource.type === 'bing' && bgSource.url)
                 ? THEME_URLS.bingRaw + '?v=' + navBgFingerprint(bgSource.url) : '';
         const bgUrl = custom ? 'url("' + custom + '")'
             : (bgSource && bgSource.type === 'random') ? 'url("' + bgExtract + '")'
             : (bgSource && bgSource.type === 'bing' && bgSource.url) ? 'url("' + bgSource.url + '")' : '';
+        window.__navBootWallSrc = null;
         ['background-image', 'background-size', 'background-position', 'background-attachment'].forEach(function(prop) {
             document.body.style.removeProperty(prop);
         });
@@ -356,12 +373,34 @@ jQuery(function ($) {
             document.body.style.setProperty('background-position', 'center', 'important');
             document.body.style.setProperty('background-attachment', 'fixed', 'important');
             document.body.dataset.navWall = '1';   // 壁纸激活:CSS 据此给目录/时钟加可读性处理
+            document.documentElement.style.removeProperty('background-color');
             try { localStorage.setItem('navBgLast', bgExtract); } catch (e) {}
+        } else if (pendingCustom) {
+            // 先保留首屏预铺的底色/壁纸态,等 IDB 回填后本函数会再次执行并铺上图片
+            document.body.dataset.navWall = '1';
+            try {
+                const pal = JSON.parse(localStorage.getItem(WALL_PALETTE_KEY) || 'null');
+                const c = pal && pal.colors && pal.colors[0];
+                if (c && /^#[0-9a-fA-F]{3,8}$/.test(c)) document.body.style.backgroundColor = c;
+            } catch (e) {}
         } else {
             delete document.body.dataset.navWall;
+            document.body.style.removeProperty('background-color');
+            document.documentElement.style.removeProperty('background-color');
             try { localStorage.removeItem('navBgLast'); } catch (e) {}
         }
-        $('#navWallLayer').css('background-image', bgUrl || 'none').toggle(!!bgUrl);   // 可模糊壁纸层同步
+        const $wallLayer = $('#navWallLayer').css('background-image', bgUrl || 'none');
+        if (bgUrl) {
+            $wallLayer.toggle(true);
+            if (!document.body.classList.contains('nav-wall-loaded')) {
+                void $wallLayer[0].offsetWidth;   // 先让 opacity:0 的层参与一次布局,自定义背景回填后才能淡入
+                document.body.classList.add('nav-wall-loaded');
+            }
+        } else {
+            document.body.classList.remove('nav-wall-loaded');
+            $wallLayer.toggle(false);
+        }
+        if (!pendingCustom) document.documentElement.style.removeProperty('color-scheme');
         navApplyWallTweaks();   // 遮罩浓度/模糊度/预览同步(蒸馏 Edge 壁纸设置)
         $('#navThemeGroup .btn').each(function() {
             const on = String($(this).data('nav-theme')) === (t || 'default');
@@ -649,7 +688,14 @@ jQuery(function ($) {
     // 自定义倒计时(localStorage navCountdowns:[{id,title,date:'YYYY-MM-DD'}])
     const navCdKey = 'navCountdowns';
     function navCdLoad() { try { return JSON.parse(localStorage.getItem(navCdKey)) || []; } catch (e) { return []; } }
-    function navCdSave(list) { localStorage.setItem(navCdKey, JSON.stringify(list)); }
+    function navCdSave(list) {
+        try { localStorage.setItem(navCdKey, JSON.stringify(list)); return true; }
+        catch (e) {
+            if (typeof showToast === 'function') showToast('保存失败：本机存储空间不足或不可用');
+            else if (window.navToast) window.navToast('保存失败：本机存储空间不足或不可用');
+            return false;
+        }
+    }
     function navRenderCountdowns() {
         const box = document.getElementById('navCdBox');
         if (!box) return;
@@ -677,7 +723,7 @@ jQuery(function ($) {
             const $row = $('<div class="d-flex justify-content-between align-items-center gap-2 mb-1">');
             $('<span class="text-truncate">').text(c.title + ' · ' + c.date).appendTo($row);
             $('<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1" title="删除"><i class="fas fa-times"></i>')
-                .on('click', function() { navCdSave(navCdLoad().filter(x => x.id !== c.id)); navRenderCdManager(); navRenderCountdowns(); })
+                .on('click', function() { if (!navCdSave(navCdLoad().filter(x => x.id !== c.id))) return; navRenderCdManager(); navRenderCountdowns(); })
                 .appendTo($row);
             $row.appendTo($l);
         });
@@ -690,7 +736,7 @@ jQuery(function ($) {
         if (list.length >= 8) { showToast('最多 8 个倒计时'); return; }
         if (list.some(c => c.date === date)) { showToast('该日期已有倒计时'); return; }
         list.push({id: Date.now(), title: title.slice(0, 20), date: date});
-        navCdSave(list);
+        if (!navCdSave(list)) return;
         $('#navCdTitle').val('');
         navRenderCdManager();
         navRenderCountdowns();
@@ -711,7 +757,8 @@ jQuery(function ($) {
         navTickClock();
     });
     navTickClock();
-    setInterval(navTickClock, 30000);
+    const clockTimer = setInterval(navTickClock, 30000);
+    window.addEventListener('pagehide', function (ev) { if (!ev.persisted) clearInterval(clockTimer); });
 
     // 对外暴露(主脚本调用点:时钟开关 apply/UI 模式/壁纸滑杆/取色按钮——见文件头)
     window.navApplyTheme = navApplyTheme;

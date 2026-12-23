@@ -192,11 +192,20 @@
             if (composing || (e.originalEvent && e.originalEvent.isComposing)) return;
             sync(this.value);
         });
+        var blurHideTimer = 0;
         // 重新聚焦已有内容时把面板叫回来(和普通搜索引擎一致)
         $q.on('focus', function () {
+            clearTimeout(blurHideTimer);
+            blurHideTimer = 0;
             if (this.value.trim()) render(this.value);
         });
-        $q.on('blur', function () { setTimeout(hide, 140); });
+        $q.on('blur', function () {
+            clearTimeout(blurHideTimer);
+            blurHideTimer = setTimeout(function () {
+                blurHideTimer = 0;
+                if (document.activeElement !== $q[0]) hide();
+            }, 140);
+        });
 
         // 按下行时不能先失焦,否则 blur → hide 抢在 click 前面
         $panel.on('mousedown', function (e) { e.preventDefault(); });

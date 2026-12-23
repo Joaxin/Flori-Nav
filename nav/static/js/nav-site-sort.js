@@ -36,6 +36,7 @@
             single: false
         };
         var pointerDrag = null;   // 触屏/触控笔拖拽的 activity 状态(见 startPointerDrag)
+        var lastDragOverAt = 0;   // HTML5 dragover 节流:DOM 换位/量矩形不必每个 dragover 事件都跑
 
         function toast(msg) {
             if (typeof window.navToast === 'function') window.navToast(msg);
@@ -547,6 +548,7 @@
             state.dragGroup = group;
             state.dragSnapshot = idsOfRow(group);
             state.dragSubcat = subcatOf(card);
+            lastDragOverAt = 0;
             card.classList.add('site-sort-dragging');
             var box = card.querySelector('.site-card-box');
             if (box) box.classList.add('site-sort-dragging');
@@ -568,6 +570,9 @@
             e.preventDefault();
             if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
             if (card === state.dragged) return;
+            var now = Date.now();
+            if (now - lastDragOverAt < 35) return;
+            lastDragOverAt = now;
             clearDropHints();
             var rect = card.getBoundingClientRect();
             var after = (e.clientX - rect.left) > rect.width / 2;
@@ -940,6 +945,7 @@
         /* ===== 触屏拖拽：Pointer Events + elementFromPoint，按住 .site-sort-grip 组内换位，
            松手复用 onDragEnd 保存；桌面仍走 HTML5 拖拽 ===== */
         function startPointerDrag(e) {
+            if (pointerDrag) return;   // 已有一根手指在拖:忽略第二根手指,别覆盖状态导致旧卡 pointer-events 永不恢复
             if (!state.entries.length) return;
             if (e.pointerType === 'mouse' || e.button > 0) return;
             var grip = e.target && e.target.closest ? e.target.closest('.site-sort-grip') : null;
@@ -958,6 +964,7 @@
             state.dragGroup = group;
             state.dragSnapshot = idsOfRow(group);
             state.dragSubcat = subcatOf(card);
+            lastDragOverAt = 0;
             card.classList.add('site-sort-dragging');
             var box = card.querySelector('.site-card-box');
             if (box) box.classList.add('site-sort-dragging');
@@ -1048,6 +1055,9 @@
             if (pd.card) {
                 if (pd.prevPE) pd.card.style.pointerEvents = pd.prevPE;
                 else pd.card.style.removeProperty('pointer-events');
+                pd.card.classList.remove('site-sort-dragging');
+                var box = pd.card.querySelector('.site-card-box');
+                if (box) box.classList.remove('site-sort-dragging');
             }
         }
 

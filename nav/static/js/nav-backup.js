@@ -11,6 +11,8 @@
     var SKIP_KEYS = {'navGuestWebdavV1': 1};
     // AI 配置键:采集时擦除 Key 类字段;恢复时缺 Key 保本机当前值。
     var AI_CFG_KEY = 'navGuestAiCfgV1';
+    // 接口档案同样逐项存 apiKey,必须一起脱敏/恢复
+    var AI_EP_KEY = 'navGuestAiEndpointsV1';
     var SENSITIVE_FIELDS = ['apiKey', 'key', 'token'];
 
     function lsKeys() {
@@ -49,6 +51,17 @@
             + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
     }
 
+    // 递归脱敏：数组/嵌套对象里的 apiKey/key/token 都剔除
+    function scrubSensitiveValue(value) {
+        if (Array.isArray(value)) return value.map(scrubSensitiveValue);
+        if (value && typeof value === 'object') {
+            var copy = Object.assign({}, value);
+            SENSITIVE_FIELDS.forEach(function (f) { delete copy[f]; });
+            Object.keys(copy).forEach(function (k) { copy[k] = scrubSensitiveValue(copy[k]); });
+            return copy;
+        }
+        return value;
+    }
     // 采集端脱敏：剔除 apiKey/key/token，保留其余配置；LS 字符串/IDB 对象擦除后必须保持原类型。
     function scrubAiCfgEntry(entry) {
         if (!entry) return entry;
@@ -58,12 +71,15 @@
             try { parsed = JSON.parse(raw); } catch (e) { return entry; }
             if (!parsed || typeof parsed !== 'object') return entry;
             SENSITIVE_FIELDS.forEach(function (f) { delete parsed[f]; });
+            if (!Array.isArray(parsed)) {
+                Object.keys(parsed).forEach(function (k) { parsed[k] = scrubSensitiveValue(parsed[k]); });
+            } else {
+                for (var i = 0; i < parsed.length; i++) parsed[i] = scrubSensitiveValue(parsed[i]);
+            }
             return {type: entry.type, value: JSON.stringify(parsed)};
         }
         if (raw && typeof raw === 'object') {
-            var copy = Object.assign({}, raw);
-            SENSITIVE_FIELDS.forEach(function (f) { delete copy[f]; });
-            return {type: entry.type, value: copy};
+            return {type: entry.type, value: scrubSensitiveValue(raw)};
         }
         return entry;
     }
@@ -94,6 +110,7 @@
         }
         return chain.then(function () {
             if (entries[AI_CFG_KEY]) entries[AI_CFG_KEY] = scrubAiCfgEntry(entries[AI_CFG_KEY]);
+            if (entries[AI_EP_KEY]) entries[AI_EP_KEY] = scrubAiCfgEntry(entries[AI_EP_KEY]);
             return {format: FORMAT, version: VERSION, created_at: new Date().toISOString(),
                     mode: modeOf(), entries: entries};
         });
@@ -190,16 +207,17 @@
         if (typeof v === 'string') { try { return JSON.parse(v); } catch (e) { return null; } }
         return null;
     }
-    function readLocalAiCfg() {
+    function readLocalEntry(key) {
         var fromLs = null;
-        try { fromLs = parseCfgLike(localStorage.getItem(AI_CFG_KEY)); } catch (e) { fromLs = null; }
+        try { fromLs = parseCfgLike(localStorage.getItem(key)); } catch (e) { fromLs = null; }
         if (window.navStore && window.navStore.get) {
-            return window.navStore.get(AI_CFG_KEY, null).then(function (v) {
+            return window.navStore.get(key, null).then(function (v) {
                 return v == null ? fromLs : parseCfgLike(v);
             }).catch(function () { return fromLs; });
         }
         return Promise.resolve(fromLs);
     }
+    function readLocalAiCfg() { return readLocalEntry(AI_CFG_KEY); }
     // 恢复防呆：入站缺 apiKey 而本机有 Key 时保留本机 Key；读取失败不阻断其它键恢复。
     function keepLocalAiKey(rec) {
         var inbound = parseCfgLike(rec.value);
@@ -210,6 +228,29 @@
         if (hasInboundKey) return Promise.resolve(rec.value);
         return readLocalAiCfg().then(function (local) {
             if (local && typeof local === 'object' && local.apiKey) inbound.apiKey = local.apiKey;
+            return typeof rec.value === 'string' ? JSON.stringify(inbound) : inbound;
+        }).catch(function () { return rec.value; });
+    }
+
+    // 接口档案按 baseUrl 保留本机 Key，避免覆盖恢复后所有接口都要重填 Key。
+    function keepLocalAiEndpointKeys(rec) {
+        var inbound = parseCfgLike(rec.value);
+        if (!Array.isArray(inbound)) return Promise.resolve(rec.value);
+        return readLocalEntry(AI_EP_KEY).then(function (local) {
+            if (!Array.isArray(local)) return rec.value;
+            var keyByBase = {};
+            local.forEach(function (ep) {
+                if (ep && typeof ep === 'object' && ep.baseUrl) {
+                    var k = String(ep.apiKey || '').trim();
+                    if (k) keyByBase[String(ep.baseUrl).trim()] = ep.apiKey;
+                }
+            });
+            inbound.forEach(function (ep) {
+                if (!ep || typeof ep !== 'object') return;
+                if (String(ep.apiKey || '').trim()) return;
+                var base = String(ep.baseUrl || '').trim();
+                if (base && keyByBase[base]) ep.apiKey = keyByBase[base];
+            });
             return typeof rec.value === 'string' ? JSON.stringify(inbound) : inbound;
         }).catch(function () { return rec.value; });
     }
@@ -232,6 +273,12 @@
                 if (k === AI_CFG_KEY) {
                     // 缺 Key 的 AI 配置先合并本机当前 Key,再按原类型落盘;单项失败不影响其它键。
                     return keepLocalAiKey(rec).then(function (merged) {
+                        rec.value = merged;
+                        return writeRecord(k, rec);
+                    });
+                }
+                if (k === AI_EP_KEY) {
+                    return keepLocalAiEndpointKeys(rec).then(function (merged) {
                         rec.value = merged;
                         return writeRecord(k, rec);
                     });

@@ -1,9 +1,13 @@
 # nav/signals.py
-"""写库后防抖刷新游客公开快照(2026-11-19)。
+"""写库后刷新游客公开快照(2026-11-19,2026-12-23 改为请求内同步写)。
 
 快照是静态 JSON,原本只能手动 `manage.py export_nav_public`;主人增删改站点 / 分类后,
-访客页看不到新内容。这里在 NavSite / NavCategory 的 post_save / post_delete 上挂防抖
-刷新:连续改动合并成一次写文件;快照失败只记日志,绝不反噬主写库流程。
+访客页要看到新内容。这里在 NavSite / NavCategory 的 post_save / post_delete 上挂刷新,
+并用 `transaction.on_commit` 保证只在事务提交后写,避免回滚数据进入快照。
+
+Vercel 等 Serverless 环境响应后进程可能立刻被回收,后台 daemon 计时器并不可靠,
+所以提交后同步写入:写失败会抛 SnapshotWriteError,由中间件转成 503 明确告诉调用方,
+而不是假装成功让访客长期看旧快照。空快照也照常覆盖(删光站点后访客端同步清空)。
 
 测试环境(sys.argv 含 `test`)不刷新,避免每个用例 setUp/tearDown 都重写静态快照文件。
 """
@@ -12,7 +16,6 @@ import json
 import logging
 import os
 import sys
-import threading
 from pathlib import Path
 
 from django.conf import settings
@@ -21,13 +24,13 @@ from django.db.models.signals import post_delete, post_save
 from django.dispatch import receiver
 
 from .management.commands.export_nav_public import public_payload
-from .models import NavCategory, NavSite
+from .models import NavCategory, NavSite, NavTombstone
 
 logger = logging.getLogger(__name__)
 
-_timer = None
-_timer_lock = threading.Lock()
-DEBOUNCE_SECONDS = 1.5
+
+class SnapshotWriteError(RuntimeError):
+    """公开快照写入失败:写接口必须报错,不能静默当成功。"""
 
 
 def _snapshot_path() -> Path:
@@ -51,28 +54,13 @@ def _is_testing() -> bool:
         return False
 
 
-def _existing_site_count() -> int:
-    """现有快照里的站点数;文件缺失/损坏算 0。"""
-    try:
-        with open(_snapshot_path(), 'r', encoding='utf-8') as fp:
-            data = json.load(fp)
-        return len(data.get('sites') or []) if isinstance(data, dict) else 0
-    except (OSError, ValueError):
-        return 0
-
-
 def write_public_snapshot(force=False) -> bool:
-    """把当前公开快照写到静态文件。
+    """把当前公开快照写到静态文件,空结果也覆盖(避免已删站点继续公开)。
 
-    force=False（自动刷新）时，空结果不覆盖已有非空快照；
-    force=True（主人在后台显式切换范围）时严格按当前配置写入，
-    即使结果为空也生效。
+    返回 True 表示落盘成功;失败返回 False 并记录日志,调用方据此决定是否报错。
+    force 参数保留兼容旧调用点,当前自动与显式刷新行为一致。
     """
     payload = public_payload()
-    # 空结果不覆盖已有非空快照，避免清空访客页；需清空请显式切换范围或运行导出命令。
-    if not payload.get('sites') and _existing_site_count() > 0 and not force:
-        logger.warning('跳过空快照写入:库里没有可见站点,保留现有快照')
-        return False
     path = _snapshot_path()
     text = json.dumps(payload, ensure_ascii=False, indent=1) + '\n'
     tmp = path.with_name(path.name + '.tmp')
@@ -81,8 +69,7 @@ def write_public_snapshot(force=False) -> bool:
         tmp.write_text(text, encoding='utf-8')
         os.replace(tmp, path)  # 同目录原子替换,避免访客读到写了一半的 JSON
     except OSError as exc:
-        # Serverless(Vercel)部署包是只读文件系统:快照刷新失败只能跳过,绝不能反噬写库。
-        logger.warning('游客快照写入失败,已跳过(部署目录可能只读):%s', exc)
+        logger.warning('游客快照写入失败(部署目录可能只读):%s', exc)
         try:
             tmp.unlink(missing_ok=True)
         except OSError:
@@ -91,35 +78,23 @@ def write_public_snapshot(force=False) -> bool:
     return True
 
 
-def _write_snapshot() -> None:
-    global _timer
-    with _timer_lock:
-        _timer = None
+def refresh_public_snapshot_now() -> None:
+    """事务提交后的同步刷新入口;写入失败抛 SnapshotWriteError 让写接口明确报错。"""
     try:
-        write_public_snapshot(force=False)
-    except Exception as exc:  # 快照失败不能打断写库
+        ok = write_public_snapshot(force=False)
+    except Exception as exc:
         logger.warning('刷新游客快照失败:%s', exc)
-        try:
-            _snapshot_path().with_name(_snapshot_path().name + '.tmp').unlink(missing_ok=True)
-        except Exception:
-            pass
-
-
-def _arm_snapshot_timer() -> None:
-    global _timer
-    with _timer_lock:
-        if _timer is not None:
-            _timer.cancel()
-        _timer = threading.Timer(DEBOUNCE_SECONDS, _write_snapshot)
-        _timer.daemon = True
-    _timer.start()
+        raise SnapshotWriteError(f'游客公开快照刷新失败:{exc}') from exc
+    if not ok:
+        raise SnapshotWriteError('游客公开快照刷新失败:部署目录可能只读,请检查写入权限')
 
 
 def schedule_snapshot_refresh(**_kwargs) -> None:
     if _is_testing():
         return
-    # 事务回滚时不该把一个基于未提交数据的快照刷出去;在提交成功后再起防抖计时器
-    transaction.on_commit(_arm_snapshot_timer)
+    # 事务回滚时不该把一个基于未提交数据的快照刷出去;提交成功后立即写入,
+    # 不依赖后台线程(Vercel 可能在响应返回后回收执行环境)。
+    transaction.on_commit(refresh_public_snapshot_now)
 
 
 @receiver(post_save, sender=NavSite, dispatch_uid='nav-site-snapshot-save')
@@ -128,6 +103,15 @@ def schedule_snapshot_refresh(**_kwargs) -> None:
 @receiver(post_delete, sender=NavCategory, dispatch_uid='nav-cat-snapshot-delete')
 def _on_nav_changed(**kwargs) -> None:
     schedule_snapshot_refresh()
+
+
+@receiver(post_save, sender=NavSite, dispatch_uid='nav-site-tombstone-clear')
+def _clear_tombstone_on_save(sender, instance, **kwargs) -> None:
+    # 站点重新存在(重新添加 / 撤销删除 / 恢复内置)时清掉删除墓碑
+    try:
+        NavTombstone.objects.filter(url=instance.url).delete()
+    except Exception:
+        pass   # 迁移未执行时新表还不存在,不影响站点本身保存
 
 
 def connect_signals() -> None:

@@ -318,7 +318,7 @@
     .nav-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1090; background: var(--bs-body-color); color: var(--bs-body-bg); padding: 8px 18px; border-radius: var(--nav-r-pill); font-size: .85rem; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: none; }
     .nav-toast-act { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; padding: 0 2px; cursor: pointer; }
     /* 页内确认层：替代原生 confirm；配色走主题变量，z-index 高于弹窗与 toast */
-    .nav-confirm-back { position: fixed; inset: 0; z-index: 1100; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .16s ease; }
+    .nav-confirm-back { position: fixed; inset: 0; z-index: 2300; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .16s ease; }
     .nav-confirm-back.show { opacity: 1; }
     .nav-confirm { box-sizing: border-box; width: min(420px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-md); padding: 18px 20px 16px; box-shadow: 0 18px 50px rgba(0,0,0,.3); font-size: .85rem; line-height: 1.6; opacity: 0; transform: translateY(6px); transition: opacity .16s ease, transform .16s ease; }
     .nav-confirm-back.show .nav-confirm { opacity: 1; transform: none; }
@@ -340,6 +340,8 @@
     #catOrderList li.cat-hidden > span:first-child { color: var(--bs-secondary-color); text-decoration: line-through; }
     /* 左侧分类目录(粘性,可滚动;显隐存 localStorage) */
     .nav-main { min-width: 0; }
+    /* 主题应用/切换期间临时关掉过渡，避免 250ms 颜色过渡把整页切换放大成渐变闪烁 */
+    html.nav-theme-freeze *, html.nav-theme-freeze *::before, html.nav-theme-freeze *::after { transition: none !important; }
     body { transition: background-color .25s ease, color .25s ease; }
     /* 目录双形态(Bootstrap 响应式 offcanvas):≥768px 粘性侧栏;<768px 滑出抽屉 */
     .nav-toc { --bs-offcanvas-width: 300px; }
@@ -699,7 +701,7 @@
     .nav-mini-row { display: flex; flex-wrap: wrap; gap: .4rem; }
     /* R-12/R-09:.nav-cat-chip(顶部分类条)、.nav-sub-capsule(二级胶囊)外观复用同一副 .nav-chip 胶囊,
        不另写一套同类声明;激活态/横滚约束在 P1 区段局部补。 */
-    .nav-chip, .nav-cat-chip, .nav-sub-capsule { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-pill); padding: 3px 8px 3px 8px; font-size: .78rem; text-decoration: none; color: var(--bs-body-color); background: var(--bs-body-bg); transition: .12s; max-width: 240px; }
+    .nav-chip, .nav-cat-chip, .nav-sub-capsule { display: inline-flex; align-items: center; gap: .35rem; border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-pill); padding: 3px 8px 3px 8px; font-size: .78rem; text-decoration: none; color: var(--bs-body-color); background: var(--bs-body-bg); transition: background-color .12s ease, border-color .12s ease, color .12s ease, box-shadow .12s ease; max-width: 240px; }
     .nav-chip:hover, .nav-cat-chip:hover, .nav-sub-capsule:hover { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, var(--bs-body-bg)); }
     /* 空状态(2026-11-14):原来是"未勾选的复选框"图标 + 一长串说明,用户第一反应会去点它。
        改成虚线上传图标 + 一句短文案,细则收进问号气泡。 */
@@ -1157,6 +1159,8 @@
     :root { --pet-ui-scale: 1; }
     #navPet { position: fixed; z-index: 1035; width: 64px; text-align: center; cursor: grab; user-select: none; touch-action: none; -webkit-touch-callout: none; -webkit-user-select: none; }
     #navPet:active { cursor: grabbing; }
+    /* 拖拽中由 JS 给 body 加类:即使指针移出桌宠/聊天窗，整页也保持 grabbing 光标 */
+    body.nav-pet-dragging, body.nav-pet-dragging * { cursor: grabbing !important; }
     /* 积分商店帽子配件:挂在 #navPet 顶上,随体型(font-size 0.35 倍)缩放 */
     .nav-pet-hat { position: absolute; top: -0.32em; left: 50%; transform: translateX(-50%); font-size: 1.35em; z-index: 2; pointer-events: none; filter: drop-shadow(0 2px 2px rgba(0,0,0,.25)); }
     #navPet .nav-pet-body {
@@ -1351,6 +1355,7 @@
     #navPetChatWin .nav-pet-chat-head {
         display: flex; align-items: center; gap: .5rem; padding: .55rem .65rem;
         border-bottom: 1px solid var(--bs-border-color); cursor: move; user-select: none;
+        touch-action: none;
         background: var(--bs-tertiary-bg);
     }
     #navPetChatWin .nav-pet-chat-avatar {
@@ -1548,8 +1553,10 @@
         position: fixed; inset: -24px; z-index: -1; pointer-events: none;
         background-size: cover; background-position: center;
         filter: blur(var(--nav-wall-blur, 0px)); display: none;
+        opacity: 0; transition: opacity .25s ease;
     }
     body[data-nav-wall="1"] #navWallLayer { display: block; }
+    body[data-nav-wall="1"].nav-wall-loaded #navWallLayer { opacity: 1; }
     /* 壁纸态顶栏：首屏不再透明裸奔，常驻一层随主题明暗自动适配的毛玻璃底，
        浅色主题压深色夜景壁纸时文字/图标也能读清；普通主题仍保持首屏透明。 */
     body[data-nav-wall="1"] .nav-topbar {
@@ -3658,7 +3665,8 @@ html {
     input:not([type="hidden"]), textarea, select,
     .form-control, .form-select,
     .form-control-sm, .form-select-sm {
-        font-size: 16px;
+        /* 压过设置面板/桌宠设置/更多面板里更高特异性的小字号规则与内联 font-size，避免 iOS 聚焦自动放大 */
+        font-size: 16px !important;
     }
     .nav-topbar .nav-chip,
     .nav-search__eng,
@@ -4801,20 +4809,70 @@ body > .dropdown-menu.nav-menu-portal {
         border-radius: var(--nav-custom-radius, 14px) !important;
     }
 
-/* 大页面分类级懒加载占位骨架：按一行卡片估高，避免加载时把下方分类推走 */
-.nav-lazy-body { min-height: 92px; }
-.nav-lazy-skeleton {
-    display: flex; align-items: center; gap: .55rem;
-    /* 骨架高度按本站点数估算：固定 76px 会让一屏预取 5~6 个分类，按 4 列×100px 估后只预取 1~2 组 */
-    min-height: clamp(76px, calc(var(--lazy-n, 8) * 25px), 180px);
-    padding: 14px 16px;
-    border: 1px dashed var(--bs-border-color); border-radius: var(--nav-r-md);
-    background: var(--bs-tertiary-bg); color: var(--bs-secondary-color);
-    font-size: .86rem;
+/* 大页面分类级懒加载占位骨架：按真实网格铺同尺寸占位卡，加载完成后高度基本不跳（CLS） */
+.nav-lazy-body { min-height: 0; }
+.nav-lazy-skeleton { position: relative; display: block; }
+.nav-lazy-skel-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    gap: .75rem;
 }
+.nav-lazy-skel-card {
+    height: var(--skel-h, 92px);
+    border: 1px solid color-mix(in srgb, var(--bs-border-color) 70%, transparent);
+    border-radius: var(--nav-r-md);
+    background: linear-gradient(100deg,
+        var(--bs-tertiary-bg) 30%,
+        color-mix(in srgb, var(--bs-tertiary-bg) 60%, var(--bs-body-bg)) 50%,
+        var(--bs-tertiary-bg) 70%);
+    background-size: 200% 100%;
+    animation: nav-lazy-shimmer 1.4s linear infinite;
+}
+@keyframes nav-lazy-shimmer { to { background-position: -200% 0; } }
+.nav-hub.lyr-list .nav-lazy-skel-grid { grid-template-columns: repeat(auto-fill, minmax(min(320px, 100%), 1fr)); }
+.nav-hub.lyr-list .nav-lazy-skel-card { height: var(--skel-h, 60px); }
+.nav-hub.lyr-icon .nav-lazy-skel-grid {
+    grid-template-columns: var(--icon-cols, repeat(auto-fill, minmax(104px, 1fr)));
+    gap: var(--icon-gap, .9rem);
+    justify-content: var(--icon-justify, start);
+}
+.nav-hub.lyr-icon .nav-lazy-skel-card { height: var(--skel-h, 118px); }
+.nav-hub.lyr-mag .nav-lazy-skel-grid { grid-template-columns: repeat(auto-fill, minmax(min(400px, 100%), 1fr)); }
+.nav-hub.lyr-mag .nav-lazy-skel-card { height: var(--skel-h, 104px); }
+.nav-hub.lyr-min .nav-lazy-skel-grid { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: .8rem; }
+.nav-hub.lyr-min .nav-lazy-skel-card { height: var(--skel-h, 34px); }
+.nav-hub.lyr-cols .nav-lazy-skel-grid { display: block; }
+.nav-hub.lyr-cols .nav-lazy-skel-card { height: var(--skel-h, 27px); margin-bottom: 4px; }
+.nav-hub.dens-compact .nav-lazy-skel-grid { gap: .5rem; }
+.nav-hub.dens-relaxed .nav-lazy-skel-grid { gap: 1rem; }
 @media (max-width: 767.98px) {
-    /* 手机是单列,col-12 每卡约 136px(卡片 + gap);封顶 168px,不再按站数撑出几千像素空白 */
-    .nav-lazy-skeleton { min-height: clamp(76px, calc(var(--lazy-n, 8) * 136px), 168px); }
+    .nav-lazy-skel-card { height: var(--skel-h, 136px); }
+    .nav-hub.lyr-list .nav-lazy-skel-card { height: var(--skel-h, 76px); }
+    .nav-hub.lyr-mag .nav-lazy-skel-card { height: var(--skel-h, 120px); }
+    .nav-hub.lyr-min .nav-lazy-skel-card { height: var(--skel-h, 34px); }
+}
+@media (max-width: 575.98px) {
+    .nav-hub:not(.lyr-icon):not(.lyr-list):not(.lyr-mag):not(.lyr-min):not(.lyr-cols) .nav-lazy-skel-grid {
+        grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+        gap: .5rem;
+    }
+}
+.nav-lazy-skel-status {
+    position: absolute; top: 10px; left: 10px; z-index: 1;
+    display: inline-flex; align-items: center; gap: .45rem; max-width: calc(100% - 20px);
+    padding: 4px 10px; border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-pill);
+    background: color-mix(in srgb, var(--bs-body-bg) 88%, transparent);
+    color: var(--bs-secondary-color); font-size: .78rem;
+    -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px);
+}
+.nav-lazy-skeleton.nav-lazy-error {
+    display: flex; align-items: center; gap: .55rem;
+    min-height: 0; padding: 14px 16px;
+    border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-md);
+    background: var(--bs-tertiary-bg); color: var(--bs-body-color); font-size: .86rem;
+}
+@media (prefers-reduced-motion: reduce) {
+    .nav-lazy-skel-card { animation: none; }
 }
 .nav-lazy-spinner {
     width: 15px; height: 15px; flex: 0 0 auto; border-radius: 50%;
@@ -5849,4 +5907,27 @@ body, button, input, select, textarea { font-variant-numeric: tabular-nums; }
         backdrop-filter: none;
         background: var(--bs-body-bg);
     }
+}
+
+
+/* 2026-12-23 visualViewport 实测高度：iOS Safari 键盘弹起时 100vh/dvh 不随键盘收缩，
+   由 nav-viewport.js 写入 --nav-vvh 并切换 html.nav-kb-open，弹层按可见高度收缩。 */
+:root { --nav-vvh: 100vh; }
+@supports (height: 100dvh) {
+    :root { --nav-vvh: 100dvh; }
+}
+@media (pointer: coarse), (max-width: 767.98px) {
+    html.nav-kb-open .modal-content,
+    html.nav-kb-open .nav-ai-dialog,
+    html.nav-kb-open .nav-ai-classify-dialog,
+    html.nav-kb-open .nav-confirm,
+    html.nav-kb-open .nav-foot__box,
+    html.nav-kb-open .offcanvas.show,
+    html.nav-kb-open #navSettingsMenu.nav-set-center {
+        max-height: calc(var(--nav-vvh, 100vh) - 16px) !important;
+    }
+    html.nav-kb-open #navSettingsMenu.nav-set-center .offcanvas-body {
+        max-height: calc(var(--nav-vvh, 100vh) - 72px) !important;
+    }
+    html.nav-kb-open .modal-dialog { margin-top: 8px; margin-bottom: 8px; }
 }

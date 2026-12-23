@@ -118,11 +118,14 @@ NAV_GATE_PREFIXES = ('/nav/', '/api/nav/')
 NAV_QUIZ_EXEMPT_PATHS = ('/nav/quiz/', '/nav/login/', '/nav/logout/')
 NAV_QUIZ_FAIL_WINDOW = 60          # 同一 IP 60 秒最多错 8 次,挡脚本穷举
 NAV_QUIZ_FAIL_MAX = 8
+NAV_LOGIN_FAIL_WINDOW = 300        # 主人令牌登录:同一 IP 5 分钟最多错 10 次
+NAV_LOGIN_FAIL_MAX = 10
 
 NAV_GATE_CACHE_SECONDS = 120       # 进程内缓存:后台改完最多 2 分钟在整个实例组里生效
 
 _GATE_CACHE = {'ts': 0.0, 'gate': {}}
 _QUIZ_FAILS = {}
+_LOGIN_FAILS = {}
 
 
 def reset_gate_cache():
@@ -164,9 +167,20 @@ def quiz_pass_valid(request, key):
     return bool(value and key) and hmac.compare_digest(value, quiz_pass_token(key))
 
 
+def _trust_proxy_headers():
+    """只有部署在可信反代(Vercel)或显式打开 NAV_TRUST_PROXY 时才采信 XFF。"""
+    raw = os.environ.get('NAV_TRUST_PROXY')
+    if raw is not None and raw.strip() != '':
+        return raw.strip().lower() in ('1', 'true', 'yes', 'on')
+    return bool(os.environ.get('VERCEL'))
+
+
 def _client_ip(request):
+    remote = request.META.get('REMOTE_ADDR') or ''
+    if not _trust_proxy_headers():
+        return remote
     forwarded = (request.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
-    return forwarded or (request.META.get('REMOTE_ADDR') or '')
+    return forwarded or remote
 
 
 def quiz_rate_limited(ip):
@@ -183,6 +197,26 @@ def record_quiz_fail(ip):
 def reset_quiz_rate_limit():
     """测试用:清空限流计数。"""
     _QUIZ_FAILS.clear()
+
+
+def login_rate_limited(ip):
+    now = time.monotonic()
+    hist = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < NAV_LOGIN_FAIL_WINDOW]
+    _LOGIN_FAILS[ip] = hist
+    return len(hist) >= NAV_LOGIN_FAIL_MAX
+
+
+def record_login_fail(ip):
+    _LOGIN_FAILS.setdefault(ip, []).append(time.monotonic())
+
+
+def clear_login_fails(ip):
+    _LOGIN_FAILS.pop(ip, None)
+
+
+def reset_login_rate_limit():
+    """测试用:清空登录失败计数。"""
+    _LOGIN_FAILS.clear()
 
 
 class QuizGateMiddleware:
@@ -214,3 +248,25 @@ class QuizGateMiddleware:
             return JsonResponse({'status': 'error', 'message': '先答对访客题:浏览器打开 /nav/ 答一次即可'},
                                 status=403)
         return HttpResponseRedirect(NAV_QUIZ_PATH + '?next=' + quote(request.get_full_path()))
+
+
+
+class SnapshotErrorMiddleware:
+    """游客快照写入失败时,把写接口的 500 转成明确的 503 JSON,避免调用方误以为保存成功。"""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        return self.get_response(request)
+
+    def process_exception(self, request, exception):
+        from nav.signals import SnapshotWriteError
+        if isinstance(exception, SnapshotWriteError):
+            logger.error('写接口快照刷新失败:%s', exception)
+            return JsonResponse({
+                'status': 'error',
+                'message': '改动已写入数据库，但游客公开快照刷新失败（部署目录可能只读）。'
+                           '访客页仍是旧快照，请检查部署目录写权限或改用手动导出。',
+            }, status=503)
+        return None

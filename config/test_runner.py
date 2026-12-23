@@ -10,10 +10,39 @@
    仍串行,避免 worker 启停反而更慢。
 """
 
+import ipaddress
 import os
+import socket
 import sys
+from unittest import mock
 
 from django.test.runner import DiscoverRunner
+
+# 测试环境统一打桩 DNS:域名一律解析到公网地址,IP 字面量保持原样(内网检测用例仍能命中)。
+# 这样出站用例如 ok.example / acme.example 不依赖本机真实 DNS/Fake-IP 环境,测试保持 hermetic。
+_STUB_PUBLIC_IP = '93.184.216.34'
+_REAL_GETADDRINFO = socket.getaddrinfo
+
+
+def _stub_getaddrinfo(host, port=0, family=0, type=0, proto=0, flags=0):
+    host = str(host or '')
+    if host == 'localhost' or host.endswith('.localhost'):
+        ip = '127.0.0.1'
+    else:
+        try:
+            ip = str(ipaddress.ip_address(host.split('%')[0]))
+        except ValueError:
+            ip = _STUB_PUBLIC_IP
+    fam = socket.AF_INET6 if ':' in ip else socket.AF_INET
+    if family not in (0, fam):
+        raise socket.gaierror(socket.EAI_NONAME, 'stubbed-dns-no-record')
+    try:
+        port_num = int(port or 0)
+    except (TypeError, ValueError):
+        port_num = 0
+    socktype = type or socket.SOCK_STREAM
+    sockaddr = (ip, port_num, 0, 0) if fam == socket.AF_INET6 else (ip, port_num)
+    return [(fam, socktype, proto or socket.IPPROTO_TCP, '', sockaddr)]
 
 
 class FastTestRunner(DiscoverRunner):
@@ -42,7 +71,12 @@ class FastTestRunner(DiscoverRunner):
             and (not labels or (len(labels) == 1 and labels[0] == 'nav'))
         ):
             self.parallel = 2
-        return super().run_tests(test_labels, extra_tests=extra_tests, **kwargs)
+        dns_patch = mock.patch('socket.getaddrinfo', side_effect=_stub_getaddrinfo)
+        dns_patch.start()
+        try:
+            return super().run_tests(test_labels, extra_tests=extra_tests, **kwargs)
+        finally:
+            dns_patch.stop()
 
     def run_checks(self, databases):
         if self._fast_skip_checks:

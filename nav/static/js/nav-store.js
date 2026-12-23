@@ -47,14 +47,17 @@
     function lsGet(key, fallback) {
         try {
             var v = localStorage.getItem(key);
-            return v === null ? fallback : v;
+            if (v === null) return fallback;
+            // 旧版 localStorage 存的是 JSON 字符串:还原对象,别把裸字符串交给只认数组的调用方
+            try { return JSON.parse(v); } catch (e) { return v; }
         } catch (e) { return fallback; }
     }
 
     function lsSet(key, value) {
         try {
             localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
-        } catch (e) { /* 隐私模式/配额满:接住,不中断调用 */ }
+            return true;
+        } catch (e) { return false; /* 隐私模式/配额满:交给调用方提示 */ }
     }
 
     // 异步读:先 IDB;缺失或 IDB 异常时回落 localStorage(旧数据迁移期兼容)。
@@ -75,13 +78,13 @@
     }
 
     // 写:优先 IDB;成功后清掉 localStorage 旧镜像避免占配额。IDB 失败回落 localStorage。
-    // 返回 Promise<true 落 IDB / false 回落 localStorage>。
+    // 返回 Promise<boolean>:true 写入成功;false 表示 IDB 与 localStorage 都失败(配额满/隐私模式)。
     function set(key, value) {
-        if (!idbAvailable()) { lsSet(key, value); return Promise.resolve(false); }
+        if (!idbAvailable()) return Promise.resolve(lsSet(key, value));
         return withTx('readwrite', function (s) { s.put(value, key); }).then(function () {
             try { localStorage.removeItem(key); } catch (e) {}
             return true;
-        }).catch(function () { lsSet(key, value); return false; });
+        }).catch(function () { return lsSet(key, value); });
     }
 
     // 删:IDB 与 localStorage 镜像一起清。

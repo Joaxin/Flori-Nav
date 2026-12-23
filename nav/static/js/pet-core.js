@@ -159,6 +159,7 @@ window.NavPetBoot = function ($) {
         const old = document.getElementById('navPet');
         if (!on) {
             if (window.petBaifanBusy && window.petBaifanHalt) window.petBaifanHalt();   // 收起宠物别让白饭演出留在屏上
+            document.body.classList.remove('nav-pet-dragging');
             if (petDocMove) { document.removeEventListener('mousemove', petDocMove); petDocMove = null; }
             if (petDocUp) { document.removeEventListener('mouseup', petDocUp); petDocUp = null; }
             if (petDocTouchMove) { document.removeEventListener('touchmove', petDocTouchMove); petDocTouchMove = null; }
@@ -639,6 +640,9 @@ window.NavPetBoot = function ($) {
             petTouchId = null;
             clearTimeout(hoverT);
             if (pet._aiOpenTimer) clearTimeout(pet._aiOpenTimer);
+            clearTimeout(petBubbleT); petBubbleT = null;
+            clearInterval(petTypeT); petTypeT = null;
+            document.body.classList.remove('nav-pet-dragging');
             petFlightToken += 1;   // 停掉还在飞的 rAF
             clearTimeout(petWalkT);
             petDropGhost();
@@ -652,6 +656,7 @@ window.NavPetBoot = function ($) {
             delete pet.dataset.flying;
             clearTimeout(petWalkT);
             dragging = true; moved = 0; vx = vy = 0;
+            document.body.classList.add('nav-pet-dragging');
             // 双按 <200ms = 弹弓:取按下时的宠物中心当锚点,松手时按拉距换算力度
             const nowMs = performance.now();
             const isSling = petLastDownAt > 0 && (nowMs - petLastDownAt) < 200;
@@ -718,6 +723,7 @@ window.NavPetBoot = function ($) {
         const onDragUp = function() {
             if (!dragging) return;
             dragging = false;
+            document.body.classList.remove('nav-pet-dragging');
             clearTimeout(longPressT);   // 长按作废(拖拽或原地松手都取消)
             if (pet.dataset.dragPlayed) video.removeAttribute('loop');   // 松手:悬空动画播完回待机
             // 只有真拖动才算「抓一下就醒」;原地松手是点击,睡眠标记留给 click 处理(由 petWake 播「起来」)
@@ -2156,7 +2162,7 @@ window.NavPetBoot = function ($) {
         '<button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">完成</button>' +
         '</div></div></div>';
     document.body.appendChild(petSetModal);
-    // 设置弹窗标题栏拖动仍由 bootstrap-shim 的 uiMakeMovable 负责(所有弹窗统一)。
+    // 弹窗标题栏拖动/缩放统一由 nav-modal-move.js 负责(所有弹窗同一套)，兼容层只负责初始宽度和双击复位。
     (function petSettingsResizable() {
         const dialog = petSetModal.querySelector('.modal-dialog');
         if (!dialog) return;
@@ -2623,7 +2629,7 @@ window.NavPetBoot = function ($) {
         keys.forEach(function(k) { if (Array.isArray(PET_POOL[k])) names.push.apply(names, PET_POOL[k]); });
         return names.length ? names : PET_POOL.idle;
     }
-    setInterval(function() {
+    const petMainTimer = setInterval(function() {
         if (document.hidden || !petWanted()) return;
         // 睡着就完全安静(上游约定:睡觉拦截碎碎念/余额/工作状态/待办),钟点报时也不打扰
         const petAsleepNow = document.getElementById('navPet');
@@ -2668,6 +2674,9 @@ window.NavPetBoot = function ($) {
             }
         }
     }, 60000);
+    window.addEventListener('pagehide', function(ev) {
+        if (!ev.persisted) clearInterval(petMainTimer);
+    });
     $('#setPetOn').on('change', function() {
         localStorage.setItem('navPetOn', this.checked ? '1' : '0');
         navPetMount();

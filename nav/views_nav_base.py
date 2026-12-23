@@ -5,7 +5,7 @@
 """
 
 
-from .models import NavSite, NavCategory, NavSubcategory, NavTool
+from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavTombstone
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.db import transaction
 from django.db.models import Max
@@ -95,7 +95,7 @@ def _guard_public_url(url, allow_private=False, allow_fake_ip=False):
 
     返回原 url(便于链式写),不合规抛 ValueError(中文消息,由调用方转成错误响应);
     NAV_ALLOW_PRIVATE_NET=1 时跳过 IP 检查(本机自测内网站点用)。
-    域名解析不出来时不在这里判死(离线/沙箱无 DNS 都会 gaierror),交给下游请求自然失败。
+    域名解析失败直接拒绝:无法确认目标是公网地址时放行,等于给内网探测留了口子。
     """
     parsed = urlparse((url or '').strip())
     if parsed.scheme not in ('http', 'https'):
@@ -113,7 +113,7 @@ def _guard_public_url(url, allow_private=False, allow_fake_ip=False):
         infos = socket.getaddrinfo(host, port or (443 if parsed.scheme == 'https' else 80),
                                    proto=socket.IPPROTO_TCP)
     except (socket.gaierror, OSError):
-        return url
+        raise ValueError('域名解析失败，无法确认公网地址')
     for info in infos:
         if not _nav_ip_is_public(info[4][0], allow_fake_ip=allow_fake_ip):
             raise ValueError('不允许访问内网地址')
@@ -250,11 +250,17 @@ def _seed_nav_sites():
     10 次写库(测试 setUp 高频调用,占全量测试约 3 秒)。
     """
     urls = [item['url'] for item in DEFAULT_SITES]
+    try:
+        tombstoned = set(NavTombstone.objects.values_list('url', flat=True))
+    except Exception:
+        tombstoned = set()   # 迁移还没跑时页面照常打开,别因新表缺失锁死整站
     existing = {site.url: site for site in NavSite.objects.filter(url__in=urls)}
     creates, updates = [], []
     fields = ['name', 'category', 'subcat', 'description', 'tags', 'children',
               'alternates', 'is_builtin']
     for item in DEFAULT_SITES:
+        if item['url'] in tombstoned:
+            continue   # 被主人删除过的内置站不自动复活
         row = existing.get(item['url'])
         if row is not None and not row.is_builtin:
             continue
@@ -439,11 +445,8 @@ def _save_category_order(pairs):
         NavCategory.objects.bulk_create(
             [NavCategory(name=n[:50], order=i, hidden=bool(h)) for i, (n, h) in enumerate(pairs)])
         _prune_orphan_subcategories()
-    try:
-        from .signals import schedule_snapshot_refresh
-        schedule_snapshot_refresh()   # bulk_create 不发 post_save;事务提交后再刷访客快照
-    except Exception:
-        pass
+    from .signals import schedule_snapshot_refresh
+    schedule_snapshot_refresh()   # bulk_create 不发 post_save;事务提交后再刷访客快照
 
 
 def _prune_orphan_subcategories():
@@ -573,15 +576,20 @@ def _nav_real_description(desc):
 
 def _site_defaults(item):
     """JSON 行 → NavSite 字段字典(导入/恢复共用,逐字段清洗)。
-    图标与点击数是 v8 新增键:缺键时不写进 defaults,免得导入旧文件把本机已设值清零。"""
+    缺键一律不写进 defaults,免得旧文件/书签重导把本机已有备用地址、图标、子网页、排序清零。"""
     defaults = {'name': (item.get('name') or '').strip()[:100],
                 'category': (item.get('category') or '').strip()[:50] or '自定义',
-                'subcat': (item.get('subcat') or '').strip()[:50],
-                'description': (item.get('description') or '').strip()[:200],
-                'site_title': (item.get('site_title') or '').strip()[:200],
-                'favicon': _clean_nav_favicon(item.get('favicon')),
-                'children': _clean_nav_children(item.get('children')),
-                'alternates': _clean_nav_children(item.get('alternates'))}
+                'description': (item.get('description') or '').strip()[:200]}
+    if 'subcat' in item:
+        defaults['subcat'] = (item.get('subcat') or '').strip()[:50]
+    if 'site_title' in item:
+        defaults['site_title'] = (item.get('site_title') or '').strip()[:200]
+    if 'favicon' in item:
+        defaults['favicon'] = _clean_nav_favicon(item.get('favicon'))
+    if 'children' in item:
+        defaults['children'] = _clean_nav_children(item.get('children'))
+    if 'alternates' in item:
+        defaults['alternates'] = _clean_nav_children(item.get('alternates'))
     if 'icon_text' in item or 'icon_color' in item or 'icon_size' in item:
         defaults['icon_text'] = (item.get('icon_text') or '').strip()[:8]
         defaults['icon_color'] = _clean_icon_color(item.get('icon_color'))
@@ -608,7 +616,8 @@ def _site_defaults(item):
     if isinstance(item.get('click_count'), int):
         defaults['click_count'] = max(0, item['click_count'])
     ord_val = item.get('order')
-    defaults['order'] = ord_val if isinstance(ord_val, int) and ord_val > 0 else None
+    if isinstance(ord_val, int) and ord_val > 0:
+        defaults['order'] = ord_val
     return defaults
 
 
@@ -638,10 +647,16 @@ def _nav_payload():
                       'favicon': t.favicon,
                       'original_filename': t.original_filename,
                       'html_b64': base64.b64encode(raw).decode('ascii')})
-    return {'format': 'pinsflora-nav', 'version': 11,
+    subcategories = [{'category': r.category, 'parent': r.parent,
+                      'name': r.name, 'level': r.level}
+                     for r in NavSubcategory.objects.all()]
+    deleted_builtins = [r.url for r in NavTombstone.objects.order_by('id')]
+    return {'format': 'pinsflora-nav', 'version': 12,
             'exportedAt': timezone.now().isoformat(),
             'category_order': [{'name': r.name, 'hidden': r.hidden}
                                for r in NavCategory.objects.order_by('order', 'name')],
+            'subcategories': subcategories,
+            'deleted_builtins': deleted_builtins,
             'sites': sites, 'tools': tools}
 
 

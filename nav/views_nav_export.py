@@ -8,7 +8,7 @@ from .views_nav_base import owner_only, _nav_payload, _nav_real_description, _no
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_tools import _nav_tool_sanitize_text
 
-from .models import NavSite, NavCategory, NavTool
+from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavTombstone
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
@@ -169,11 +169,15 @@ def nav_import(request):
         sites = parsed.get('sites') or []
         tools = parsed.get('tools') or []
         category_order = parsed.get('category_order') or []
+        subcategories = parsed.get('subcategories') or []
+        deleted_builtins = parsed.get('deleted_builtins') or []
     else:
-        sites, tools, category_order = parsed, [], []
+        sites, tools, category_order, subcategories, deleted_builtins = parsed, [], [], [], []
     if not isinstance(sites, list) or not isinstance(tools, list):
         return JsonResponse({'status': 'error', 'message': 'JSON 须含 sites / tools 数组'}, status=400)
-    if not sites and not tools and not category_order:
+    if not isinstance(subcategories, list) or not isinstance(deleted_builtins, list):
+        return JsonResponse({'status': 'error', 'message': 'JSON 的 subcategories / deleted_builtins 须为数组'}, status=400)
+    if not sites and not tools and not category_order and not subcategories and not deleted_builtins:
         # 纯排序文件也合法(导出可只含 category_order,内置站点不计入导出)
         return JsonResponse({'status': 'error', 'message': 'JSON 中没有可导入的站点、工具或排序'}, status=400)
     created_count = 0
@@ -200,13 +204,21 @@ def nav_import(request):
     cleanup = _ImportFileCleanup()
     with cleanup:
         with transaction.atomic():
+            wiped_builtin_urls = []
             if wipe:
+                wiped_builtin_urls = [u for u in NavSite.objects.filter(is_builtin=True)
+                                      .values_list('url', flat=True) if u in builtin_urls]
                 wiped_count = NavSite.objects.count()
                 NavSite.objects.all().delete()
+                if wiped_builtin_urls:
+                    NavTombstone.objects.bulk_create(
+                        [NavTombstone(url=u) for u in wiped_builtin_urls],
+                        ignore_conflicts=True)
                 existing_rows = {}
                 old_desc = {}
                 existing_builtin_urls = set()
             to_create, to_update, by_url = [], [], {}
+            imported_builtin_urls = []
             dirty_fields = set()
             counted_urls = set()
             seen_tool_names = set()
@@ -225,6 +237,7 @@ def nav_import(request):
                 defaults = _site_defaults(item)
                 if incoming_builtin:
                     defaults['is_builtin'] = True
+                    imported_builtin_urls.append(url)
                 # 空串与「书签分类:xxx」占位文案不能覆盖已有真简介
                 desc_in = defaults['description']
                 if not desc_in or not _nav_real_description(desc_in):
@@ -263,12 +276,12 @@ def nav_import(request):
                 NavSite.objects.bulk_create(
                     to_update, batch_size=200, update_conflicts=True, unique_fields=['url'],
                     update_fields=sorted(dirty_fields))
+            if imported_builtin_urls:
+                # 导入里重新出现的内置站清掉旧墓碑,防止之后又被当成已删除
+                NavTombstone.objects.filter(url__in=imported_builtin_urls).delete()
             if created_count or updated_count or wiped_count:
-                try:
-                    from .signals import schedule_snapshot_refresh
-                    schedule_snapshot_refresh()
-                except Exception:
-                    pass
+                from .signals import schedule_snapshot_refresh
+                schedule_snapshot_refresh()
             for item in tools:
                 if not isinstance(item, dict):
                     continue
@@ -319,20 +332,42 @@ def nav_import(request):
                 pairs = _parse_category_order_items(category_order[:200])
                 if pairs:
                     _save_category_order(pairs)
+            for item in subcategories:
+                if not isinstance(item, dict):
+                    continue
+                category = (item.get('category') or '').strip()[:50]
+                name = (item.get('name') or '').strip()[:50]
+                if not category or not name:
+                    continue
+                try:
+                    level = int(item.get('level') or 2)
+                except (TypeError, ValueError):
+                    level = 2
+                if level not in (2, 3):
+                    level = 2
+                parent = (item.get('parent') or '').strip()[:50] if level == 3 else ''
+                NavCategory.objects.get_or_create(name=category)
+                NavSubcategory.objects.get_or_create(
+                    category=category, level=level, parent=parent, name=name)
+            for raw_url in deleted_builtins:
+                url = _normalize_nav_url(raw_url)
+                if not url or url not in builtin_urls or url in imported_builtin_urls:
+                    continue
+                NavSite.objects.filter(url=url, is_builtin=True).delete()
+                NavTombstone.objects.get_or_create(url=url)
     return JsonResponse({'status': 'ok', 'created': created_count, 'updated': updated_count, 'wiped': wiped_count, 'skipped_builtin': skipped_builtin})
 
 
 @require_POST
 def nav_reset(request):
+    # 「恢复内置站点」= 清掉全部删除墓碑,重新播种所有内置站
+    NavTombstone.objects.all().delete()
     count = _seed_nav_sites()
     # 「恢复内置站点」的语义是让它们重新可见:若这个分类之前被设为隐藏,
     # 只补数据会让页面继续空白,用户会以为恢复失败。
-    unhidden = NavCategory.objects.filter(name=NAV_BUILTIN_CATEGORY, hidden=True).update(hidden=False)
-    if unhidden:
-        try:
-            from .signals import schedule_snapshot_refresh
-            schedule_snapshot_refresh()   # .update() 不发信号,恢复显示后访客快照也要更新
-        except Exception:
-            pass
+    NavCategory.objects.filter(name=NAV_BUILTIN_CATEGORY, hidden=True).update(hidden=False)
+    from .signals import schedule_snapshot_refresh
+    # _seed_nav_sites 内部吞过异常(给 GET 兜底);恢复内置是写接口,失败必须抛出来报错
+    schedule_snapshot_refresh()
     return JsonResponse({'status': 'ok', 'seeded': count, 'total': NavSite.objects.count()})
 

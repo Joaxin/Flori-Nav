@@ -106,6 +106,8 @@ MIDDLEWARE = [
     'config.middleware.WriteTokenMiddleware',
     # 访客准入答题(2026-11-25):读公开快照里的 gate 小节,不查库;未启用时完全放行
     'config.middleware.QuizGateMiddleware',
+    # 游客快照写入失败时把写接口 500 转成明确 503,不让前端误判成功
+    'config.middleware.SnapshotErrorMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'

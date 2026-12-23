@@ -89,11 +89,12 @@ class NavSsrfGuardTests(SimpleTestCase):
             with self.assertRaises(ValueError):
                 _guard_public_url('https://mapped.example/')
 
-    def test_dns_failure_is_not_a_block(self):
-        """解析不出来交给下游请求自然失败,不能在这里误判成"内网"。"""
+    def test_dns_failure_is_blocked(self):
+        """解析不出来无法确认公网地址,直接拒绝(不放行给下游当内网探针)。"""
         with mock.patch('nav.views_nav_base.socket.getaddrinfo',
                         side_effect=socket.gaierror('no dns')):
-            self.assertEqual('https://nxdomain.example/', _guard_public_url('https://nxdomain.example/'))
+            with self.assertRaises(ValueError):
+                _guard_public_url('https://nxdomain.example/')
 
     def test_allow_private_env_bypasses_ip_check(self):
         with mock.patch.dict(os.environ, {'NAV_ALLOW_PRIVATE_NET': '1'}):

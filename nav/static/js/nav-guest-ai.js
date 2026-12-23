@@ -746,13 +746,32 @@
     window.navGuestProbeUrl = probeUrl;
 
     // ===== 模型列表直连 / 最小探测(纯浏览器直连,不伪装服务端代理) =====
+    // 直连请求统一超时:上游卡住时也返回明确错误,避免「测试全部模型」永久停在“正在测试…”。
+    function fetchWithTimeout(url, opts, timeoutMs) {
+        var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+        var timer = 0;
+        var options = Object.assign({}, opts || {});
+        if (ctrl) {
+            options.signal = ctrl.signal;
+            timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 15000);
+        }
+        function clear() { if (timer) { clearTimeout(timer); timer = 0; } }
+        return fetch(url, options).then(function (r) {
+            clear();
+            return r;
+        }, function (err) {
+            clear();
+            if (err && err.name === 'AbortError') throw new AiError('请求超时，请检查网络或接口地址', 'timeout');
+            throw err;
+        });
+    }
     function fetchModels() {
         var c = cfg();
         if (!c.baseUrl) return Promise.resolve({ ok: false, models: [], error: '还没填接口地址' });
         var headers = {};
         if (c.apiKey) headers.Authorization = 'Bearer ' + c.apiKey;
         var started = Date.now();
-        return fetch(c.baseUrl + '/models', { headers: headers, cache: 'no-store' })
+        return fetchWithTimeout(c.baseUrl + '/models', { headers: headers, cache: 'no-store' }, 15000)
             .then(function (r) {
                 if (!r.ok) throw new AiError('模型列表返回 ' + r.status, 'http');
                 return r.json();
@@ -784,9 +803,9 @@
         if (c.apiKey) headers.Authorization = 'Bearer ' + c.apiKey;
         var payload = { model: target, messages: [{ role: 'user', content: 'ping' }], max_tokens: 1, temperature: 0 };
         function attempt() {
-            return fetch(c.baseUrl + '/chat/completions', {
+            return fetchWithTimeout(c.baseUrl + '/chat/completions', {
                 method: 'POST', headers: headers, body: JSON.stringify(payload), cache: 'no-store'
-            }).then(function (r) {
+            }, 30000).then(function (r) {
                 if (r.ok) return { ok: true, model: target, elapsed_ms: Date.now() - started, error: '', stopBatch: false };
                 return r.text().then(function (txt) {
                     var low = String(txt || '').toLowerCase();
@@ -1217,7 +1236,7 @@
             appendLog({ task: 'balance', model: '', ok: false, elapsed_ms: 0, error: '余额查询需要 API Key' });
             return Promise.resolve({ status: 'error', message: '余额查询需要 API Key' });
         }
-        return fetch(c.baseUrl + '/user/balance', { headers: { Authorization: 'Bearer ' + c.apiKey } })
+        return fetchWithTimeout(c.baseUrl + '/user/balance', { headers: { Authorization: 'Bearer ' + c.apiKey } }, 15000)
             .then(function (r) {
                 if (r.status !== 200) throw new AiError('余额查询返回 ' + r.status + '(仅 DeepSeek 官方支持 /user/balance)');
                 return r.json();

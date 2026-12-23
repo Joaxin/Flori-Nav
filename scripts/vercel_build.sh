@@ -8,7 +8,8 @@
 #
 # 失败策略:
 #   Tailwind 编译失败 → 只告警,沿用仓库里已提交的产物(不该因此让整次部署挂掉);
-#   collectstatic 失败 → 直接中断(否则线上会缺静态文件)。
+#   collectstatic 失败 → 直接中断(否则线上会缺静态文件);
+#   缺 DATABASE_URL 或 migrate 失败 → 直接中断(否则线上落临时 SQLite/缺新表,写接口 500)。
 #
 # 顺序不能反:先重编译再 collectstatic,collectstatic 才会把新产物收进
 # staticfiles_build。反过来会复制旧文件。
@@ -54,4 +55,12 @@ fi
 
 echo "── collectstatic ──"
 # Vercel 上 python 就是装了依赖的那个;本地验证时可用 PYTHON=.venv/bin/python
-"${PYTHON:-python}" manage.py collectstatic --noinput
+"${PYTHON:-python}" manage.py collectstatic --noinput || exit 1
+
+if [ -z "${DATABASE_URL:-}" ]; then
+  echo "ERROR 未配置 DATABASE_URL:Vercel 无持久化数据库会落临时 SQLite,数据会丢" >&2
+  exit 1
+fi
+
+echo "── migrate ──"
+"${PYTHON:-python}" manage.py migrate --noinput

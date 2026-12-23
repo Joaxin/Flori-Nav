@@ -55,11 +55,15 @@
         return Promise.resolve(fallback());
     }
     function storeSet(key, val) {
+        function done(ok) {
+            if (!ok) toast('本机存储空间不足，刚才的修改没有保存；请先导出整包备份再清理空间');
+            return !!ok;
+        }
         if (window.navStore && window.navStore.set) {
-            return window.navStore.set(key, val).then(function () { return true; });
+            return window.navStore.set(key, val).then(done, function () { return done(false); });
         }
         try { localStorage.setItem(key, JSON.stringify(val)); return Promise.resolve(true); }
-        catch (e) { return Promise.resolve(false); }
+        catch (e) { return Promise.resolve(done(false)); }
     }
     function storeRemove(key) {
         if (window.navStore && window.navStore.remove) return window.navStore.remove(key);
@@ -216,9 +220,12 @@
             storeGet(TOOL_CAT_HIDDEN_KEY, function () { return { hidden: [] }; }),
             storeGet(SNAP_OVR_KEY, function () { return {}; })
         ]).then(function (parts) {
-            sites = parts[0].map(normalizeSite).filter(Boolean);
+            // 旧 localStorage 数据/损坏数据可能不是数组:降级为空列表,别让访客区初始化整体崩掉
+            var rawSites = Array.isArray(parts[0]) ? parts[0] : [];
+            var rawTools = Array.isArray(parts[1]) ? parts[1] : [];
+            sites = rawSites.map(normalizeSite).filter(Boolean);
             sites.forEach(function (s, i) { if (!s.seq) s.seq = 1000 + i; });
-            tools = parts[1].map(normalizeTool).filter(Boolean);
+            tools = rawTools.map(normalizeTool).filter(Boolean);
             catOrder = normalizeOrder(parts[2]);
             var cache = parts[3];
             favCache = (cache && typeof cache === 'object' && !Array.isArray(cache)) ? cache : {};
@@ -572,7 +579,7 @@
                         it.category = cat.trim() || it.category;
                         it.subcat = (sub || '').trim();
                         it.description = (desc || '').trim();
-                        saveSites().then(function () { render(); toast('已保存本机修改'); });
+                        saveSites().then(function (ok) { render(); if (ok) toast('已保存本机修改'); });
                     });
                 });
             });
@@ -617,7 +624,7 @@
     function deleteSite(it) {
         var doDel = function () {
             sites = sites.filter(function (x) { return x.url !== it.url; });
-            saveSites().then(function () { render(); toast('已删除本机书签'); });
+            saveSites().then(function (ok) { render(); if (ok) toast('已删除本机书签'); });
         };
         if (window.navConfirm) {
             window.navConfirm({ title: '删除本机书签', body: '只删除这台浏览器里的「' + it.name + '」，主人分享的站点不受影响。', danger: true, confirmLabel: '删除' })
@@ -626,11 +633,11 @@
     }
     function archiveSite(it) {
         it.archived = true;
-        saveSites().then(function () { render(); toast('已归档，可在归档区恢复'); });
+        saveSites().then(function (ok) { render(); if (ok) toast('已归档，可在归档区恢复'); });
     }
     function restoreSite(it) {
         it.archived = false;
-        saveSites().then(function () { render(); toast('已恢复到主列表'); });
+        saveSites().then(function (ok) { render(); if (ok) toast('已恢复到主列表'); });
     }
     function moveInGroup(it, dir) {
         var bucket = sites.filter(function (s) {
@@ -669,7 +676,10 @@
             sites.forEach(function (s) { if (s.category === oldName) s.category = nn; });
             catOrder.order = catOrder.order.map(function (c) { return c === oldName ? nn : c; });
             catOrder.hidden = catOrder.hidden.map(function (c) { return c === oldName ? nn : c; });
-            saveSites().then(saveOrder).then(function () { render(); toast('分组已重命名'); });
+            saveSites().then(function (ok) {
+                if (!ok) { render(); return; }
+                saveOrder().then(function (ok2) { render(); if (ok2) toast('分组已重命名'); });
+            });
         });
     }
     function moveCat(name, dir) {
@@ -693,8 +703,26 @@
     function bulkOpen() {
         var urls = selectedUrls();
         if (!urls.length) { toast(ibT('先勾选要打开的书签')); return; }
-        urls.forEach(function (u, i) { setTimeout(function () { window.open(u, '_blank', 'noopener'); }, i * 120); });
-        toast(ibT('已打开 {n} 个').replace('{n}', String(urls.length)));
+        // 同步逐个打开:既保留同一次点击手势(resize/popup blocker 对同步调用更宽松),
+        // 也能拿到返回值判断哪些被拦截;不用 'noopener'(它会让返回值恒为 null)而手动清 opener。
+        var opened = 0, blocked = 0;
+        urls.forEach(function (u) {
+            var w = null;
+            try { w = window.open(u, '_blank'); } catch (e) { w = null; }
+            if (w) {
+                opened += 1;
+                try { w.opener = null; } catch (e) {}
+            } else {
+                blocked += 1;
+            }
+        });
+        if (!blocked) {
+            toast(ibT('已打开 {n} 个').replace('{n}', String(opened)));
+        } else if (!opened) {
+            toast(ibT('已打开 {n} 个').replace('{n}', '0') + '，' + ibT('浏览器拦截了弹窗，请允许本站弹出窗口后重试'));
+        } else {
+            toast(ibT('已打开 {n} 个').replace('{n}', String(opened)) + '，' + ibT('另有 {m} 个被浏览器拦截').replace('{m}', String(blocked)));
+        }
     }
     function bulkCopy() {
         var urls = selectedUrls();
@@ -707,7 +735,7 @@
     function deleteTool(tl) {
         var doDel = function () {
             tools = tools.filter(function (x) { return x.id !== tl.id; });
-            saveTools().then(function () { render(); toast('已删除本机工具'); });
+            saveTools().then(function (ok) { render(); if (ok) toast('已删除本机工具'); });
         };
         if (window.navConfirm) {
             window.navConfirm({ title: '删除本机工具', body: '只删除这台浏览器里的「' + tl.name + '」。', danger: true, confirmLabel: '删除' })
@@ -725,16 +753,34 @@
                     tl.name = String(name).trim().slice(0, 100) || tl.name;
                     tl.category = String(cat).trim().slice(0, 50) || '我的工具';
                     tl.description = String(desc).trim().slice(0, 200);
-                    saveTools().then(function () { render(); toast('已保存本机工具'); });
+                    saveTools().then(function (ok) { render(); if (ok) toast('已保存本机工具'); });
                 });
             });
         });
     }
+    // 本机工具与服务端工具同一安全基线：放进无 allow-same-origin 的 sandbox iframe，
+    // 工具脚本拿不到本机 localStorage/IDB（AI Key、WebDAV 密码）也不能携主人 cookie 调写接口。
     function openTool(tl) {
-        var blob = new Blob([tl.html], { type: 'text/html;charset=utf-8' });
-        var url = URL.createObjectURL(blob);
-        window.open(url, '_blank', 'noopener');
-        setTimeout(function () { URL.revokeObjectURL(url); }, 30000);
+        var html = String((tl && tl.html) || '');
+        var title = escHtml((tl && tl.name) || '本机工具');
+        var w = window.open('', '_blank');
+        if (!w) { toast('浏览器拦截了新窗口，请允许弹窗后重试'); return; }
+        try { w.opener = null; } catch (e) {}
+        try {
+            w.document.open();
+            w.document.write('<!DOCTYPE html><html lang="zh-CN"><head><meta charset="utf-8">'
+                + '<meta name="viewport" content="width=device-width,initial-scale=1">'
+                + '<title>' + title + '</title>'
+                + '<style>html,body{margin:0;height:100%;overflow:hidden}iframe{width:100%;height:100%;border:0;display:block}</style>'
+                + '</head><body><iframe id="navToolFrame" sandbox="allow-scripts allow-forms allow-modals allow-popups allow-downloads"'
+                + ' referrerpolicy="no-referrer" title="' + title + '"></iframe></body></html>');
+            w.document.close();
+            var frame = w.document.getElementById('navToolFrame');
+            if (frame) frame.srcdoc = html;
+        } catch (e) {
+            toast('打开工具失败');
+            try { w.close(); } catch (e2) {}
+        }
     }
 
     // ---------- 卡片：统一由 nav-card-render.js 输出（与服务端 _nav_site_card.html 同一 DOM 契约） ----------
@@ -835,7 +881,7 @@
         }));
         ul.appendChild(catMenuItem('fa-pen', '重命名分类', function () { renameCat(catName); }));
         ul.appendChild(catMenuItem('fa-eye-slash', '隐藏这个分类', function () {
-            setCatHidden(catName, true).then(function () { toast('已隐藏「' + catName + '」'); });
+            setCatHidden(catName, true).then(function (res) { if (res && res.ok) toast('已隐藏「' + catName + '」'); });
         }));
         ul.appendChild(document.createElement('hr')).className = 'dropdown-divider';
         ul.appendChild(catMenuItem('fa-arrow-up', '上移', function () { moveCat(catName, -1); }));
@@ -846,9 +892,11 @@
             ul.appendChild(catMenuItem('fa-trash-can', '清空本机导入', function () {
                 function doClear() {
                     sites = [];
-                    saveSites().then(function () {
-                        storeRemove(BOOK_KEY); storeRemove(TOOL_KEY); storeRemove(ORDER_KEY);
-                        render(); toast('本机导入已清空');
+                    saveSites().then(function (ok) {
+                        if (ok) {
+                            storeRemove(BOOK_KEY); storeRemove(TOOL_KEY); storeRemove(ORDER_KEY);
+                        }
+                        render(); if (ok) toast('本机导入已清空');
                     });
                 }
                 if (window.navConfirm) {
@@ -1626,7 +1674,7 @@
         var idx = catOrder.hidden.indexOf(name);
         if (hidden && idx < 0) catOrder.hidden.push(name);
         if (!hidden && idx >= 0) catOrder.hidden.splice(idx, 1);
-        return saveOrder().then(function () { render(); return { ok: true }; });
+        return saveOrder().then(function (ok) { render(); return { ok: !!ok }; });
     }
     function moveCatTo(name, dir) {
         var names = orderedCats();
@@ -1640,11 +1688,11 @@
         var next = names.slice();
         next.splice(cur, 1); next.splice(target, 0, name);
         catOrder.order = next.concat(catOrder.order.filter(function (n) { return next.indexOf(n) < 0; }));
-        return saveOrder().then(function () { render(); return { ok: true }; });
+        return saveOrder().then(function (ok) { render(); return { ok: !!ok }; });
     }
     function resetCatOrder() {
         catOrder = { order: [], hidden: [] };
-        return saveOrder().then(function () { render(); return { ok: true }; });
+        return saveOrder().then(function (ok) { render(); return { ok: !!ok }; });
     }
     // 设置面板「维护 → 分类排序」用:一次性提交整张顺序表,不用逐项 moveCatTo
     function setCatOrder(order, hidden) {
@@ -1652,7 +1700,7 @@
             order: (order || []).map(String),
             hidden: (hidden || []).map(String)
         };
-        return saveOrder().then(function () { render(); return { ok: true }; });
+        return saveOrder().then(function (ok) { render(); return { ok: !!ok }; });
     }
 
     // ---------- 工具分组自有顺序 / 隐藏(独立存储,不联动书签大类) ----------

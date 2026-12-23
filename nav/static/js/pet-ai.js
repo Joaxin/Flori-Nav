@@ -7,6 +7,26 @@
         const PET_AI_URLS = B.PET_AI_URLS, PET_BUBBLE_PRIO = B.PET_BUBBLE_PRIO, PET_POOL = B.PET_POOL;
         const petBeep = B.petBeep, petCommand = B.petCommand, petMeme = B.petMeme;
         const petPlayByName = B.petPlayByName, petSay = B.petSay, petScoreAdd = B.petScoreAdd, petSetModal = B.petSetModal;
+        // 所有桌宠 AI 请求都带超时:上游/网关挂起时让 Promise 正常 reject,避免忙碌锁永久卡死。
+        function petAiFetch(url, opts, timeoutMs) {
+            const ms = timeoutMs || 45000;
+            const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            const options = Object.assign({}, opts || {});
+            let timer = 0;
+            if (ctrl) {
+                options.signal = ctrl.signal;
+                timer = setTimeout(function () { ctrl.abort(); }, ms);
+            }
+            function clear() { if (timer) { clearTimeout(timer); timer = 0; } }
+            return fetch(url, options).then(function (r) {
+                clear();
+                return r;
+            }, function (err) {
+                clear();
+                if (err && err.name === 'AbortError') throw new Error('请求超时');
+                throw err;
+            });
+        }
     // ===== 桌宠 AI(移植 dsh-pet):配置 / 聊天输入气泡 / AI 碎碎念 / 余额 =====
     // 未接 API 一切照旧:聊天入口会提示去配置,碎碎念静默回落本地语录。
     let petAiReady = null;          // null=未探测;true/false=接口是否已配置
@@ -18,14 +38,14 @@
             petAiReady = !!(window.navGuestAi && window.navGuestAi.configured());
         });
     } else {
-        fetch(PET_AI_URLS.config).then(r => r.json()).then(function(d) {
+        petAiFetch(PET_AI_URLS.config, null, 15000).then(r => r.json()).then(function(d) {
             petAiReady = !!d.configured;
         }).catch(function() {});
     }
     let petAiBusy = false;          // 聊天/碎碎念请求进行中(防重入)
     function petAiPost(url, data) {
-        return fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
-                           body: JSON.stringify(data || {})}).then(function(r) {
+        return petAiFetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
+                           body: JSON.stringify(data || {})}, 45000).then(function(r) {
             // 2026-11-19:非 JSON 响应(500 的 HTML 页 / CSRF 403)以前会在 .json() 里抛一个
             // 没头没尾的错误,前端只能显示「请求失败」。这里把状态码翻成人话。
             return r.text().then(function(txt) {
@@ -90,7 +110,7 @@
         el.className = 'small mt-1 ' + (ok ? 'text-success' : 'text-warning');
     }
     function petAiRefreshStatus() {
-        fetch(PET_AI_URLS.config).then(r => r.json()).then(function(d) {
+        petAiFetch(PET_AI_URLS.config, null, 15000).then(r => r.json()).then(function(d) {
             petAiRenderDiag(d);
             petAiMarkStatus(d.configured, d.model, d.base_url);
         }).catch(function() {});
@@ -142,7 +162,7 @@
     }
     function petAiLoadLogs() {
         if (!PET_AI_URLS.logs) return;
-        fetch(PET_AI_URLS.logs).then(r => r.json()).then(function(d) {
+        petAiFetch(PET_AI_URLS.logs, null, 15000).then(r => r.json()).then(function(d) {
             petAiRenderLogs((d && d.logs) || []);
         }).catch(function() {
             const box = document.getElementById('petAiLogList');
@@ -360,7 +380,7 @@
     }
     function petAiRefreshEndpoints() {
         // 档案列表只挂在全站配置接口(api/nav/ai/config)上;pet-ai/config 只有当前值。
-        return fetch(PET_AI_URLS.aiConfig, {headers: {'Accept': 'application/json'}})
+        return petAiFetch(PET_AI_URLS.aiConfig, {headers: {'Accept': 'application/json'}}, 15000)
             .then(function(r) { return r.json(); })
             .then(function(d) {
                 if (d && d.status === 'ok') petAiSetEndpoints(d.endpoints || [], d.api_key_hint || '', d.base_url || '');
@@ -938,7 +958,7 @@
     window.petAiOpen = function() {
         const m = document.getElementById('petAiModal');
         bootstrap.Modal.getOrCreateInstance(m).show();
-        fetch(PET_AI_URLS.config).then(r => r.json()).then(function(d) {
+        petAiFetch(PET_AI_URLS.config, null, 15000).then(r => r.json()).then(function(d) {
             petAiMarkStatus(d.configured, d.model, d.base_url);
             document.getElementById('petAiBase').value = d.base_url || '';
             document.getElementById('petAiModel').value = d.model || '';
@@ -1490,19 +1510,36 @@
         // 标题栏拖动
         const head = document.getElementById('navPetChatDrag');
         let drag = null;
-        head.addEventListener('pointerdown', function(ev) {
-            if (ev.target.closest('button')) return;
-            drag = {x: ev.clientX, y: ev.clientY, l: win.offsetLeft, t: win.offsetTop};
-            win.style.right = 'auto'; win.style.bottom = 'auto';
-        });
-        document.addEventListener('pointermove', function(ev) {
-            if (!drag) return;
+        function onChatDragMove(ev) {
+            if (!drag || ev.pointerId !== drag.id) return;
             win.style.left = Math.max(8, Math.min(window.innerWidth - win.offsetWidth - 8,
                 drag.l + ev.clientX - drag.x)) + 'px';
             win.style.top = Math.max(48, Math.min(window.innerHeight - 40,
                 drag.t + ev.clientY - drag.y)) + 'px';
+        }
+        function onChatDragEnd(ev) {
+            if (!drag || (ev && ev.pointerId !== undefined && ev.pointerId !== drag.id)) return;
+            document.removeEventListener('pointermove', onChatDragMove);
+            document.removeEventListener('pointerup', onChatDragEnd);
+            document.removeEventListener('pointercancel', onChatDragEnd);
+            document.body.classList.remove('nav-pet-dragging');
+            drag = null;
+            petChatSavePos();
+        }
+        head.addEventListener('pointerdown', function(ev) {
+            if (ev.target.closest('button')) return;
+            if (drag) return;
+            drag = {id: ev.pointerId, x: ev.clientX, y: ev.clientY, l: win.offsetLeft, t: win.offsetTop};
+            win.style.right = 'auto'; win.style.bottom = 'auto';
+            document.addEventListener('pointermove', onChatDragMove);
+            document.addEventListener('pointerup', onChatDragEnd);
+            document.addEventListener('pointercancel', onChatDragEnd);
+            document.body.classList.add('nav-pet-dragging');
+            if (head.setPointerCapture) {
+                try { head.setPointerCapture(ev.pointerId); } catch (err) {}
+            }
+            ev.preventDefault();
         });
-        document.addEventListener('pointerup', function() { if (drag) { drag = null; petChatSavePos(); } });
         // 右下角缩放
         const grip = document.getElementById('navPetChatGrip');
         grip.addEventListener('pointerdown', function(ev) {
@@ -1720,7 +1757,7 @@
         petSay('我看看钱包…', 4000);
         const balReq = (window.NAV_GUEST_MODE && window.navGuestAi)
             ? window.navGuestAi.balance()
-            : fetch(PET_AI_URLS.balance).then(r => r.json());
+            : petAiFetch(PET_AI_URLS.balance, null, 15000).then(r => r.json());
         balReq.then(function(d) {
             if (d.status !== 'ok') { petSay(d.message || '查不到余额', 3600); return; }
             petAiReady = true;

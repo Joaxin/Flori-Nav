@@ -200,6 +200,23 @@ class NavSubcategory(models.Model):
         return f"{self.category} / {self.parent + ' / ' if self.parent else ''}{self.name}"
 
 
+
+class NavTombstone(models.Model):
+    """已删除的内置站点墓碑(2026-12-23)。
+
+    内置站点由 `_seed_nav_sites()` 自动补齐;如果删掉后不留记录,空库访问 /nav/ 或
+    换机导入时它又会复活。导出带上墓碑,导入后维持「这个内置站已被删掉」的状态。
+    """
+    url = models.URLField(max_length=300, unique=True, verbose_name=_("已删除内置站 URL"))
+    deleted_at = models.DateTimeField(auto_now_add=True, verbose_name=_("删除时间"))
+
+    class Meta:
+        verbose_name_plural = _("已删除内置站点")
+        ordering = ('-id',)
+
+    def __str__(self):
+        return self.url
+
 class NavPublicConfig(models.Model):
     """游客页内容范围（单例，pk=1）。
 

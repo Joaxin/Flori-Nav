@@ -10,7 +10,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_base import NAV_SEARCH_ENGINES
 from .views_nav_check import NAV_MOVED_READ_MAX, NAV_SUBCAT_SEPS, _nav_split_subcat, _parse_moved_urls
 
-from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavAiConfig, NavPublicConfig
+from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavAiConfig, NavPublicConfig, NavTombstone
 from .nav_access import nav_is_owner, nav_render_guest, nav_token_enabled
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
 from django.conf import settings
@@ -697,20 +697,14 @@ def api_nav_category_unhide(request):
         return JsonResponse({'status': 'error', 'message': '没有有效分类名'}, status=400)
     updated = NavCategory.objects.filter(name__in=clean, hidden=True).update(hidden=False)
     if updated:
-        try:
-            from .signals import schedule_snapshot_refresh
-            schedule_snapshot_refresh()   # .update() 不发信号
-        except Exception:
-            pass
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()   # .update() 不发信号
     return JsonResponse({'status': 'ok', 'updated': updated})
 
 
 def _schedule_cat_snapshot():
-    try:
-        from .signals import schedule_snapshot_refresh
-        schedule_snapshot_refresh()
-    except Exception:
-        pass
+    from .signals import schedule_snapshot_refresh
+    schedule_snapshot_refresh()
 
 
 def _nav_subcat_nodes(category):
@@ -1111,11 +1105,8 @@ def nav_site_order(request):
             pending.append(row)
         if pending:
             NavSite.objects.bulk_update(pending, ['order'])
-    try:
-        from .signals import schedule_snapshot_refresh
-        schedule_snapshot_refresh()
-    except Exception:
-        pass
+    from .signals import schedule_snapshot_refresh
+    schedule_snapshot_refresh()
     result = {'status': 'ok', 'saved': pos, 'scope': category or 'all'}
     if group_scope:
         result['subcat'] = subcat
@@ -1155,11 +1146,8 @@ def nav_site_order_usage(request):
     if pending:
         with transaction.atomic():
             NavSite.objects.bulk_update(pending, ['order'])
-    try:
-        from .signals import schedule_snapshot_refresh
-        schedule_snapshot_refresh()
-    except Exception:
-        pass
+    from .signals import schedule_snapshot_refresh
+    schedule_snapshot_refresh()
     return JsonResponse({'status': 'ok', 'saved': len(pending), 'total': len(sites),
                          'groups': len(groups)})
 
@@ -1276,7 +1264,11 @@ def nav_delete(request):
     if not obj:
         return JsonResponse({'status': 'error', 'message': '条目未找到'}, status=404)
     row = dict(_site_row(obj), is_builtin=obj.is_builtin)
+    was_builtin = obj.is_builtin
+    url = obj.url
     obj.delete()
+    if was_builtin and url in {item['url'] for item in DEFAULT_SITES}:
+        NavTombstone.objects.get_or_create(url=url)
     return JsonResponse({'status': 'ok', 'site': row})
 
 
@@ -1531,11 +1523,8 @@ def api_nav_batch(request):
         with transaction.atomic():
             NavSite.objects.filter(id__in=[s.pk for s in sites]).update(
                 archived_at=timezone.now() if on else None)
-        try:
-            from .signals import schedule_snapshot_refresh
-            schedule_snapshot_refresh()
-        except Exception:
-            pass
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
         return JsonResponse({'status': 'ok', 'updated': len(sites), 'archived': on})
     if action == 'delete':
         rows = []
@@ -1638,11 +1627,8 @@ def api_nav_hygiene(request):
         if pending:
             NavSite.objects.bulk_update(pending, ['url'])
     if pending:
-        try:
-            from .signals import schedule_snapshot_refresh
-            schedule_snapshot_refresh()
-        except Exception:
-            pass
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
     return JsonResponse({'status': 'ok', 'applied': applied})
 
 
@@ -1734,11 +1720,8 @@ def api_nav_duplicates(request):
         if pending:
             NavSite.objects.bulk_update(pending, ['archived_at'])
     if pending:
-        try:
-            from .signals import schedule_snapshot_refresh
-            schedule_snapshot_refresh()
-        except Exception:
-            pass
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
     return JsonResponse({'status': 'ok', 'kept': keep, 'archived': archived})
 
 
@@ -1853,9 +1836,6 @@ def nav_site_swap(request):
         else:
             NavSite.objects.filter(pk=a).update(order=ob)
             NavSite.objects.filter(pk=b).update(order=oa)
-    try:
-        from .signals import schedule_snapshot_refresh
-        schedule_snapshot_refresh()
-    except Exception:
-        pass
+    from .signals import schedule_snapshot_refresh
+    schedule_snapshot_refresh()
     return JsonResponse({'status': 'ok', 'moved': True})
