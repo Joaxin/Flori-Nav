@@ -123,6 +123,13 @@ jQuery(function ($) {
     const BM_FALLBACK_DESC = '书签分类:';   // 与后端 NAV_FALLBACK_DESC_PREFIX 同义
     let bmMetaAbort = false;   // 抓简介阶段被取消
     let bmAbortAll = false;    // 整个导入被取消(关掉预览框)
+    let bmMetaRunSeq = 0;      // 每轮预览/抓取递增,旧请求的结果不能画进新预览
+    let bmMetaXhrs = [];       // 飞行中的抓简介请求,新开预览/关窗时 abort
+    function bmAbortMetaXhrs() {
+        var list = bmMetaXhrs;
+        bmMetaXhrs = [];
+        list.forEach(function(x) { try { x.abort(); } catch (e) {} });
+    }
     let bmItems = [];          // 当前预览里的可导入条目(新增+已存在);合并模式下含 children
     let bmRaw = [];            // 解析出的原始条目,切换「合并/分别导入」时据此重算
     let bmKnown = {};          // 规范网址 → 库里已有记录 {id,name,d}
@@ -237,14 +244,17 @@ jQuery(function ($) {
     }
     // 抓简介:写回 bmItems 的同一个对象;失败只计数不中断(导入照常进行)
     function bmFetchMetaAll(list) {
+        const runSeq = ++bmMetaRunSeq;
+        bmAbortMetaXhrs();
         const targets = list.filter(bmNeedMeta);
         return new Promise(function(resolve) {
             const stats = {total: targets.length, ok: 0, fail: 0, stop: 'done', left: 0};
             if (!targets.length) { resolve(stats); return; }
             const started = Date.now();
             let cursor = 0, active = 0, done = 0, closed = false;
+            function isStale() { return runSeq !== bmMetaRunSeq; }
             function report() {
-                if (closed) return;   // 取消后别再刷新文案,否则会把「已取消」冲掉
+                if (closed || isStale()) return;   // 取消/换预览后别再刷新文案,否则会把「已取消」冲掉
                 bmBar(done * 50 / targets.length);
                 $('#bmSummary').text('抓取简介 ' + done + '/' + targets.length
                     + '(成功 ' + stats.ok + ' · 失败 ' + stats.fail + ')');
@@ -258,23 +268,32 @@ jQuery(function ($) {
             }
             function next() {
                 if (closed) return;
+                if (isStale()) { close('abort'); return; }
                 if (bmMetaAbort) { close('abort'); return; }
                 if (Date.now() - started > BM_META_BUDGET_MS) { close('budget'); return; }   // 预算用完,剩下不抓
                 if (cursor >= targets.length) { if (!active) close('done'); return; }
                 const s = targets[cursor++];
                 active++;
-                $.ajax({
+                const xhr = $.ajax({
                     url: IE_URLS.fetchMeta, type: 'POST', contentType: 'application/json',
                     data: JSON.stringify({url: s.url}), timeout: 12000,
-                    beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
+                    beforeSend: x => x.setRequestHeader('X-CSRFToken', csrf()),
                     success: function(data) {
+                        if (closed || isStale()) return;
                         const d = String((data && data.description) || '').trim();
                         if (d) { s.description = d.slice(0, 200); stats.ok++; } else { stats.fail++; }
                         bmPaintDesc(s);
                     },
-                    error: function() { stats.fail++; },
-                    complete: function() { active--; done++; report(); next(); }
+                    error: function() { if (!closed && !isStale()) stats.fail++; },
+                    complete: function() {
+                        const i = bmMetaXhrs.indexOf(xhr);
+                        if (i >= 0) bmMetaXhrs.splice(i, 1);
+                        active--; done++;
+                        if (isStale()) close('abort');
+                        report(); next();
+                    }
                 });
+                bmMetaXhrs.push(xhr);
                 if (active < BM_META_CONCURRENCY) next();
             }
             report();
@@ -400,6 +419,8 @@ jQuery(function ($) {
     }
     // 预览行渲染:可导入条目带勾选框(默认全选)+ 简介栏;跳过行不可勾
     function bmRenderRows(rows) {
+        bmMetaRunSeq++;
+        bmAbortMetaXhrs();
         const $p = $('#bmPreview').empty();
         bmDescEls = {};
         rows.forEach(function(r) {
@@ -455,7 +476,10 @@ jQuery(function ($) {
         localStorage.setItem('navBmFetchMeta', this.checked ? '1' : '0');
     });
     // 预览框被关掉(取消/×/Esc)= 放弃这次导入:抓简介的循环和入库批次都看这两个标记
-    $('#bookmarkModal').on('hidden.bs.modal', function() { bmMetaAbort = true; bmAbortAll = true; });
+    $('#bookmarkModal').on('hidden.bs.modal', function() {
+        bmMetaAbort = true; bmAbortAll = true;
+        bmAbortMetaXhrs();
+    });
     // 分批提交（每批 BM_BATCH 条，payload 与 JSON 导出同构）；单批失败不中断，最后汇总失败批数。
     $('#bmImportConfirm').on('click', function() {
         // 覆盖是破坏性且不可撤销的:先走站内确认遮罩(navConfirm),确认后再进原流程

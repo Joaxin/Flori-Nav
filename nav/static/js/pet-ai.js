@@ -7,7 +7,36 @@
         const PET_AI_URLS = B.PET_AI_URLS, PET_BUBBLE_PRIO = B.PET_BUBBLE_PRIO, PET_POOL = B.PET_POOL;
         const petBeep = B.petBeep, petCommand = B.petCommand, petMeme = B.petMeme;
         const petPlayByName = B.petPlayByName, petSay = B.petSay, petScoreAdd = B.petScoreAdd, petSetModal = B.petSetModal;
+        const petDragHold = B.petDragHold, petDragRelease = B.petDragRelease;
         // 所有桌宠 AI 请求都带超时:上游/网关挂起时让 Promise 正常 reject,避免忙碌锁永久卡死。
+        function petBodyTimeout(r, ms, ctrl) {
+            if (!r) return r;
+            ['json', 'text'].forEach(function (method) {
+                const orig = r[method];
+                if (typeof orig !== 'function') return;
+                try {
+                    r[method] = function () {
+                        return new Promise(function (resolve, reject) {
+                            let settled = false;
+                            const t = setTimeout(function () {
+                                if (settled) return;
+                                settled = true;
+                                try { if (ctrl) ctrl.abort(); } catch (e) {}
+                                reject(new Error('请求超时'));
+                            }, ms);
+                            orig.apply(r, arguments).then(function (v) {
+                                if (settled) return;
+                                settled = true; clearTimeout(t); resolve(v);
+                            }, function (err) {
+                                if (settled) return;
+                                settled = true; clearTimeout(t); reject(err);
+                            });
+                        });
+                    };
+                } catch (e) {}
+            });
+            return r;
+        }
         function petAiFetch(url, opts, timeoutMs) {
             const ms = timeoutMs || 45000;
             const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -20,7 +49,7 @@
             function clear() { if (timer) { clearTimeout(timer); timer = 0; } }
             return fetch(url, options).then(function (r) {
                 clear();
-                return r;
+                return petBodyTimeout(r, ms, ctrl);
             }, function (err) {
                 clear();
                 if (err && err.name === 'AbortError') throw new Error('请求超时');
@@ -1510,6 +1539,14 @@
         // 标题栏拖动
         const head = document.getElementById('navPetChatDrag');
         let drag = null;
+        function holdChatDragCursor() {
+            if (typeof petDragHold === 'function') petDragHold();
+            else document.body.classList.add('nav-pet-dragging');
+        }
+        function releaseChatDragCursor() {
+            if (typeof petDragRelease === 'function') petDragRelease();
+            else document.body.classList.remove('nav-pet-dragging');
+        }
         function onChatDragMove(ev) {
             if (!drag || ev.pointerId !== drag.id) return;
             win.style.left = Math.max(8, Math.min(window.innerWidth - win.offsetWidth - 8,
@@ -1517,12 +1554,20 @@
             win.style.top = Math.max(48, Math.min(window.innerHeight - 40,
                 drag.t + ev.clientY - drag.y)) + 'px';
         }
+        function onChatDragLoss() {
+            if (drag) onChatDragEnd();
+        }
+        function onChatDragVisibility() {
+            if (document.hidden && drag) onChatDragEnd();
+        }
         function onChatDragEnd(ev) {
             if (!drag || (ev && ev.pointerId !== undefined && ev.pointerId !== drag.id)) return;
             document.removeEventListener('pointermove', onChatDragMove);
             document.removeEventListener('pointerup', onChatDragEnd);
             document.removeEventListener('pointercancel', onChatDragEnd);
-            document.body.classList.remove('nav-pet-dragging');
+            window.removeEventListener('blur', onChatDragLoss);
+            document.removeEventListener('visibilitychange', onChatDragVisibility);
+            releaseChatDragCursor();
             drag = null;
             petChatSavePos();
         }
@@ -1534,7 +1579,9 @@
             document.addEventListener('pointermove', onChatDragMove);
             document.addEventListener('pointerup', onChatDragEnd);
             document.addEventListener('pointercancel', onChatDragEnd);
-            document.body.classList.add('nav-pet-dragging');
+            window.addEventListener('blur', onChatDragLoss);
+            document.addEventListener('visibilitychange', onChatDragVisibility);
+            holdChatDragCursor();
             if (head.setPointerCapture) {
                 try { head.setPointerCapture(ev.pointerId); } catch (err) {}
             }
@@ -1543,19 +1590,40 @@
         // 右下角缩放
         const grip = document.getElementById('navPetChatGrip');
         grip.addEventListener('pointerdown', function(ev) {
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
             ev.preventDefault();
+            ev.stopPropagation();
+            const pid = ev.pointerId;
             const sx = ev.clientX, sy = ev.clientY, r = win.getBoundingClientRect();
+            let done = false;
             function move(e) {
+                if (pid != null && e.pointerId !== pid) return;
                 win.style.width = Math.max(280, r.width + e.clientX - sx) + 'px';
                 win.style.height = Math.max(300, r.height + e.clientY - sy) + 'px';
             }
-            function up() {
+            function cleanup() {
+                if (done) return;
+                done = true;
                 document.removeEventListener('pointermove', move);
                 document.removeEventListener('pointerup', up);
+                document.removeEventListener('pointercancel', up);
+                window.removeEventListener('blur', cleanup);
+                document.removeEventListener('visibilitychange', onVisibility);
                 petChatSavePos();
             }
+            function up(e) {
+                if (e && pid != null && e.pointerId !== undefined && e.pointerId !== pid) return;
+                cleanup();
+            }
+            function onVisibility() { if (document.hidden) cleanup(); }
             document.addEventListener('pointermove', move);
-            document.addEventListener('pointerup', up, {once: true});
+            document.addEventListener('pointerup', up);
+            document.addEventListener('pointercancel', up);
+            window.addEventListener('blur', cleanup);
+            document.addEventListener('visibilitychange', onVisibility);
+            if (grip.setPointerCapture) {
+                try { grip.setPointerCapture(pid); } catch (err) {}
+            }
         });
     }
     function petChatSavePos() {

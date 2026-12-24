@@ -80,30 +80,54 @@
                     }
                 } catch (e) {}
             })();
-            function apply(mode) {
-                var dark = (mode === 'auto' && !!(mq && mq.matches));
-                document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
-                if (window.applyNavAccent) window.applyNavAccent(localStorage.getItem('navAccent') || '');
+            function readTheme() {
+                try { return localStorage.getItem('navTheme') || ''; } catch (e) { return ''; }
+            }
+            function isAlwaysDarkTheme(t) {
+                // 含已退役的 ocean/candy/glass（theme.js 里会迁到极光），别等 body 末尾迁移时再变深
+                return t === 'aurora' || t === 'ocean' || t === 'candy' || t === 'glass';
+            }
+            function syncRoot(mode, theme) {
+                var alwaysDark = isAlwaysDarkTheme(theme);
+                var dark = alwaysDark || (mode === 'auto' && !!(mq && mq.matches));
+                var root = document.documentElement;
+                root.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+                if (alwaysDark) {
+                    // 极光皮肤本身是常驻深色:同步预置深色底,避免 theme.js 执行前先闪一帧白底。
+                    root.style.backgroundColor = '#0a0f1e';
+                    root.style.colorScheme = 'dark';
+                } else {
+                    root.style.backgroundColor = '';
+                    root.style.colorScheme = '';
+                }
                 syncThemeColor();
+                return dark;
+            }
+            function freezeTheme() {
+                var root = document.documentElement;
+                root.classList.add('nav-theme-freeze');
+                clearTimeout(window.__navThemeFreezeTimer);
+                window.__navThemeFreezeTimer = setTimeout(function () {
+                    window.__navThemeFreezeTimer = 0;
+                    root.classList.remove('nav-theme-freeze');
+                }, 90);
+            }
+            function apply(mode) {
+                syncRoot(mode, readTheme());
+                if (window.applyNavAccent) window.applyNavAccent(localStorage.getItem('navAccent') || '');
             }
             apply(read());
-            // 极光皮肤本身是常驻深色:在 head 里同步预置深色底,避免 body 末尾 theme.js 执行前先闪一帧白底。
-            try {
-                var bootTheme = localStorage.getItem('navTheme');
-                // 含已退役的 ocean/candy/glass（theme.js 里会迁到极光），别等 body 末尾迁移时再变深
-                if (bootTheme === 'aurora' || bootTheme === 'ocean' || bootTheme === 'candy' || bootTheme === 'glass') {
-                    document.documentElement.setAttribute('data-bs-theme', 'dark');
-                    document.documentElement.style.backgroundColor = '#0a0f1e';
-                    document.documentElement.style.colorScheme = 'dark';
-                }
-            } catch (e) {}
             // 主题切换/首次应用期间先禁用过渡,theme.js 应用完主题后会尽早移除;这里留一个兜底防止脚本异常导致永久禁用。
-            setTimeout(function () { document.documentElement.classList.remove('nav-theme-freeze'); }, 1500);
+            setTimeout(function () {
+                if (!window.__navThemeFreezeTimer) document.documentElement.classList.remove('nav-theme-freeze');
+            }, 1500);
             // 供 nav-sites.js 的「明暗」快捷档调用
-            window.navSetColorMode = apply;
+            window.navSetColorMode = function (mode) { freezeTheme(); apply(mode); };
+            window.navSyncRootTheme = function () { return syncRoot(read(), readTheme()); };
+            window.navFreezeThemeTransitions = freezeTheme;
             if (mq) {
                 // 自动档下系统明暗切换要实时跟上；手动浅/深档则忽略系统
-                var onChange = function () { if (read() === 'auto') apply('auto'); };
+                var onChange = function () { if (read() === 'auto') { freezeTheme(); apply('auto'); } };
                 if (mq.addEventListener) mq.addEventListener('change', onChange);
                 else if (mq.addListener) mq.addListener(onChange);
             }

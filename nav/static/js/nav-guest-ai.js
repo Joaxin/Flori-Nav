@@ -748,20 +748,51 @@
     // ===== 模型列表直连 / 最小探测(纯浏览器直连,不伪装服务端代理) =====
     // 直连请求统一超时:上游卡住时也返回明确错误,避免「测试全部模型」永久停在“正在测试…”。
     function fetchWithTimeout(url, opts, timeoutMs) {
+        var ms = timeoutMs || 15000;
         var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
         var timer = 0;
         var options = Object.assign({}, opts || {});
-        if (ctrl) {
-            options.signal = ctrl.signal;
-            timer = setTimeout(function () { ctrl.abort(); }, timeoutMs || 15000);
+        if (ctrl) options.signal = ctrl.signal;
+        function arm() {
+            if (timer) clearTimeout(timer);
+            timer = setTimeout(function () { if (ctrl) { try { ctrl.abort(); } catch (e) {} } }, ms);
         }
         function clear() { if (timer) { clearTimeout(timer); timer = 0; } }
+        function timeoutErr() { return new AiError('请求超时，请检查网络或接口地址', 'timeout'); }
+        if (ctrl) arm();
         return fetch(url, options).then(function (r) {
             clear();
+            if (!r) return r;
+            // 响应头到了不代表响应体读完:继续为 json()/text() 计超时,避免测试全部模型卡死。
+            ['json', 'text'].forEach(function (method) {
+                var orig = r[method];
+                if (typeof orig !== 'function') return;
+                try {
+                    r[method] = function () {
+                        return new Promise(function (resolve, reject) {
+                            var settled = false;
+                            var t = setTimeout(function () {
+                                if (settled) return;
+                                settled = true;
+                                if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+                                reject(timeoutErr());
+                            }, ms);
+                            orig.apply(r, arguments).then(function (v) {
+                                if (settled) return;
+                                settled = true; clearTimeout(t); resolve(v);
+                            }, function (err) {
+                                if (settled) return;
+                                settled = true; clearTimeout(t);
+                                reject(err && err.name === 'AbortError' ? timeoutErr() : err);
+                            });
+                        });
+                    };
+                } catch (e) {}
+            });
             return r;
         }, function (err) {
             clear();
-            if (err && err.name === 'AbortError') throw new AiError('请求超时，请检查网络或接口地址', 'timeout');
+            if (err && err.name === 'AbortError') throw timeoutErr();
             throw err;
         });
     }
@@ -858,6 +889,9 @@
                     return testModel(m).then(function (r) {
                         results.push(r);
                         if (r.stopBatch) stopped = r;
+                    }).catch(function (err) {
+                        results.push({ ok: false, model: m, elapsed_ms: 0,
+                            error: err && err.message ? err.message : '测试异常', stopBatch: false });
                     });
                 });
             }, Promise.resolve());
@@ -866,6 +900,8 @@
                          stopped: !!stopped,
                          stopMessage: stopped ? (stopped.model + '：' + stopped.error) : '' };
             });
+        }).catch(function (err) {
+            return { ok: false, models: [], total: 0, error: err && err.message ? err.message : '测试全部模型失败' };
         });
     }
 
@@ -1140,6 +1176,9 @@
                     }
                     var line = '✓ ' + oks.length + ' 个可用' + (fails.length ? '；✗ ' + fails.length + ' 个失败：' + fails.map(function (r) { return r.model + '(' + r.error + ')'; }).join(';').slice(0, 180) : '');
                     panelStatus(line, fails.length ? 'warning' : 'success');
+                }).catch(function (err) {
+                    if (tb) tb.classList.add('d-none');
+                    panelStatus('✗ 测试全部模型失败：' + (err && err.message ? err.message : '未知错误'), 'danger');
                 });
             }
             if (typeof window.navConfirm === 'function' && n) {

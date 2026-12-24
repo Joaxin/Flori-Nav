@@ -308,15 +308,20 @@
             if (act === 'copy') {
                 if (!urls.length) { toast(T('先勾选书签')); return; }
                 var text = urls.map(function (u) { var it = L.find(u) || {}; return (it.name ? it.name + ' ' : '') + u; }).join('\n');
+                if (L.bulkCopy) { L.bulkCopy(urls, text); return; }
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(text).then(function () {
                         toast(T('已复制 {n} 条链接').replace('{n}', String(urls.length)));
-                    });
+                    }, function () { toast(T('复制失败')); });
                 } else { toast(T('当前浏览器不支持剪贴板')); }
                 return;
             }
             if (!urls.length) { toast(T('先勾选书签')); return; }
-            if (act === 'open') { urls.forEach(function (u) { window.open(u, '_blank'); }); return; }
+            if (act === 'open') {
+                if (L.bulkOpen) { L.bulkOpen(urls); return; }
+                urls.forEach(function (u) { window.open(u, '_blank'); });
+                return;
+            }
             if (act === 'pin') { actPinned(true); return; }
             if (act === 'unpin') { actPinned(false); return; }
             if (act === 'archive') { actArchive(true); return; }

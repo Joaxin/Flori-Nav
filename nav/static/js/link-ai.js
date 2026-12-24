@@ -566,7 +566,8 @@ jQuery(function ($) {
     $('#nailApplyFix').on('click', applyLinkFix);
     // 保养页签底部入口按钮(health.js 渲染收尾处追加):打开同一个弹窗
     $(document).on('click', '#navHealthLinkEntry', function () {
-        $('#navAiLinkModal').modal('show');
+        var m = document.getElementById('navAiLinkModal');
+        if (m && window.bootstrap && window.bootstrap.Modal) window.bootstrap.Modal.getOrCreateInstance(m).show();
     });
     $('#navAiLinkModal').on('show.bs.modal', function () {
         refreshCheckRows();

@@ -10,7 +10,10 @@
     function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
     function pinToPixels(el) {
+        // 直接改成 fixed 并按当前视口坐标落位：普通 margin:auto 弹窗、以及
+        // 「.modal 用 flex 居中」的宠物设置窗都能一次对齐，缩放改宽高时也不会再漂移。
         var r = el.getBoundingClientRect();
+        el.style.position = 'fixed';
         el.style.transform = 'none';
         el.style.margin = '0';
         el.style.right = 'auto';
@@ -54,6 +57,9 @@
         function stop() { on = false; }
         handle.addEventListener('pointerup', stop);
         handle.addEventListener('pointercancel', stop);
+        handle.addEventListener('lostpointercapture', stop);
+        window.addEventListener('blur', stop);
+        document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
     }
 
     function resize(el, corner) {
@@ -84,6 +90,9 @@
         function stop() { on = false; }
         corner.addEventListener('pointerup', stop);
         corner.addEventListener('pointercancel', stop);
+        corner.addEventListener('lostpointercapture', stop);
+        window.addEventListener('blur', stop);
+        document.addEventListener('visibilitychange', function () { if (document.hidden) stop(); });
     }
 
     function mountModal(m) {

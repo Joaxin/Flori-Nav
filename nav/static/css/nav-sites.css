@@ -319,6 +319,7 @@
     .nav-toast-act { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; padding: 0 2px; cursor: pointer; }
     /* 页内确认层：替代原生 confirm；配色走主题变量，z-index 高于弹窗与 toast */
     .nav-confirm-back { position: fixed; inset: 0; z-index: 2300; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .16s ease; }
+    body.nav-confirm-open { overflow: hidden; }
     .nav-confirm-back.show { opacity: 1; }
     .nav-confirm { box-sizing: border-box; width: min(420px, 100%); max-height: calc(100vh - 32px); overflow: auto; background: var(--bs-body-bg); color: var(--bs-body-color); border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-md); padding: 18px 20px 16px; box-shadow: 0 18px 50px rgba(0,0,0,.3); font-size: .85rem; line-height: 1.6; opacity: 0; transform: translateY(6px); transition: opacity .16s ease, transform .16s ease; }
     .nav-confirm-back.show .nav-confirm { opacity: 1; transform: none; }
@@ -4815,6 +4816,7 @@ body > .dropdown-menu.nav-menu-portal {
 .nav-lazy-skel-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+    align-content: start;
     gap: .75rem;
 }
 .nav-lazy-skel-card {
@@ -4855,6 +4857,28 @@ body > .dropdown-menu.nav-menu-portal {
     .nav-hub:not(.lyr-icon):not(.lyr-list):not(.lyr-mag):not(.lyr-min):not(.lyr-cols) .nav-lazy-skel-grid {
         grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
         gap: .5rem;
+    }
+}
+/* 门户预设：紧凑 6/4/3/2 列，骨架跟真实网格同列数、同卡高 */
+.nav-hub.nav-preset-portal:not(.lyr-icon):not(.lyr-list) .nav-lazy-skel-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: .3rem .45rem;
+}
+.nav-hub.nav-preset-portal:not(.lyr-icon):not(.lyr-list) .nav-lazy-skel-card { height: var(--skel-h, 32px); }
+@media (max-width: 1199.98px) {
+    .nav-hub.nav-preset-portal:not(.lyr-icon):not(.lyr-list) .nav-lazy-skel-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+@media (max-width: 767.98px) {
+    .nav-hub.nav-preset-portal:not(.lyr-icon):not(.lyr-list) .nav-lazy-skel-grid {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .nav-hub.nav-preset-portal:not(.lyr-icon):not(.lyr-list) .nav-lazy-skel-card { height: var(--skel-h, 40px); }
+}
+@media (max-width: 575.98px) {
+    .nav-hub.nav-preset-portal:not(.lyr-icon):not(.lyr-list) .nav-lazy-skel-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 }
 .nav-lazy-skel-status {

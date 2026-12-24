@@ -1298,3 +1298,71 @@ class WallPaletteButtonFeedbackTests(SimpleTestCase):
         self.assertIn("if (force && typeof window.navToast === 'function') window.navToast('还没有壁纸，先设置壁纸再取色');", body)
         self.assertIn("if (force && typeof window.navToast === 'function') window.navToast('这张壁纸取不到颜色，换一张试试');", body)
         self.assertIn('navRenderWallSwatches([]);', body)
+
+
+class DeepAuditRegressionTests(SimpleTestCase):
+    """2026-12-24 深审修复项的静态回归契约：防止极光残留、弹窗关闭/拖拽、异步超时与竞态回退。"""
+
+    def test_theme_root_sync_and_modal_shell(self):
+        base = read_text(NAV_DIR / 'templates' / 'nav' / 'base.html')
+        for token in ('function syncRoot(mode, theme)', "t === 'aurora' || t === 'ocean'",
+                      'window.navSyncRootTheme', 'window.navFreezeThemeTransitions',
+                      'if (!window.__navThemeFreezeTimer)'):
+            self.assertIn(token, base)
+        theme = static_text('js/theme.js')
+        self.assertIn('window.navSyncRootTheme()', theme)
+        self.assertIn('navFreezeThemeTransitions();', theme)
+        shim = static_text('bootstrap-shim.js')
+        for token in ('topOpenModal', 'modalOutsideTarget', "dialog.style.position = '';",
+                      'nav-confirm-back', "CSS.supports('scrollbar-gutter', 'stable')"):
+            self.assertIn(token, shim)
+
+    def test_modal_move_confirm_and_meta_requests(self):
+        move = static_text('js/nav-modal-move.js')
+        for token in ("el.style.position = 'fixed'", 'lostpointercapture', "window.addEventListener('blur', stop)"):
+            self.assertIn(token, move)
+        sites = static_text('js/nav-sites.js')
+        for token in ('navConfirmStack', 'navConfirmRestoreFocus', 'timeout: 15000',
+                      "if (!force && $form.data('metaPendingUrl') === url) return;", 'oldMetaXhr.abort',
+                      '识别超时,可手动填写', 'timeout: 10000', '查重超时，保存时仍会校验'):
+            self.assertIn(token, sites)
+        self.assertIn('body.nav-confirm-open', static_text('css/nav-sites.css'))
+
+    def test_skeleton_drag_and_guest_bulk_regressions(self):
+        lazy = static_text('js/nav-lazy.js')
+        for token in ('MAX_SKEL_GHOSTS', 'sampleCardHeight', 'grid.style.minHeight'):
+            self.assertIn(token, lazy)
+        css = static_text('css/nav-sites.css')
+        self.assertIn('.nav-hub.nav-preset-portal:not(.lyr-icon):not(.lyr-list) .nav-lazy-skel-grid', css)
+        self.assertIn('align-content: start', css)
+        pet = static_text('js/pet-core.js')
+        for token in ('petDragHold', 'petAbortDragOnLoss', 'window.addEventListener(\'blur\', petAbortDragOnLoss)'):
+            self.assertIn(token, pet)
+        pet_ai = static_text('js/pet-ai.js')
+        for token in ('petBodyTimeout', 'onChatDragLoss', "window.addEventListener('blur', cleanup)",
+                      'if (document.hidden) cleanup()'):
+            self.assertIn(token, pet_ai)
+        sort_js = static_text('js/nav-site-sort.js')
+        for token in ('onPointerDragLoss', 'state.dragged.isConnected'):
+            self.assertIn(token, sort_js)
+        local_js = static_text('js/nav-guest-local.js')
+        for token in ('bulkCopy: bulkCopy', 'bulkOpen: bulkOpen', 'ctrl.abort()'):
+            self.assertIn(token, local_js)
+        batch_js = static_text('js/nav-guest-batch.js')
+        for token in ('L.bulkOpen(urls)', 'L.bulkCopy(urls, text)'):
+            self.assertIn(token, batch_js)
+
+    def test_request_timeouts_and_misc_regressions(self):
+        guest_ai = static_text('js/nav-guest-ai.js')
+        for token in ('timeoutErr', '测试全部模型失败', 'catch (err)'):
+            self.assertIn(token, guest_ai)
+        ie = static_text('js/import-export.js')
+        for token in ('bmMetaRunSeq', 'bmAbortMetaXhrs', 'if (closed || isStale()) return;'):
+            self.assertIn(token, ie)
+        vp = static_text('js/nav-viewport.js')
+        for token in ('isEditableFocus', 'Math.abs(scale - 1)'):
+            self.assertIn(token, vp)
+        self.assertIn('window.bootstrap.Modal.getOrCreateInstance(m).show()', static_text('js/link-ai.js'))
+        i18n = static_text('js/nav-i18n.js')
+        for key in ('浏览器拦截了弹窗，请允许本站弹出窗口后重试', '另有 {m} 个被浏览器拦截'):
+            self.assertIn(key, i18n)

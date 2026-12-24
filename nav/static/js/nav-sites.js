@@ -31,6 +31,39 @@ $(function() {
 
     // 页内确认层：替代浏览器原生弹窗，仅用于不可恢复操作；navConfirm({title, body, confirmLabel, cancelLabel, danger, onOk}) → Promise<boolean>。
     // 纯原生 DOM + textContent；默认焦点在「取消」，Esc/点遮罩取消，关闭后焦点归还触发元素。
+    const navConfirmStack = [];
+    function navConfirmOpen(back) {
+        navConfirmStack.push(back);
+        document.body.classList.add('nav-confirm-open');
+    }
+    function navConfirmClose(back) {
+        const i = navConfirmStack.indexOf(back);
+        if (i >= 0) navConfirmStack.splice(i, 1);
+        if (!navConfirmStack.length) document.body.classList.remove('nav-confirm-open');
+    }
+    function navConfirmIsTop(back) {
+        return navConfirmStack.length > 0 && navConfirmStack[navConfirmStack.length - 1] === back;
+    }
+    function navConfirmTrapTab(event, card) {
+        const items = Array.prototype.slice.call(card.querySelectorAll('button, input:not([disabled])'));
+        if (!items.length) return;
+        const idx = items.indexOf(document.activeElement);
+        event.preventDefault();
+        const next = event.shiftKey
+            ? (idx <= 0 ? items.length - 1 : idx - 1)
+            : (idx < 0 || idx === items.length - 1 ? 0 : idx + 1);
+        items[next].focus();
+    }
+    function navConfirmRestoreFocus(previous) {
+        if (navConfirmStack.length) {
+            // 下面还压着确认层：焦点交给新的最顶层，别落回背后页面
+            const top = navConfirmStack[navConfirmStack.length - 1];
+            const target = top.querySelector('.nav-confirm-row button, input');
+            if (target && typeof target.focus === 'function') target.focus();
+            return;
+        }
+        if (previous && previous.isConnected && typeof previous.focus === 'function') previous.focus();
+    }
     function navConfirm(opts) {
         opts = opts || {};
         return new Promise(function (resolve) {
@@ -71,13 +104,15 @@ $(function() {
             function finish(answer) {
                 if (settled) return;                 // Esc / 遮罩 / 按钮只认第一次
                 settled = true;
+                navConfirmClose(back);
                 document.removeEventListener('keydown', onKey, true);
                 back.classList.remove('show');       // 与入场对称淡出，再移除节点
                 back.style.pointerEvents = 'none';
                 const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                 const finalize = function () {
                     if (back.parentNode) back.remove();
-                    if (previous && typeof previous.focus === 'function') previous.focus();
+                    navConfirmClose(back);
+                    navConfirmRestoreFocus(previous);
                     resolve(answer);
                     if (answer && typeof opts.onOk === 'function') opts.onOk();
                 };
@@ -85,6 +120,8 @@ $(function() {
                 else setTimeout(finalize, 160);
             }
             function onKey(event) {
+                if (!navConfirmIsTop(back)) return;
+                if (event.key === 'Tab') { navConfirmTrapTab(event, card); return; }
                 if (event.key !== 'Escape') return;
                 event.preventDefault();
                 event.stopPropagation();   // 层在最上面,Esc 只归它管:别让背后的抽屉/键盘流跟着动
@@ -93,9 +130,11 @@ $(function() {
             cancel.addEventListener('click', function () { finish(false); });
             go.addEventListener('click', function () { finish(true); });
             back.addEventListener('click', function (event) { if (event.target === back) finish(false); });
+            back.addEventListener('mousedown', function (event) { if (event.target === back) event.preventDefault(); });
             document.addEventListener('keydown', onKey, true);
 
             document.body.appendChild(back);
+            navConfirmOpen(back);
             requestAnimationFrame(function () { if (!settled) back.classList.add('show'); });
             cancel.focus();
         });
@@ -144,19 +183,23 @@ $(function() {
             function finish(answer) {
                 if (settled) return;
                 settled = true;
+                navConfirmClose(back);
                 document.removeEventListener('keydown', onKey, true);
                 back.classList.remove('show');
                 back.style.pointerEvents = 'none';
                 const reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
                 const finalize = function () {
                     if (back.parentNode) back.remove();
-                    if (previous && typeof previous.focus === 'function') previous.focus();
+                    navConfirmClose(back);
+                    navConfirmRestoreFocus(previous);
                     resolve(answer);
                 };
                 if (reduce) finalize();
                 else setTimeout(finalize, 160);
             }
             function onKey(event) {
+                if (!navConfirmIsTop(back)) return;
+                if (event.key === 'Tab') { navConfirmTrapTab(event, card); return; }
                 if (event.key === 'Escape') {
                     event.preventDefault();
                     event.stopPropagation();
@@ -169,9 +212,11 @@ $(function() {
             cancel.addEventListener('click', function () { finish(null); });
             go.addEventListener('click', function () { finish(input.value.trim()); });
             back.addEventListener('click', function (event) { if (event.target === back) finish(null); });
+            back.addEventListener('mousedown', function (event) { if (event.target === back) event.preventDefault(); });
             document.addEventListener('keydown', onKey, true);
 
             document.body.appendChild(back);
+            navConfirmOpen(back);
             requestAnimationFrame(function () { if (!settled) back.classList.add('show'); });
             input.focus();
             input.select();
@@ -1857,19 +1902,22 @@ $(function() {
         if (!url) return;
         if (!force && $form.data('metaUrl') === url && $form.data('meta')) return;
         // 2026-12-12:网址框失焦会自动识别，点右侧「智能识别」又会触发一次；
-        // 同一 URL 已有请求在飞时直接复用，避免双击/失焦+点击打两次。
-        if ($form.data('metaPendingUrl') === url) return;
+        // 同一 URL 已有请求在飞时直接复用，避免双击/失焦+点击打两次。显式点「智能识别」时可打断重来。
+        if (!force && $form.data('metaPendingUrl') === url) return;
+        const oldMetaXhr = $form.data('metaXhr');
         const metaSeq = ($form.data('metaSeq') || 0) + 1;
         $form.data('metaSeq', metaSeq);
+        if (oldMetaXhr && typeof oldMetaXhr.abort === 'function') { try { oldMetaXhr.abort(); } catch (e) {} }
         $form.data('metaPendingUrl', url);
         $form.find('.f-status').text('识别中...');
-        $.ajax({
+        const metaXhr = $.ajax({
             url: NAV_SITE_URLS.fetchMeta, type: 'POST', contentType: 'application/json',
-            data: JSON.stringify({url: url}),
+            data: JSON.stringify({url: url}), timeout: 15000,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function(data) {
                 if ($form.data('metaSeq') !== metaSeq) return;   // 旧 URL 的迟到响应不覆盖新 URL
                 if ($form.data('metaPendingUrl') === url) $form.removeData('metaPendingUrl');
+                $form.removeData('metaXhr');
                 $form.data({meta: data, metaUrl: url});
                 if (data.favicon) { $form.find('.f-fav').attr('src', data.favicon).removeClass('d-none'); }
                 else { $form.find('.f-fav').addClass('d-none'); }
@@ -1898,14 +1946,18 @@ $(function() {
                     });
                 }
             },
-            error: function(xhr) {
+            error: function(xhr, textStatus) {
                 if ($form.data('metaSeq') !== metaSeq) return;
                 if ($form.data('metaPendingUrl') === url) $form.removeData('metaPendingUrl');
+                $form.removeData('metaXhr');
                 $form.removeData('meta');
                 $form.find('.f-moved').empty();
-                $form.find('.f-status').text((xhr.responseJSON && xhr.responseJSON.message) || '识别失败,可手动填写');
+                $form.find('.f-status').text(textStatus === 'timeout'
+                    ? '识别超时,可手动填写'
+                    : ((xhr.responseJSON && xhr.responseJSON.message) || '识别失败,可手动填写'));
             }
         });
+        $form.data('metaXhr', metaXhr);
     }
     // 粘贴网址即判重(2026-12-18):与保存接口同口径,命中就在输入框下方直接指出库里那条;
     // 编辑时 exclude 自己;输入后防抖 350ms,失焦立即查。保存端仍会再次拦截,这里只提前提示。
@@ -1915,12 +1967,15 @@ $(function() {
         const $out = $form.find('.f-dup');
         const seq = ($form.data('dupSeq') || 0) + 1;
         $form.data('dupSeq', seq);
-        if (!url) { $out.removeClass('text-danger').text(''); return; }
-        $.ajax({
-            url: NAV_SITE_URLS.checkUrl, type: 'GET', dataType: 'json',
+        const oldDupXhr = $form.data('dupXhr');
+        if (oldDupXhr && typeof oldDupXhr.abort === 'function') { try { oldDupXhr.abort(); } catch (e) {} }
+        if (!url) { $form.removeData('dupXhr'); $out.removeClass('text-danger').text(''); return; }
+        const dupXhr = $.ajax({
+            url: NAV_SITE_URLS.checkUrl, type: 'GET', dataType: 'json', timeout: 10000,
             data: {url: url, exclude: editingId || ''}
         }).done(function(res) {
             if ($form.data('dupSeq') !== seq) return;
+            $form.removeData('dupXhr');
             if (res && res.exists) {
                 const path = (res.category || '') + (res.subcat ? ' / ' + res.subcat : '');
                 $out.addClass('text-danger').text(
@@ -1929,7 +1984,12 @@ $(function() {
             } else {
                 $out.removeClass('text-danger').text('');
             }
+        }).fail(function(xhr, textStatus) {
+            if ($form.data('dupSeq') !== seq) return;
+            $form.removeData('dupXhr');
+            if (textStatus === 'timeout') $out.removeClass('text-danger').text('查重超时，保存时仍会校验');
         });
+        $form.data('dupXhr', dupXhr);
     }
     $('#siteFormPanes').on('input', '.f-url', function() {
         const $form = $(this).closest('.sf-form');

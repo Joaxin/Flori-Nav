@@ -33,6 +33,10 @@ jQuery(function ($) {
     // 主题切换/首屏应用期间临时禁用颜色过渡,避免 250ms 过渡把整页主题变化放大成渐变闪烁。
     var themeFreezeTimer = 0;
     function navFreezeThemeTransitions() {
+        if (typeof window.navFreezeThemeTransitions === 'function') {
+            window.navFreezeThemeTransitions();
+            return;
+        }
         var root = document.documentElement;
         root.classList.add('nav-theme-freeze');
         clearTimeout(themeFreezeTimer);
@@ -153,6 +157,7 @@ jQuery(function ($) {
             if (localStorage.getItem('navWallAccentAuto') === '1') {
                 const picked = navPickAccent(hexes);   // 自动跟随时挑能读清的一枚(对比度兜底)
                 localStorage.setItem(navAccentKey, picked);
+                navFreezeThemeTransitions();
                 applyNavAccent(picked);   // 自动跟随:壁纸换色主题色跟着换
             }
         });
@@ -343,6 +348,8 @@ jQuery(function ($) {
         // 极光是暗色系:在 body 上声明 data-bs-theme 让 Bootstrap 变量整体转暗;其余皮肤跟随站点明暗
         if (t === 'aurora') document.body.dataset.bsTheme = 'dark';
         else delete document.body.dataset.bsTheme;
+        // 根节点 data-bs-theme 也由当前皮肤/明暗统一接管,切离极光时才能把 head 预置的 dark 复位
+        if (typeof window.navSyncRootTheme === 'function') window.navSyncRootTheme();
         // 背景画布:自定义上传 > 背景图源(随机/必应) > 主题默认;全部 !important 内联压过主题声明
         let custom = null, bgSource = null;
         let lastWall = '';

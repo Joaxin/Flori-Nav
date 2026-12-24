@@ -978,6 +978,7 @@
 
         function onPointerMove(e) {
             if (!pointerDrag || e.pointerId !== pointerDrag.id || !state.dragged) return;
+            if (!state.dragged.isConnected) { finishPointerDrag(true); return; }
             e.preventDefault();
             // 靠近视口上下边缘时自动滚动,长分类也能一路拖到底
             var vh = window.innerHeight || document.documentElement.clientHeight;
@@ -1024,7 +1025,7 @@
                     var box = card.querySelector('.site-card-box');
                     if (box) box.classList.remove('site-sort-dragging');
                 }
-                if (group && snapshot) restoreRow(group, snapshot);
+                if (group && snapshot && group.isConnected) restoreRow(group, snapshot);
                 state.dragged = null;
                 state.dragCat = '';
                 state.dragGroup = null;
@@ -1044,6 +1045,14 @@
             if (!pointerDrag || e.pointerId !== pointerDrag.id) return;
             finishPointerDrag(true);
         }
+        function onPointerDragLoss() {
+            if (pointerDrag) finishPointerDrag(true);
+        }
+        function onPointerDragVisibility() {
+            if (document.hidden) onPointerDragLoss();
+        }
+        window.addEventListener('blur', onPointerDragLoss);
+        document.addEventListener('visibilitychange', onPointerDragVisibility);
 
         function abortPointerDrag() {
             var pd = pointerDrag;

@@ -99,6 +99,17 @@ window.NavPetBoot = function ($) {
         PET_POOL.eat, PET_POOL.play, PET_POOL.festival, PET_POOL.show, PET_POOL.sleep);
     // document 级拖拽监听:重挂/卸载时移除旧的一对,否则开关一次积一对(泄漏)
     let petDocMove = null, petDocUp = null, petDocTouchMove = null, petDocTouchEnd = null;
+    // body.nav-pet-dragging 改引用计数:桌宠与聊天窗拖拽共用,谁松手都不能误清对方的光标态
+    let petDragHolds = 0;
+    function petDragHold() {
+        petDragHolds += 1;
+        if (petDragHolds === 1) document.body.classList.add('nav-pet-dragging');
+    }
+    function petDragRelease() {
+        if (petDragHolds <= 0) return;
+        petDragHolds -= 1;
+        if (petDragHolds === 0) document.body.classList.remove('nav-pet-dragging');
+    }
 
     // ===== 气泡优先级槽(蒸馏 dsh-pet bubble-slots)=====
     // 碎碎念 1 / 余额 2 / 工作 3 / 待办 4:高优先级气泡在有效期内不被低优先级顶掉。
@@ -159,7 +170,6 @@ window.NavPetBoot = function ($) {
         const old = document.getElementById('navPet');
         if (!on) {
             if (window.petBaifanBusy && window.petBaifanHalt) window.petBaifanHalt();   // 收起宠物别让白饭演出留在屏上
-            document.body.classList.remove('nav-pet-dragging');
             if (petDocMove) { document.removeEventListener('mousemove', petDocMove); petDocMove = null; }
             if (petDocUp) { document.removeEventListener('mouseup', petDocUp); petDocUp = null; }
             if (petDocTouchMove) { document.removeEventListener('touchmove', petDocTouchMove); petDocTouchMove = null; }
@@ -515,7 +525,9 @@ window.NavPetBoot = function ($) {
         });
         pet.addEventListener('mouseleave', function() { clearTimeout(hoverT); });
         // 拖拽:弹簧跟手 + 松手惯性滑行、边界反弹(蒸馏 dsh-pet 手感),位置存本机
-        let dragging = false, sx = 0, sy = 0, ox = 0, oy = 0, moved = 0, lastEx = 0, lastEy = 0, vx = 0, vy = 0;
+        let dragging = false, petDragHeld = false, sx = 0, sy = 0, ox = 0, oy = 0, moved = 0, lastEx = 0, lastEy = 0, vx = 0, vy = 0;
+        function holdPetDrag() { if (!petDragHeld) { petDragHeld = true; petDragHold(); } }
+        function releasePetDrag() { if (petDragHeld) { petDragHeld = false; petDragRelease(); } }
         // ===== 抛掷 / 弹弓物理(蒸馏 dsh-pet shared/physics:release + throw) =====
         // 甩抛取最近 150ms 轨迹速度（<500px/s 原地放下），重力 1400、反弹 0.78、摩擦 2.5/s；双按 <200ms 进弹弓。
         const PET_PHYS = {
@@ -642,7 +654,9 @@ window.NavPetBoot = function ($) {
             if (pet._aiOpenTimer) clearTimeout(pet._aiOpenTimer);
             clearTimeout(petBubbleT); petBubbleT = null;
             clearInterval(petTypeT); petTypeT = null;
-            document.body.classList.remove('nav-pet-dragging');
+            releasePetDrag();
+            window.removeEventListener('blur', petAbortDragOnLoss);
+            document.removeEventListener('visibilitychange', onPetDragVisibility);
             petFlightToken += 1;   // 停掉还在飞的 rAF
             clearTimeout(petWalkT);
             petDropGhost();
@@ -656,7 +670,7 @@ window.NavPetBoot = function ($) {
             delete pet.dataset.flying;
             clearTimeout(petWalkT);
             dragging = true; moved = 0; vx = vy = 0;
-            document.body.classList.add('nav-pet-dragging');
+            holdPetDrag();
             // 双按 <200ms = 弹弓:取按下时的宠物中心当锚点,松手时按拉距换算力度
             const nowMs = performance.now();
             const isSling = petLastDownAt > 0 && (nowMs - petLastDownAt) < 200;
@@ -723,7 +737,7 @@ window.NavPetBoot = function ($) {
         const onDragUp = function() {
             if (!dragging) return;
             dragging = false;
-            document.body.classList.remove('nav-pet-dragging');
+            releasePetDrag();
             clearTimeout(longPressT);   // 长按作废(拖拽或原地松手都取消)
             if (pet.dataset.dragPlayed) video.removeAttribute('loop');   // 松手:悬空动画播完回待机
             // 只有真拖动才算「抓一下就醒」;原地松手是点击,睡眠标记留给 click 处理(由 petWake 播「起来」)
@@ -777,6 +791,24 @@ window.NavPetBoot = function ($) {
             if (!isNaN(px)) localStorage.setItem('navPetX', px);
             if (!isNaN(py)) localStorage.setItem('navPetY', py);
         };
+        // 拖出窗口/切后台丢 mouseup、touchend 时兜底收尾,别让 grabbing 光标和跟屁虫监听卡死
+        function petAbortDragOnLoss() {
+            if (!dragging) return;
+            dragging = false;
+            petTouchId = null;
+            releasePetDrag();
+            clearTimeout(longPressT);
+            if (pet.dataset.dragPlayed) { video.removeAttribute('loop'); delete pet.dataset.dragPlayed; }
+            petSlingAnchor = null;
+            petTrail = [];
+            const px = parseInt(pet.style.left, 10);
+            const py = parseInt(pet.style.top, 10);
+            if (!isNaN(px)) { try { localStorage.setItem('navPetX', px); } catch (e) {} }
+            if (!isNaN(py)) { try { localStorage.setItem('navPetY', py); } catch (e) {} }
+        }
+        function onPetDragVisibility() { if (document.hidden) petAbortDragOnLoss(); }
+        window.addEventListener('blur', petAbortDragOnLoss);
+        document.addEventListener('visibilitychange', onPetDragVisibility);
         if (petDocMove) document.removeEventListener('mousemove', petDocMove);
         if (petDocUp) document.removeEventListener('mouseup', petDocUp);
         if (petDocTouchMove) document.removeEventListener('touchmove', petDocTouchMove);
@@ -2200,21 +2232,41 @@ window.NavPetBoot = function ($) {
         grip.setAttribute('aria-label', '拖动调整设置窗口宽度');
         dialog.appendChild(grip);
         grip.addEventListener('pointerdown', function(ev) {
+            if (ev.pointerType === 'mouse' && ev.button !== 0) return;
             ev.preventDefault();
             ev.stopPropagation();
+            const pid = ev.pointerId;
             const sx = ev.clientX;
             const rect = dialog.getBoundingClientRect();
             const cap = dialogCap();
+            let done = false;
             function move(e) {
+                if (pid != null && e.pointerId !== pid) return;
                 dialog.style.width = Math.min(cap.w, Math.max(320, rect.width + e.clientX - sx)) + 'px';
             }
-            function up() {
+            function cleanup() {
+                if (done) return;
+                done = true;
                 document.removeEventListener('pointermove', move);
                 document.removeEventListener('pointerup', up);
+                document.removeEventListener('pointercancel', up);
+                window.removeEventListener('blur', cleanup);
+                document.removeEventListener('visibilitychange', onVisibility);
                 clampDialog();
             }
+            function up(e) {
+                if (e && pid != null && e.pointerId !== undefined && e.pointerId !== pid) return;
+                cleanup();
+            }
+            function onVisibility() { if (document.hidden) cleanup(); }
             document.addEventListener('pointermove', move);
-            document.addEventListener('pointerup', up, {once: true});
+            document.addEventListener('pointerup', up);
+            document.addEventListener('pointercancel', up);
+            window.addEventListener('blur', cleanup);
+            document.addEventListener('visibilitychange', onVisibility);
+            if (grip.setPointerCapture) {
+                try { grip.setPointerCapture(pid); } catch (err) {}
+            }
         });
     })();
     // 页签记忆：恢复到上次所在页；用 dispatch click 走垫片切换逻辑，并补 aria-selected。
@@ -2718,6 +2770,7 @@ window.NavPetBoot = function ($) {
         PET_AI_URLS: PET_AI_URLS, PET_BUBBLE_PRIO: PET_BUBBLE_PRIO, PET_POOL: PET_POOL,
         petBeep: petBeep, petPlayByName: petPlayByName, petSay: petSay, petScoreAdd: petScoreAdd,
         petCommand: petCommand, petMeme: petMeme, petSetModal: petSetModal,
+        petDragHold: petDragHold, petDragRelease: petDragRelease,
         clearTypeTimer: function () { clearInterval(petTypeT); petTypeT = null; },
         bubbleReset: function () { petBubblePrio = 0; petBubbleUntil = 0; },
         bubbleClearTimeout: function () { clearTimeout(petBubbleT); },

@@ -13,6 +13,17 @@
     function findOffcanvas(el) { return el.closest('.offcanvas-md, .offcanvas'); }
 
     let backdropEl = null, backdropTimer = 0, backdropCount = 0, modalOpenCount = 0;
+    function topOpenModal() {
+        const modals = document.querySelectorAll('.modal.show');
+        let top = null, best = -Infinity;
+        for (let i = 0; i < modals.length; i++) {
+            const el = modals[i];
+            let z = parseInt(el.style.zIndex, 10);
+            if (isNaN(z)) z = parseInt(getComputedStyle(el).zIndex, 10) || 0;
+            if (z >= best) { best = z; top = el; }
+        }
+        return top;
+    }
     function backdropFadeMs() {
         return (window.matchMedia && window.matchMedia('(max-width: 767.98px), (pointer: coarse)').matches) ? 0 : 200;
     }
@@ -25,7 +36,7 @@
             // 点遮罩 = 关闭最上层浮层。缺这一条时:点外部抽屉不关,但透明遮罩留在页面上,
             // 之后所有点击都被它吃掉 —— 表现就是"设置打不开/页面点不动"(2026-11-12 实测)。
             backdropEl.addEventListener('click', function () {
-                const modal = document.querySelector('.modal.show');
+                const modal = topOpenModal();
                 if (modal && typeof Modal !== 'undefined' && Modal.getOrCreateInstance) {
                     Modal.getOrCreateInstance(modal).hide();
                     return;
@@ -52,7 +63,9 @@
     function lockScroll() {
         scrollLocks += 1;
         if (scrollLocks > 1) return;
-        const gap = Math.round(window.innerWidth - document.documentElement.clientWidth);
+        // 支持 scrollbar-gutter 的浏览器已经预留了滚动条位,再补 body padding 会双重补偿、内容横跳。
+        const hasGutter = !!(window.CSS && CSS.supports && CSS.supports('scrollbar-gutter', 'stable'));
+        const gap = hasGutter ? 0 : Math.round(window.innerWidth - document.documentElement.clientWidth);
         document.body.style.overflow = 'hidden';
         if (gap > 0) {
             document.body.style.paddingRight = gap + 'px';
@@ -100,6 +113,8 @@
     }
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || !escStack.length) return;
+        // 页内确认层/输入层在弹窗之上：Esc 先归最顶层 confirm 处理，别顺手把背后的弹窗也关了
+        if (document.querySelector('.nav-confirm-back')) return;
         const cb = escStack[escStack.length - 1];
         cb();
     }, true);
@@ -148,6 +163,25 @@
         modalEl._uiMovable = true;
         const dialog = modalEl.querySelector('.modal-dialog');
         if (!dialog) return;
+        // 点击弹窗内容以外的区域(遮罩/弹窗容器空白)= 关闭当前弹窗；要求按下与抬起都在内容外，
+        // 防止在输入框里拖选文字、松手滑到外面时把弹窗误关。
+        let modalDownOutside = false;
+        function modalOutsideTarget(target) {
+            return !(target && target.closest && (target.closest('.modal-content') || target.closest('.nav-resize-corner')));
+        }
+        modalEl.addEventListener('pointerdown', function (ev) {
+            modalDownOutside = modalOutsideTarget(ev.target);
+        }, true);
+        modalEl.addEventListener('click', function (ev) {
+            const inst = modalEl._uiModal;
+            const outside = modalOutsideTarget(ev.target);
+            const fromOutside = modalDownOutside;
+            modalDownOutside = false;
+            if (!inst || inst._static) return;
+            if (!outside) return;
+            if (ev.isTrusted && !fromOutside) return;
+            inst.hide();
+        });
         // 2026-11-28:宠物设置窗要自己守 max-width/max-height(拖拽缩放也不能越界),
         // 用 data-keep-max-width 标记后这里不把 max-width 置 none。
         const keepMaxWidth = modalEl.hasAttribute('data-keep-max-width');
@@ -171,6 +205,7 @@
             header.style.userSelect = 'none';
             header.addEventListener('dblclick', function (ev) {
                 if (ev.target.closest('.btn, .btn-close, input, select, textarea, a, label')) return;
+                dialog.style.position = '';
                 dialog.style.transform = '';
                 dialog.style.left = '';
                 dialog.style.top = '';
@@ -178,13 +213,14 @@
                 dialog.style.bottom = '';
                 dialog.style.margin = '';
                 dialog.style.maxHeight = dialog.querySelector('.nav-resize-corner') ? 'calc(100vh - 24px)' : '';
-                if (dialog._uiKeepMaxWidth) {
-                    // 宠物设置:宽高都回到 CSS 默认档,别只复位宽度留下一个手拉的高度
-                    dialog.style.width = '';
-                    dialog.style.height = '';
-                } else if (dialog._uiBaseWidth) {
-                    dialog.style.width = dialog._uiBaseWidth;  // 尺寸一并复位
+                if (dialog._uiBaseWidth && !dialog._uiKeepMaxWidth) {
+                    dialog.style.width = dialog._uiBaseWidth;
+                    dialog.style.removeProperty('max-width');
+                } else {
+                    dialog.style.removeProperty('width');
+                    if (!dialog._uiKeepMaxWidth) dialog.style.removeProperty('max-width');
                 }
+                dialog.style.height = '';
             });
         }
     }
@@ -206,6 +242,7 @@
         if (el.classList.contains('show')) return;   // 已显示:重复 show 不重复计数/不加遮罩
         uiSound('open');
         uiFire(el, 'show.bs.modal');
+        if (!el._uiModal) el._uiModal = this;
         uiMakeMovable(el);
         el.classList.add('show');
         el.style.display = 'block';

@@ -1,5 +1,16 @@
 # Changelog
 
+## 2026-12-24
+
+- 极光主题切离深色残留：`base.html` 统一由 `navSyncRootTheme` 按当前皮肤与明暗同步根节点 `data-bs-theme`、预置深色底与 `color-scheme`；`theme.js` 应用主题与异步壁纸取色前补主题过渡冻结，切离极光时复位根节点深色。
+- 弹窗与遮罩：点击内容外关闭仅作用于最上层弹窗，按下与抬起都在外部才触发；`scrollbar-gutter: stable` 浏览器不再重复补 body padding；拖拽/缩放手柄补 `lostpointercapture`、失焦与切后台收尾；双击标题栏复位位置、尺寸与 `max-width`；确认层打开时背后弹窗不再响应 Esc。
+- 页内确认/输入层：支持多层堆叠与 Tab 焦点循环，仅最顶层响应 Esc；打开时锁 body 滚动，关闭后在焦点归还前检查原元素仍连接。
+- 访客批量操作：`nav-guest-batch.js` 接入 `nav-guest-local.js` 的 `bulkOpen/bulkCopy`（数组参数、默认「名称 + URL」、剪贴板失败提示与弹窗拦截提示），补齐对应英文词条；图标抓取增加 6s AbortController。
+- 拖拽失焦兜底：桌宠、聊天窗与站点排序在窗口失焦/切后台时取消拖拽并保存位置或恢复快照；桌宠与聊天窗共用 `nav-pet-dragging` 引用计数，桌宠设置抓手指针捕获与取消清理补齐。
+- 骨架与 CLS：骨架 ghost 数量封顶 36，按真实网格列数与采样卡高计算总行高并用 `min-height` 预留；补门户预设 6/4/3/2 列与 32/40px 骨架高度规则。
+- 异步超时与竞态：桌宠 AI 与访客 AI 的响应体读取补超时；网址识别 15s、查重 10s 超时并 abort 旧请求，显式「智能识别」可打断重试；书签导入抓简介按轮次 seq 丢弃旧回调并在重开预览/关窗时 abort 飞行请求；「测试全部模型」补单模型与外层异常兜底。
+- 其他：`#navHealthLinkEntry` 改用 `bootstrap.Modal.getOrCreateInstance(...).show()`；虚拟键盘判定要求焦点在可编辑控件且未双指缩放；新增 `DeepAuditRegressionTests` 4 项静态回归用例。全量测试 1219 项通过（1 项跳过）。
+
 ## 2026-12-22
 
 - 新增「把常用度顺序写入默认顺序」：设置 → 布局 → 卡片排序里，排序方式选「按常用度」后露出按钮；点击先弹站内确认框（写明会按点击次数从高到低重新编号、覆盖现有手工顺序、无法撤销、所有设备与访客页都按它显示），确认后才 `POST /api/nav/site-order/usage/`。成功后自动切回「默认顺序」并刷新页面。平时切「按常用度」仍只是本机视图（`localStorage.navSortMode`，不写库）；非默认排序下保存手工顺序仍被拦截，非 `usage` 时按钮隐藏。

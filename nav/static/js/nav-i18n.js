@@ -822,6 +822,8 @@
         '{label}:更新 {n} 条': '{label}: updated {n}',
         ',跳过 {n} 条': ', skipped {n}',
         '已打开 {n} 个': 'Opened {n}',
+        '浏览器拦截了弹窗，请允许本站弹出窗口后重试': 'Pop-up blocked; allow pop-ups for this site and try again',
+        '另有 {m} 个被浏览器拦截': '{m} more blocked by the browser',
         '已复制 {n} 个链接': 'Copied {n} links',
         '已选 0 项': '0 selected',
         '打开所选': 'Open selected',

@@ -27,6 +27,52 @@
     }
 
     // 把骨架块铺成与真实卡片网格一致的占位卡（按剩余条数），避免加载完成时整块替换导致页面跳动。
+    // 大分类有几千个站点时不再铺几千个 shimmer 节点：只画前 MAX_SKEL_GHOSTS 个，用 min-height 预留整块高度。
+    var MAX_SKEL_GHOSTS = 36;
+    function skeletonCols(grid) {
+        var gs = window.getComputedStyle(grid);
+        if (gs.display === 'block' || gs.display === 'inline-block') return 1;
+        var tpl = String(gs.gridTemplateColumns || '').trim();
+        if (tpl && tpl.indexOf('repeat(') < 0 && tpl !== 'none') {
+            var parts = tpl.split(/\s+/).filter(function (x) { return x && x !== '[masonry]'; });
+            if (parts.length) return parts.length;
+        }
+        // 拿不到已解析的列数时按容器宽度与最常见最小卡宽估算
+        var hubEl = grid.closest('.nav-hub');
+        var w = grid.clientWidth || (grid.parentElement && grid.parentElement.clientWidth)
+            || (hubEl && hubEl.clientWidth) || 0;
+        if (!w) return 1;
+        var minW = 280, gapW = 12;
+        if (hubEl) {
+            if (hubEl.classList.contains('nav-preset-portal')) {
+                if (window.matchMedia('(max-width: 575.98px)').matches) return 2;
+                if (window.matchMedia('(max-width: 767.98px)').matches) return 3;
+                if (window.matchMedia('(max-width: 1199.98px)').matches) return 4;
+                return 6;
+            }
+            if (hubEl.classList.contains('lyr-icon')) { minW = 104; gapW = 14; }
+            else if (hubEl.classList.contains('lyr-list')) { minW = 320; gapW = 12; }
+            else if (hubEl.classList.contains('lyr-mag')) { minW = 400; gapW = 12; }
+            else if (hubEl.classList.contains('lyr-min')) { minW = 260; gapW = 13; }
+            else if (window.matchMedia('(max-width: 575.98px)').matches) { minW = 160; gapW = 8; }
+        }
+        return Math.max(1, Math.floor((w + gapW) / (minW + gapW)));
+    }
+    function sampleCardHeight(cat, previewBox) {
+        if (previewBox) {
+            var h = Math.round(previewBox.getBoundingClientRect().height);
+            if (h >= 24) return h;
+        }
+        // 非首组没有 preview：从页面里已有真实卡片取一个高度，量不到就交给 CSS 回退
+        var hub = cat.closest('.nav-hub') || document;
+        var boxes = hub.querySelectorAll('.cat-body .site-card-box');
+        for (var i = 0; i < boxes.length; i++) {
+            if (boxes[i].closest('.nav-lazy-skeleton')) continue;
+            var r = boxes[i].getBoundingClientRect();
+            if (r.height >= 24 && r.width > 0) return Math.round(r.height);
+        }
+        return 0;
+    }
     function buildSkeletonGhosts() {
         cats.forEach(function (cat) {
             var sk = cat.querySelector('.nav-lazy-skeleton');
@@ -36,15 +82,31 @@
             var n = parseInt(sk.style.getPropertyValue('--lazy-n'), 10) || 0;
             if (n <= 0) return;
             var previewBox = cat.querySelector('.nav-lazy-preview .site-card-box');
-            var measured = previewBox ? Math.round(previewBox.getBoundingClientRect().height) : 0;
+            var measured = sampleCardHeight(cat, previewBox);
             if (measured >= 24) grid.style.setProperty('--skel-h', measured + 'px');
+            var count = Math.min(n, MAX_SKEL_GHOSTS);
             var frag = document.createDocumentFragment();
-            for (var i = 0; i < n; i++) {
+            for (var i = 0; i < count; i++) {
                 var card = document.createElement('div');
                 card.className = 'nav-lazy-skel-card';
                 frag.appendChild(card);
             }
             grid.appendChild(frag);
+            // 用刚渲染出的占位卡测实际行高，再把整块总高度补到 min-height，保证加载完成时 CLS 小
+            var first = grid.firstElementChild;
+            if (first) {
+                var gs = window.getComputedStyle(grid);
+                var cardH = first.getBoundingClientRect().height;
+                if (!(cardH >= 12)) cardH = parseFloat(gs.getPropertyValue('--skel-h')) || 92;
+                var blockMode = gs.display === 'block' || gs.display === 'inline-block';
+                var rowGap = blockMode ? 4 : (parseFloat(gs.rowGap) || 0);
+                var cols = skeletonCols(grid);
+                var rows = Math.ceil(n / cols);
+                var totalH = Math.ceil(rows * cardH + Math.max(0, rows - 1) * rowGap);
+                if (rows > Math.ceil(count / cols) && totalH > 0) {
+                    grid.style.minHeight = totalH + 'px';
+                }
+            }
         });
     }
     buildSkeletonGhosts();

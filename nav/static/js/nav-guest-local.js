@@ -700,8 +700,8 @@
     function ibT(zh) {
         return (window.NavI18n && typeof window.NavI18n.t === 'function') ? window.NavI18n.t(zh) : zh;
     }
-    function bulkOpen() {
-        var urls = selectedUrls();
+    function bulkOpen(urls) {
+        urls = Array.isArray(urls) ? urls : selectedUrls();
         if (!urls.length) { toast(ibT('先勾选要打开的书签')); return; }
         // 同步逐个打开:既保留同一次点击手势(resize/popup blocker 对同步调用更宽松),
         // 也能拿到返回值判断哪些被拦截;不用 'noopener'(它会让返回值恒为 null)而手动清 opener。
@@ -724,12 +724,15 @@
             toast(ibT('已打开 {n} 个').replace('{n}', String(opened)) + '，' + ibT('另有 {m} 个被浏览器拦截').replace('{m}', String(blocked)));
         }
     }
-    function bulkCopy() {
-        var urls = selectedUrls();
+    function bulkCopy(urls, text) {
+        urls = Array.isArray(urls) ? urls : selectedUrls();
         if (!urls.length) { toast(ibT('先勾选要复制的书签')); return; }
-        var text = urls.join('\n');
+        text = typeof text === 'string' ? text : urls.map(function (u) {
+            var it = findSite(u) || {};
+            return (it.name ? it.name + ' ' : '') + u;
+        }).join('\n');
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(function () { toast(ibT('已复制 {n} 个链接').replace('{n}', String(urls.length))); }, function () { toast(ibT('复制失败')); });
+            navigator.clipboard.writeText(text).then(function () { toast(ibT('已复制 {n} 条链接').replace('{n}', String(urls.length))); }, function () { toast(ibT('复制失败')); });
         } else { toast(ibT('当前环境不支持复制')); }
     }
     function deleteTool(tl) {
@@ -1840,9 +1843,15 @@
     function fetchFavAsDataURL(src) {
         return new Promise(function (resolve) {
             var settled = false;
-            var timer = setTimeout(function () { finish({ ok: false, reason: '超时' }); }, 6000);
+            var ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            var timer = setTimeout(function () {
+                if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+                finish({ ok: false, reason: '超时' });
+            }, 6000);
             function finish(r) { if (settled) return; settled = true; clearTimeout(timer); resolve(r); }
-            fetch(src, { mode: 'cors' }).then(function (resp) {
+            var opts = { mode: 'cors' };
+            if (ctrl) opts.signal = ctrl.signal;
+            fetch(src, opts).then(function (resp) {
                 if (!resp.ok) { finish({ ok: false, reason: 'HTTP ' + resp.status }); return; }
                 var ct = resp.headers.get('content-type') || '';
                 if (ct && ct.indexOf('image/') !== 0) { finish({ ok: false, reason: '非图片' }); return; }
@@ -1936,6 +1945,8 @@
         bulkAddTags: bulkAddTags,
         bulkRemoveTags: bulkRemoveTags,
         bulkDelete: bulkDelete,
+        bulkOpen: bulkOpen,
+        bulkCopy: bulkCopy,
         // ---- 分组顺序 / 隐藏 ----
         groupOrder: groupOrder,
         setCatHidden: setCatHidden,
