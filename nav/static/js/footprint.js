@@ -27,7 +27,7 @@
         return d;
     }
     function lsRead() {
-        try { return JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { return null; }
+        try { return JSON.parse(window.navStorageGet(KEY) || 'null'); } catch (e) { return null; }
     }
     function storeGet() {
         if (window.navStore && window.navStore.get) {
@@ -236,6 +236,7 @@
         panel.classList.add('show');
         panel.setAttribute('aria-hidden', 'false');
         document.body.classList.add('nav-foot-open');
+        document.dispatchEvent(new CustomEvent('nav:overlay-open'));   // 让站内悬停提示收起,别压在面板上
         load().then(render);
     }
     function closePanel() {

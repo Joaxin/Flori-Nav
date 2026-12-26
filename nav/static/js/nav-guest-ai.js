@@ -69,7 +69,7 @@
             return window.navStore.get(key, null).then(function (v) { return v == null ? fallback() : v; })
                 .catch(fallback);
         }
-        try { var raw = localStorage.getItem(key); return Promise.resolve(raw ? JSON.parse(raw) : fallback()); }
+        try { var raw = window.navStorageGet(key); return Promise.resolve(raw ? JSON.parse(raw) : fallback()); }
         catch (e) { return Promise.resolve(fallback()); }
     }
     function storeSet(key, val) {
@@ -391,9 +391,10 @@
                     method: 'POST', headers: headers, body: JSON.stringify(payload),
                     signal: ctrl ? ctrl.signal : undefined
                 }).then(function (resp) {
-                    if (timer) clearTimeout(timer);
-                    if (resp.status === 200) return resp.json();
-                    return resp.text().then(function (txt) {
+                    // 超时计时器要盖到响应体读完:之前拿到响应头就清掉,body 卡在半路会永远不超时(2026-12-26)
+                    var done = function () { if (timer) { clearTimeout(timer); timer = null; } };
+                    if (resp.status === 200) return resp.json().finally(done);
+                    return resp.text().finally(done).then(function (txt) {
                         var e = new AiError('接口返回 ' + resp.status + '(模型 ' + payload.model + '):'
                             + String(txt || '').slice(0, 180), 'http');
                         e.httpStatus = resp.status;
@@ -986,7 +987,7 @@
         ];
         map.forEach(function (s) {
             var ck = document.getElementById(s[0]);
-            if (ck) ck.checked = s[2](localStorage.getItem(s[1]));
+            if (ck) ck.checked = s[2](window.navStorageGet(s[1]));
         });
     }
     function field(ph, type, id) {

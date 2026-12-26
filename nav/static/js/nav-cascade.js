@@ -270,8 +270,8 @@
 
         ensureGuestModal();
 
-        // 访客弹窗由 JS 晚到构建:观察 body 子树,出现后补挂;幂等守卫挡住重复绑定。
-        if (typeof MutationObserver !== 'undefined') {
+        // 访客弹窗由 JS 晚到构建:仅访客态观察 body 子树,出现后补挂;主人页没有这个弹窗,常驻 observer 只会空转。
+        if (window.NAV_GUEST_MODE && typeof MutationObserver !== 'undefined') {
             observer = new MutationObserver(function () {
                 ensureGuestModal();
             });

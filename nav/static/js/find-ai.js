@@ -4,11 +4,24 @@
 jQuery(function ($) {
     'use strict';
     const showToast = window.navToast;
-    const AI_URLS = JSON.parse(document.getElementById('navAiUrls').textContent);
+    const AI_URLS = (() => {
+        try { return JSON.parse(document.getElementById('navAiUrls').textContent) || {}; } catch (e) { return {}; }
+    })();
     const csrf = () => (document.cookie.split('; ').find(r => r.startsWith('csrftoken=')) || '').split('=')[1];
-    const post = (url, data) => fetch(url, {method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
-        body: JSON.stringify(data || {})});
+    // 带超时的 POST:AI 半路卡住时到点 abort,按钮能复位、不会一直停在「约 10~60 秒」(2026-12-26)
+    const post = (url, data, ms) => {
+        const opts = {method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
+            body: JSON.stringify(data || {})};
+        let timer = 0;
+        if (typeof AbortController !== 'undefined') {
+            const ctrl = new AbortController();
+            opts.signal = ctrl.signal;
+            timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, ms || 15000);
+        }
+        const done = () => { if (timer) { clearTimeout(timer); timer = 0; } };
+        return fetch(url, opts).then(r => { done(); return r; }, err => { done(); throw err; });
+    };
     // jQuery 的 .html() 只转 & < >,不转引号——而这些结果要拼进 value="..." / onclick 里,
     // 站点名或 AI 候选名带一个 " 就把属性剪断了,引号必须一起转
     const esc = s => $('<div>').text(s == null ? '' : String(s)).html().replace(/"/g, '&quot;');
@@ -34,7 +47,7 @@ jQuery(function ($) {
     // ===== AI 找网站 =====
     // 接口配置只在顶栏「AI 接口」弹窗一处,这里不再重复展示/拉取配置状态(2026-10-29 用户要求)
     window.navAiOpen = function() {
-        $('#navAiProxy').val(localStorage.getItem('navAiProxy') || '');
+        $('#navAiProxy').val(window.navStorageGet('navAiProxy') || '');
         navAiSyncSubs();
         navAiFootState(navAiDrafts.length);
         bootstrap.Modal.getOrCreateInstance(document.getElementById('navAiModal')).show();
@@ -103,7 +116,7 @@ jQuery(function ($) {
         navAiFootState(drafts.length);
     };
     window.navAiGenerate = function() {
-        localStorage.setItem('navAiProxy', $('#navAiProxy').val());
+        try { localStorage.setItem('navAiProxy', $('#navAiProxy').val()); } catch (e) {}
         const $btn = $('#navAiGo').prop('disabled', true);
         if (window.navPetState) { navPetState('work'); navPetSay('我去找网站了,挑好回来汇报~', 2800); }   // 任务联动
         $('#navAiPreview').html('<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm"></div> AI 正在挑选网站，约 10~60 秒…</div>');
@@ -111,7 +124,7 @@ jQuery(function ($) {
         const footHint = document.getElementById('navAiFootHint');
         if (footHint) footHint.textContent = '正在生成候选…';
         post(AI_URLS.generate, {category: $('#navAiCat').val(), subcat: $('#navAiSub').val(),
-                                scene: $('#navAiScene').val(), count: $('#navAiCount').val()})
+                                scene: $('#navAiScene').val(), count: $('#navAiCount').val()}, 120000)
             .then(r => r.json()).then(d => {
                 $btn.prop('disabled', false);
                 if (d.status !== 'ok') {
@@ -147,7 +160,7 @@ jQuery(function ($) {
     window.navManualPrompt = function() {
         const $btn = $('#navManualGo').prop('disabled', true);
         post(AI_URLS.prompt, {category: $('#navAiCat').val(), subcat: $('#navAiSub').val(),
-                              scene: $('#navAiScene').val(), count: $('#navAiCount').val()})
+                              scene: $('#navAiScene').val(), count: $('#navAiCount').val()}, 30000)
             .then(r => r.json()).then(d => {
                 $btn.prop('disabled', false);
                 if (d.status !== 'ok') {
@@ -168,7 +181,7 @@ jQuery(function ($) {
         const text = $('#navManualPaste').val();
         if (!text || !text.trim()) { aiSay('请先粘贴 AI 的回复', 'manual'); return; }
         const $btn = $('#navManualParse').prop('disabled', true);
-        post(AI_URLS.parse, {text: text, count: $('#navAiCount').val()})
+        post(AI_URLS.parse, {text: text, count: $('#navAiCount').val()}, 30000)
             .then(r => r.json()).then(d => {
                 $btn.prop('disabled', false);
                 if (d.status !== 'ok') {
@@ -195,7 +208,7 @@ jQuery(function ($) {
         const proxy = $('#navAiProxy').val();
         $('#navAiPreview').prepend('<div class="alert alert-info py-2 small" id="navAiImporting"><span class="spinner-border spinner-border-sm me-1"></span>正在测活并导入（每条 8 秒超时，请稍候）…</div>');
         post(AI_URLS.importUrl, {category: $('#navAiCat').val(), subcat: $('#navAiSub').val(),
-                                 proxy: proxy, sites: picked})
+                                 proxy: proxy, sites: picked}, 200000)
             .then(r => r.json()).then(d => {
                 $('#navAiImporting').remove();
                 if (d.status !== 'ok') { aiSay(d.message || '导入失败', 'preview'); navAiFootState(picked.length); return; }
@@ -227,7 +240,9 @@ jQuery(function ($) {
                 let secs = 4;
                 const timer = setInterval(() => {
                     const hint = document.getElementById('navAiReloadHint');
-                    if (!hint) { clearInterval(timer); return; }
+                    const modal = document.getElementById('navAiModal');
+                    // 结果区被换掉或弹窗已关,就别再偷偷整页刷新(2026-12-26)
+                    if (!hint || !modal || !modal.classList.contains('show')) { clearInterval(timer); return; }
                     secs -= 1;
                     if (secs <= 0) { clearInterval(timer); location.reload(); return; }
                     hint.textContent = secs + ' 秒后自动刷新，';
@@ -251,7 +266,7 @@ jQuery(function ($) {
         wrap.dataset.clicks = (Number(wrap.dataset.clicks) || 0) + 1;
         post(AI_URLS.click, {id: sid});
         if (window.navApplyClickHeat) navApplyClickHeat();   // 点击热力跟着点亮
-        if (localStorage.getItem('navSortMode') === 'usage') navApplyUsageSort();
+        if (window.navStorageGet('navSortMode') === 'usage') navApplyUsageSort();
     }, true);
 
     // ===== 卡片排序：实现落在 stars-filter.js，这里只保留旧全局名 =====
@@ -266,9 +281,9 @@ jQuery(function ($) {
         else showToast('已恢复默认排序');
     };
     $(function() {
-        const legacy = localStorage.getItem('navSortByUsage') === '1';
-        const mode = localStorage.getItem('navSortMode');
-        if (legacy && mode !== 'usage') localStorage.setItem('navSortMode', 'usage');
+        const legacy = window.navStorageGet('navSortByUsage') === '1';
+        const mode = window.navStorageGet('navSortMode');
+        if (legacy && mode !== 'usage') try { localStorage.setItem('navSortMode', 'usage'); } catch (e) {}
         if (window.navApplySiteSort) window.navApplySiteSort();
     });
 });

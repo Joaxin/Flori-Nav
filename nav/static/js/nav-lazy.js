@@ -211,10 +211,10 @@
             'category=' + encodeURIComponent(catName(cat)) +
             '&no=' + encodeURIComponent(catNo(cat));
 
-        var p = fetch(url, {
+        var p = window.navFetchTimeout(url, {
             credentials: 'same-origin',
             headers: { 'Accept': 'application/json' }
-        }).then(function (res) {
+        }, 15000).then(function (res) {
             if (!res.ok) throw new Error('HTTP ' + res.status);
             return res.json();
         }).then(function (data) {

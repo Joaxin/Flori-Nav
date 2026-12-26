@@ -4,15 +4,17 @@ jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
     const siteMap = window.siteMap;
-    const LT_URLS = JSON.parse(document.getElementById('navLtUrls').textContent);
+    const LT_URLS = (() => {
+        try { return JSON.parse(document.getElementById('navLtUrls').textContent) || {}; } catch (e) { return {}; }
+    })();
     const ltProxyKey = 'navTestProxy';
-    $('#ltProxy').val(localStorage.getItem(ltProxyKey) || '');
-    $('#ltProxy').on('change', function() { localStorage.setItem(ltProxyKey, this.value.trim()); });
+    $('#ltProxy').val(window.navStorageGet(ltProxyKey) || '');
+    $('#ltProxy').on('change', function() { try { localStorage.setItem(ltProxyKey, this.value.trim()); } catch (e) {} });
     const ltTimeoutKey = 'navLinkTimeout', ltTotalKey = 'navLinkTotal';
-    $('#ltTimeout').val(localStorage.getItem(ltTimeoutKey) || '');
-    $('#ltTotalTimeout').val(localStorage.getItem(ltTotalKey) || '');
-    $('#ltTimeout').on('change', function() { localStorage.setItem(ltTimeoutKey, this.value.trim()); });
-    $('#ltTotalTimeout').on('change', function() { localStorage.setItem(ltTotalKey, this.value.trim()); });
+    $('#ltTimeout').val(window.navStorageGet(ltTimeoutKey) || '');
+    $('#ltTotalTimeout').val(window.navStorageGet(ltTotalKey) || '');
+    $('#ltTimeout').on('change', function() { try { localStorage.setItem(ltTimeoutKey, this.value.trim()); } catch (e) {} });
+    $('#ltTotalTimeout').on('change', function() { try { localStorage.setItem(ltTotalKey, this.value.trim()); } catch (e) {} });
     function ltFill(cat) {
         // 默认只测主站;勾"含子网页"才把子页 URL 一并填入
         let urls = cat ? (catUrls[cat] || []) : Object.values(catUrls).flat();
@@ -114,7 +116,7 @@ jQuery(function ($) {
     $('#ltResults').on('click', '.lt-adopt', function() {
         const $b = $(this).prop('disabled', true);
         $.ajax({
-            url: LT_URLS.adopt, type: 'POST', contentType: 'application/json',
+            url: LT_URLS.adopt, type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({id: Number($b.data('id')), url: String($b.data('url') || '')}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() {
@@ -152,6 +154,7 @@ jQuery(function ($) {
     const LT_RESUME_KEY = 'navLinkCheckStartedAt';   // 上次体检开始时间(ms),续测靠它跳过已测
     const LT_RESUME_WINDOW = 3600 * 1000;            // 续测只认 1 小时内启动的那次,更旧的当"新体检"
     let ltRunToken = 0;                              // 每次运行自增:旧运行的迟到回调一律作废(防交叉写 DOM)
+    let ltCurXhr = null;                             // 在飞的那批请求:「停止」时直接 abort,不留挂起连接
     function ltSetRunning(on) {
         $('#ltRun, #ltFillAllRun').prop('disabled', on);
         $('#ltStop').toggleClass('d-none', !on);
@@ -160,7 +163,7 @@ jQuery(function ($) {
     // 子页没有时间戳,续测只覆盖主站——这与"全库体检"的语义一致。
     function ltCollectedUrls(onlyFresh) {
         let startedAt = 0;
-        try { startedAt = Number(localStorage.getItem(LT_RESUME_KEY) || 0); } catch (e) {}
+        try { startedAt = Number(window.navStorageGet(LT_RESUME_KEY) || 0); } catch (e) {}
         const out = [], seen = new Set();
         $('.nav-hub [data-site-item][data-url]').each(function() {
             const u = String(this.getAttribute('data-url') || '');
@@ -174,7 +177,7 @@ jQuery(function ($) {
     // 续测按钮:只有存在 1 小时内的未完成体检才亮,并显示还剩多少条
     function ltRefreshResume() {
         let startedAt = 0;
-        try { startedAt = Number(localStorage.getItem(LT_RESUME_KEY) || 0); } catch (e) {}
+        try { startedAt = Number(window.navStorageGet(LT_RESUME_KEY) || 0); } catch (e) {}
         const fresh = startedAt && (Date.now() - startedAt) < LT_RESUME_WINDOW;
         const left = fresh ? ltCollectedUrls(true).length : 0;
         $('#ltResumeHint').text(left ? '(剩 ' + left + ' 条)' : '');
@@ -240,12 +243,14 @@ jQuery(function ($) {
             if (token !== ltRunToken) return;          // 被停止/新运行作废
             if (k >= chunkCount) { finish(); return; }
             const batch = urls.slice(k * LT_BATCH, (k + 1) * LT_BATCH);
-            $.ajax({
-                url: LT_URLS.check, type: 'POST', contentType: 'application/json',
+            const budgetSec = Math.max(10, Math.min(300, Number($('#ltTotalTimeout').val()) || 60));
+            const req = $.ajax({
+                url: LT_URLS.check, type: 'POST', contentType: 'application/json', timeout: (budgetSec + 20) * 1000,
                 data: JSON.stringify({urls: batch, proxy: $('#ltProxy').val().trim(),
                                       timeout: $('#ltTimeout').val(), total_timeout: $('#ltTotalTimeout').val()}),
                 beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                 success: function(data) {
+                    if (ltCurXhr === req) ltCurXhr = null;
                     if (token !== ltRunToken) return;
                     let h = '';
                     if (data.environment_suspect) envSuspect = true;
@@ -287,6 +292,7 @@ jQuery(function ($) {
                     step(k + 1);
                 },
                 error: function(xhr) {
+                    if (ltCurXhr === req) ltCurXhr = null;
                     if (token !== ltRunToken) return;
                     ltSetRunning(false);
                     $('#ltSummary').text('第 ' + (k + 1) + ' 批失败,已测 ' + done + '/' + total
@@ -296,6 +302,7 @@ jQuery(function ($) {
                     ltRefreshResume();
                 }
             });
+            ltCurXhr = req;
         })(0);
     }
     $('#ltRun').on('click', function() {
@@ -313,6 +320,7 @@ jQuery(function ($) {
     });
     $('#ltStop').on('click', function() {
         ltRunToken++;              // 作废当前运行:迟到回调全忽略,已测的都已落库
+        if (ltCurXhr) { try { ltCurXhr.abort(); } catch (e) {} ltCurXhr = null; }
         ltSetRunning(false);
         $('#ltSummary').append(' —— 已停止,可点「继续上次体检」接着跑');
         ltRefreshResume();

@@ -4,7 +4,9 @@ jQuery(function ($) {
     'use strict';
 
     const csrf = window.navCsrf, showToast = window.navToast;
-    const NAIL_URLS = JSON.parse(document.getElementById('navLinkFixUrls').textContent);
+    const NAIL_URLS = (() => {
+        try { return JSON.parse(document.getElementById('navLinkFixUrls').textContent) || {}; } catch (e) { return {}; }
+    })();
     const NAIL_BATCH = 4;            // 每批 4 条,批间串行(并发 ≤4)
     const FIX_BATCH = 50;            // 写库每批上限(服务端契约 50)
 
@@ -255,7 +257,7 @@ jQuery(function ($) {
             }
             const batch = batches[k].map(function (s) { return s.url; });
             $.ajax({
-                url: NAIL_URLS.check, type: 'POST', contentType: 'application/json',
+                url: NAIL_URLS.check, type: 'POST', contentType: 'application/json', timeout: 90000,
                 data: JSON.stringify({ urls: batch, proxy: '' }),
                 beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                 success: function (data) {
@@ -456,7 +458,7 @@ jQuery(function ($) {
     function postFix(payload) {
         return new Promise(function (resolve, reject) {
             $.ajax({
-                url: NAIL_URLS.fix, type: 'POST', contentType: 'application/json',
+                url: NAIL_URLS.fix, type: 'POST', contentType: 'application/json', timeout: 30000,
                 data: JSON.stringify(payload),
                 beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                 success: function (data) { resolve(data); },

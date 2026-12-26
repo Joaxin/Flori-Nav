@@ -7,7 +7,9 @@ jQuery(function ($) {
     function T(zh) {
         return (window.NavI18n && typeof window.NavI18n.t === 'function') ? window.NavI18n.t(zh) : zh;
     }
-    const BATCH_URLS = JSON.parse(document.getElementById('navBatchUrls').textContent);
+    const BATCH_URLS = (function () {
+        try { return JSON.parse(document.getElementById('navBatchUrls').textContent) || {}; } catch (e) { return {}; }
+    })();
     const showToast = window.navToast;   // csrf 不在这取快照,两个请求各自经 window.navCsrf() 现取现判存
     const sel = new Set();          // 选中卡元素(按 DOM 引用,防 URL 重复)
     let msBar = null, bulkMode = false;
@@ -60,11 +62,11 @@ jQuery(function ($) {
             if (window.navToast) { window.navToast(T('页面脚本没加载完,请刷新后重试')); }
             return Promise.reject(new Error('navCsrf unavailable'));
         }
-        return fetch(BATCH_URLS.batch, {
+        return window.navFetchTimeout(BATCH_URLS.batch, {
             method: 'POST',
             headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.navCsrf()},
             body: JSON.stringify(payload)
-        }).then(r => r.json());
+        }, 60000).then(r => r.json());
     }
 
     function msBarRender() {
@@ -211,7 +213,8 @@ jQuery(function ($) {
         ta.remove();
     }
     function selectVisible() {
-        document.querySelectorAll('.nav-hub [data-site-item]').forEach(function (card) {
+        // 只选带 data-id 的站点卡:HTML 工具卡没有 data-id,入集合后批量请求拿到 NaN 会整批失败
+        document.querySelectorAll('.nav-hub [data-site-item][data-id]').forEach(function (card) {
             if (card.offsetParent === null) return;
             sel.add(card); card.classList.add('ms-sel');
         });
@@ -251,11 +254,11 @@ jQuery(function ($) {
                             return;
                         }
                         const jobs = (d.rows || []).map(function (row) {
-                            return fetch(BATCH_URLS.batch.replace(/\/batch\/$/, '/restore/'), {
+                            return window.navFetchTimeout(BATCH_URLS.batch.replace(/\/batch\/$/, '/restore/'), {
                                 method: 'POST',
                                 headers: {'Content-Type': 'application/json', 'X-CSRFToken': window.navCsrf()},
                                 body: JSON.stringify({site: row})
-                            }).then(function (resp) { return resp.json(); }).then(function (j) {
+                            }, 30000).then(function (resp) { return resp.json(); }).then(function (j) {
                                 return {url: row.url || '', ok: !!(j && (j.status === 'ok' || j.id)), id: j && j.id};
                             }).catch(function () {
                                 return {url: row.url || '', ok: false};
@@ -321,7 +324,15 @@ jQuery(function ($) {
     if (bulkBtn) bulkBtn.addEventListener('click', toggleBulkMode);
     ensureCheckboxes();
     document.addEventListener('keydown', function (e) {
-        if (e.key === 'Escape' && sel.size) msClear();
+        if (e.key !== 'Escape' || !sel.size) return;
+        // 上层弹层开着时 Esc 先归最上层收,别把背后的多选状态一起清掉(2026-12-26)
+        if (document.querySelector('.modal.show, .modal.closing, .nav-confirm-back, .offcanvas.show, .offcanvas.showing')) return;
+        if (document.body.classList.contains('nav-cmd-open') || document.body.classList.contains('nav-foot-open')) return;
+        const openMenus = document.querySelectorAll('.dropdown-menu.show');
+        for (let i = 0; i < openMenus.length; i++) {
+            if ((openMenus[i]._uiAutoClose || 'true') !== 'false') return;
+        }
+        msClear();
     });
     // ===== #11 统一多选 API(window.navBulk)：访客侧 nav-guest-batch.js 以同形方法挂到同一对象。
     // 动作钮共用 [data-bulk-act]；主人条保留 #navMsBar / #navMsCancel，访客条用 #navBulkBar / #navBulkCount / #navBulkExit。

@@ -5,12 +5,12 @@ jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
     const navAccentKey = window.navAccentKey, applyNavAccent = window.applyNavAccent;   // 主闭包的主题色系统
-    const THEME_URLS = JSON.parse(document.getElementById('navThemeUrls').textContent);
+    const THEME_URLS = (() => { try { return JSON.parse(document.getElementById('navThemeUrls').textContent) || {}; } catch (e) { return {}; } })();
 
     // 自定义背景图是大对象(base64 dataURL),存 IndexedDB(navStore),不占 localStorage 配额;
     // 本次会话留一份内存副本,免得 IDB 异步回填前背景闪空。旧 localStorage 镜像作为读取兜底。
     var memCustomBg = null;
-    function customBgNow() { return memCustomBg || localStorage.getItem('navCustomBg') || null; }
+    function customBgNow() { return memCustomBg || window.navStorageGet('navCustomBg') || null; }
     function clearCustomBg() {
         memCustomBg = null;
         if (window.navStore) window.navStore.remove('navCustomBg').catch(function () {});
@@ -43,7 +43,7 @@ jQuery(function ($) {
         themeFreezeTimer = setTimeout(function () { root.classList.remove('nav-theme-freeze'); }, 90);
     }
     function navWallSrc() {
-        const last = localStorage.getItem('navBgLast');
+        const last = window.navStorageGet('navBgLast');
         if (last === 'custom') return customBgNow();
         return last;
     }
@@ -141,7 +141,7 @@ jQuery(function ($) {
         }
         const key = src.length + ':' + src.slice(-48);
         let saved = null;
-        try { saved = JSON.parse(localStorage.getItem(WALL_PALETTE_KEY) || 'null'); } catch (e) { saved = null; }
+        try { saved = JSON.parse(window.navStorageGet(WALL_PALETTE_KEY) || 'null'); } catch (e) { saved = null; }
         if (!force && saved && saved.key === key && saved.colors && saved.colors.length) {
             navRenderWallSwatches(saved.colors);
             return;
@@ -154,9 +154,9 @@ jQuery(function ($) {
             }
             try { localStorage.setItem(WALL_PALETTE_KEY, JSON.stringify({ key: key, colors: hexes })); } catch (e) {}
             navRenderWallSwatches(hexes);
-            if (localStorage.getItem('navWallAccentAuto') === '1') {
+            if (window.navStorageGet('navWallAccentAuto') === '1') {
                 const picked = navPickAccent(hexes);   // 自动跟随时挑能读清的一枚(对比度兜底)
-                localStorage.setItem(navAccentKey, picked);
+                try { localStorage.setItem(navAccentKey, picked); } catch (e) {}
                 navFreezeThemeTransitions();
                 applyNavAccent(picked);   // 自动跟随:壁纸换色主题色跟着换
             }
@@ -165,10 +165,10 @@ jQuery(function ($) {
     // 遮罩浓度/模糊度/壁纸预览同步(壁纸 tab;蒸馏 Edge 壁纸设置)
     function navApplyWallTweaks() {
         // 默认遮罩 20%：未手动设置过时保证浅色主题压深色壁纸也能读清；用户显式拖到 0 仍尊重用户
-        const rawMask = localStorage.getItem('navWallMask');
+        const rawMask = window.navStorageGet('navWallMask');
         const maskParsed = rawMask === null ? 20 : parseInt(rawMask, 10);
         const mask = Math.min(90, Math.max(0, isNaN(maskParsed) ? 20 : maskParsed));
-        const rawBlur = localStorage.getItem('navWallBlur');
+        const rawBlur = window.navStorageGet('navWallBlur');
         const blurParsed = rawBlur === null ? 0 : parseInt(rawBlur, 10);
         const blur = Math.min(30, Math.max(0, isNaN(blurParsed) ? 0 : blurParsed));
         document.documentElement.style.setProperty('--nav-wall-mask', String(mask / 100));
@@ -237,7 +237,7 @@ jQuery(function ($) {
     }
     function customSkinData() {
         var d = null;
-        try { d = JSON.parse(localStorage.getItem(CUSTOM_SKIN_KEY) || 'null'); } catch (e) { d = null; }
+        try { d = JSON.parse(window.navStorageGet(CUSTOM_SKIN_KEY) || 'null'); } catch (e) { d = null; }
         return (d && typeof d === 'object' && !Array.isArray(d)) ? d : {};
     }
     function customSkinPayload() {
@@ -305,8 +305,8 @@ jQuery(function ($) {
         var parsed = parseCustomSkin(raw);
         if (parsed.error) { skinSay(parsed.error); return false; }
         try {
-            localStorage.setItem(CUSTOM_SKIN_KEY, JSON.stringify(parsed.data));
-            localStorage.setItem('navTheme', 'custom');
+            try { localStorage.setItem(CUSTOM_SKIN_KEY, JSON.stringify(parsed.data)); } catch (e) {}
+            try { localStorage.setItem('navTheme', 'custom'); } catch (e) {}
         } catch (e) { skinSay('保存失败,请检查浏览器存储'); return false; }
         navApplyTheme('custom');
         skinSay(parsed.stripped ? '已导入皮肤(已去掉 @import / url())' : '已导入皮肤');
@@ -355,8 +355,8 @@ jQuery(function ($) {
         let lastWall = '';
         try {
             custom = customBgNow();
-            bgSource = JSON.parse(localStorage.getItem('navBgSource') || 'null');
-            lastWall = localStorage.getItem('navBgLast') || '';
+            bgSource = JSON.parse(window.navStorageGet('navBgSource') || 'null');
+            lastWall = window.navStorageGet('navBgLast') || '';
         } catch (e) {}
         // 自定义背景存在 IndexedDB 里,首次应用时可能还没回填完;此时保留壁纸态和预铺底色,别把标记清掉。
         const pendingCustom = !custom && lastWall === 'custom' && !!window.navStore;
@@ -386,7 +386,7 @@ jQuery(function ($) {
             // 先保留首屏预铺的底色/壁纸态,等 IDB 回填后本函数会再次执行并铺上图片
             document.body.dataset.navWall = '1';
             try {
-                const pal = JSON.parse(localStorage.getItem(WALL_PALETTE_KEY) || 'null');
+                const pal = JSON.parse(window.navStorageGet(WALL_PALETTE_KEY) || 'null');
                 const c = pal && pal.colors && pal.colors[0];
                 if (c && /^#[0-9a-fA-F]{3,8}$/.test(c)) document.body.style.backgroundColor = c;
             } catch (e) {}
@@ -430,27 +430,27 @@ jQuery(function ($) {
     // 2026-11-18 主题收敛 11→7:退役主题一次性迁移(本机存过退役名的,加载时改名)
     // 2026-11-25:日落/简白下线(candy/glass 原先并到日落),老档统一迁到极光/默认
     const THEME_RETIRED = { ocean: 'aurora', candy: 'aurora', glass: 'aurora', editorial: 'paper', sunset: 'default', plain: 'default' };
-    const storedTheme = localStorage.getItem('navTheme');
+    const storedTheme = window.navStorageGet('navTheme');
     if (storedTheme && THEME_RETIRED[storedTheme]) {
-        localStorage.setItem('navTheme', THEME_RETIRED[storedTheme]);
+        try { localStorage.setItem('navTheme', THEME_RETIRED[storedTheme]); } catch (e) {}
     }
-    navApplyTheme(localStorage.getItem('navTheme') || 'default');
+    navApplyTheme(window.navStorageGet('navTheme') || 'default');
     // IDB 里的自定义背景异步回填:旧 localStorage 镜像没有时,拿到后再应用一次,避免刷新后首屏缺背景。
     if (window.navStore) {
         window.navStore.get('navCustomBg', null).then(function (v) {
-            if (v && !memCustomBg) { memCustomBg = v; navApplyTheme(localStorage.getItem('navTheme') || 'default'); }
+            if (v && !memCustomBg) { memCustomBg = v; navApplyTheme(window.navStorageGet('navTheme') || 'default'); }
         });
     }
     $('#navThemeGroup').on('click', '.btn', function() {
         const t = String($(this).data('nav-theme'));
-        localStorage.setItem('navTheme', t);
+        try { localStorage.setItem('navTheme', t); } catch (e) {}
         navApplyTheme(t);
     });
     // 快捷设置「外观」里的皮肤按钮:与设置面板共用 navApplyTheme(按钮不是 .dropdown-item,点了菜单不收起)
     $('#navThemeMenu').on('click', '[data-nav-theme]', function() {
         const t = String(this.dataset.navTheme);
         if (!t || t === 'undefined') return;
-        localStorage.setItem('navTheme', t);
+        try { localStorage.setItem('navTheme', t); } catch (e) {}
         navApplyTheme(t);
     });
     // 自定义皮肤表单:改一下存一下,当场预览(颜色/圆角/CSS 三处同一个口)
@@ -459,7 +459,7 @@ jQuery(function ($) {
         var d = customSkinData();
         d[k] = this.value;
         try { localStorage.setItem(CUSTOM_SKIN_KEY, JSON.stringify(d)); } catch (e) {}
-        if ((localStorage.getItem('navTheme') || 'default') === 'custom') navApplyCustomSkin(d);
+        if ((window.navStorageGet('navTheme') || 'default') === 'custom') navApplyCustomSkin(d);
     });
     // 自定义皮肤 JSON 复制 / 粘贴导入(2026-12-18):单段 JSON 即可在浏览器/朋友间搬运
     $('#navCustomSkinCopy').on('click', function() {
@@ -501,7 +501,7 @@ jQuery(function ($) {
         $('#navFxToggle').find('i').toggleClass('d-none', !on);
         $('#navFxToggle').attr('aria-pressed', on ? 'true' : 'false');
     }
-    navApplyFx(localStorage.getItem('navFx') !== '0');
+    navApplyFx(window.navStorageGet('navFx') !== '0');
     $('#setNavFx').on('change', function() { navApplyFx(this.checked); });
     $('#navFxToggle').on('click', function() {
         navApplyFx(document.body.classList.contains('nav-fx-off'));
@@ -516,7 +516,7 @@ jQuery(function ($) {
         $('#navFxStrengthR').val(v);
         $('#navFxStrengthV').text(v + '%');
     }
-    navApplyFxStrength(localStorage.getItem('navFxStrength') || '100');
+    navApplyFxStrength(window.navStorageGet('navFxStrength') || '100');
     $('#navFxStrengthR').on('input', function() { navApplyFxStrength(this.value); });
     // 点击波纹(2026-11-20 P2):纯外观层,默认关;开了以后每次点击在落点画一圈扩散。
     // 只画不拦事件(pointer-events:none),系统"减少动态"时自动跳过。
@@ -543,7 +543,7 @@ jQuery(function ($) {
             }, true);
         }
     }
-    navApplyRipple(localStorage.getItem('navRipple') === '1');
+    navApplyRipple(window.navStorageGet('navRipple') === '1');
     $('#setNavRipple').on('change', function() { navApplyRipple(this.checked); });
     // 供命令面板 / 其它模块调用(不直接把内部函数挂得到处都是)。
     // D4:wall 子组只提供只读状态 API ——「不可用背景/特效折叠」需要知道壁纸是否激活、
@@ -572,7 +572,7 @@ jQuery(function ($) {
         const reader = new FileReader();
         reader.onload = () => {
             memCustomBg = reader.result;
-            navApplyTheme(localStorage.getItem('navTheme') || 'default');
+            navApplyTheme(window.navStorageGet('navTheme') || 'default');
             function persistLocalBg() {
                 try { localStorage.setItem('navCustomBg', reader.result); }
                 catch (e) { wallSay('图片太大,本机存不下,请换小图'); }
@@ -592,8 +592,8 @@ jQuery(function ($) {
     // D4：清除所有壁纸来源（自定义/随机/必应），并重跑 navApplyWallLocks 恢复按钮禁用态；对外 window.navClearWallpaper。
     function navClearWallpaper() {
         clearCustomBg();
-        localStorage.removeItem('navBgSource');
-        navApplyTheme(localStorage.getItem('navTheme') || 'default');
+        try { localStorage.removeItem('navBgSource'); } catch (e) {}
+        navApplyTheme(window.navStorageGet('navTheme') || 'default');
         $('#navBgSourceHint').text('已恢复主题默认背景');
         showToast('已恢复主题默认背景');
     }
@@ -602,8 +602,8 @@ jQuery(function ($) {
 
     // ===== 背景图源:随机图片 / 必应今日 / 无背景 =====
     function navApplyBgSource(type, url, copyright) {
-        localStorage.setItem('navBgSource', JSON.stringify({type: type, url: url || '', copyright: copyright || ''}));
-        navApplyTheme(localStorage.getItem('navTheme') || 'default');
+        try { localStorage.setItem('navBgSource', JSON.stringify({type: type, url: url || '', copyright: copyright || ''})); } catch (e) {}
+        navApplyTheme(window.navStorageGet('navTheme') || 'default');
         const hint = $('#navBgSourceHint');
         if (type === 'bing') hint.text('已应用必应今日壁纸' + (copyright ? ' · ' + copyright : ''));
         else if (type === 'random') hint.text('已应用随机图片(每次刷新换一张)');
@@ -613,11 +613,15 @@ jQuery(function ($) {
     $('#navBgBing').on('click', function() {
         const $btn = $(this).prop('disabled', true);
         $('#navBgSourceHint').text('获取必应壁纸中…');
-        fetch(THEME_URLS.bing).then(r => r.json()).then(d => {
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        let timer = 0;
+        if (ctrl) timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 15000);
+        fetch(THEME_URLS.bing, ctrl ? {signal: ctrl.signal} : undefined).then(r => r.json()).then(d => {
+            if (timer) clearTimeout(timer);
             $btn.prop('disabled', false);
             if (d.status !== 'ok') { $('#navBgSourceHint').text((d && d.message) || '获取失败,请稍后再试'); return; }
             navApplyBgSource('bing', d.url, d.copyright);
-        }).catch(() => { $btn.prop('disabled', false); $('#navBgSourceHint').text('获取失败,请检查网络'); });
+        }).catch(() => { if (timer) clearTimeout(timer); $btn.prop('disabled', false); $('#navBgSourceHint').text('获取失败,请检查网络'); });
     });
     $('#navBgNone').on('click', navClearWallpaper);
 
@@ -626,10 +630,10 @@ jQuery(function ($) {
         const $btn = $(this).prop('disabled', true);
         $('#navFavLocalResult').text('下载中…(每张 6 秒超时,请稍候)');
         $.ajax({
-            url: THEME_URLS.faviconLocalize, method: 'POST', contentType: 'application/json',
+            url: THEME_URLS.faviconLocalize, method: 'POST', contentType: 'application/json', timeout: 120000,
             headers: { 'X-CSRFToken': csrf() },
             // 代理与链接测活共用一份本机配置:被墙站的图标直连抓不到
-            data: JSON.stringify({proxy: localStorage.getItem('navTestProxy') || ''}),
+            data: JSON.stringify({proxy: window.navStorageGet('navTestProxy') || ''}),
             success: function(d) {
                 $btn.prop('disabled', false);
                 $('#navFavLocalResult').text('✓ 已本地化 ' + d.done + ' 个' +
@@ -694,7 +698,7 @@ jQuery(function ($) {
     }
     // 自定义倒计时(localStorage navCountdowns:[{id,title,date:'YYYY-MM-DD'}])
     const navCdKey = 'navCountdowns';
-    function navCdLoad() { try { return JSON.parse(localStorage.getItem(navCdKey)) || []; } catch (e) { return []; } }
+    function navCdLoad() { try { return JSON.parse(window.navStorageGet(navCdKey)) || []; } catch (e) { return []; } }
     function navCdSave(list) {
         try { localStorage.setItem(navCdKey, JSON.stringify(list)); return true; }
         catch (e) {
@@ -750,7 +754,7 @@ jQuery(function ($) {
     });
     navRenderCdManager();
     navRenderCountdowns();
-    const showClockOn = localStorage.getItem('navShowClock') !== '0';
+    const showClockOn = window.navStorageGet('navShowClock') !== '0';
     $('#setShowClock').prop('checked', showClockOn);
     $('#navClockLine').toggleClass('d-none', !showClockOn);
     $('#navClockExtra').toggleClass('d-none', !showClockOn);
@@ -759,7 +763,7 @@ jQuery(function ($) {
         $('#navClockLine').toggleClass('d-none', !this.checked);
         $('#navClockExtra').toggleClass('d-none', !this.checked);
         $('#navGreetHi').toggleClass('d-none', !this.checked);
-        localStorage.setItem('navShowClock', this.checked ? '1' : '0');
+        try { localStorage.setItem('navShowClock', this.checked ? '1' : '0'); } catch (e) {}
         navSyncGreet();
         navTickClock();
     });

@@ -268,6 +268,7 @@
 
     // 右键/长按卡片会弹出 .card-menu,占的是同一块位置,气泡先让位
     document.addEventListener('contextmenu', function () { hideNow(); }, true);
+    document.addEventListener('nav:overlay-open', function () { hideNow(); }, true);   // 命令面板/足迹打开时收起提示
 
     // 滚动/缩放时位置就错了,直接收
     window.addEventListener('scroll', function () { if (anchor && !pinned) hideNow(); }, { passive: true, capture: true });

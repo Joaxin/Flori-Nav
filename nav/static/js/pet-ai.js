@@ -440,21 +440,21 @@
     function petAiRememberSavedKeySig(base, key) {
         try {
             const b = String(base || '').trim().replace(/\/+$/, '');
-            if (b && key) localStorage.setItem(petAiSavedKeySigLsKey(b), petAiTestKeySig(b, String(key)));
+            if (b && key) try { localStorage.setItem(petAiSavedKeySigLsKey(b), petAiTestKeySig(b, String(key))); } catch (e) {}
         } catch (e) { /* localStorage 不可用不影响保存 */ }
     }
     function petAiTestKeySigNow(base) {
         const typed = (document.getElementById('petAiKey') || {}).value || '';
         if (typed) return petAiTestKeySig(base, typed);
         try {
-            const saved = localStorage.getItem(petAiSavedKeySigLsKey(base));
+            const saved = window.navStorageGet(petAiSavedKeySigLsKey(base));
             if (saved) return saved;
         } catch (e) { /* 忽略 */ }
         return petAiTestKeySig(base, 'saved:' + (petAiKeyHintFor(base) || ''));
     }
     function petAiReadTestCache(base) {
         try {
-            const raw = localStorage.getItem(petAiTestLsKey(base));
+            const raw = window.navStorageGet(petAiTestLsKey(base));
             if (!raw) return null;
             const o = JSON.parse(raw);
             if (!o || o.base !== base || !o.results || typeof o.results !== 'object') return null;
@@ -477,11 +477,11 @@
                     if (st.ok) ok += 1;
                 }
             });
-            localStorage.setItem(petAiTestLsKey(base), JSON.stringify({
+            try { localStorage.setItem(petAiTestLsKey(base), JSON.stringify({
                 base: base, at: Date.now(), complete: !!complete, total: petAiModelList.length,
                 tested: done, ok: ok, filtered: petAiOnlyUsable, results: results,
                 keySig: petAiTestKeySigNow(base)
-            }));
+            })); } catch (e) {}
         } catch (e) { /* localStorage 满了/被禁用也不影响测试本身 */ }
     }
     function petAiModelsHint(text, cls) {
@@ -1001,7 +1001,7 @@
             petAiRenderTaskModelMenus();
             document.getElementById('petAiPersona').value = d.persona || '';
             document.getElementById('petAiRounds').value = (d.memory_rounds == null ? 5 : d.memory_rounds);
-            document.getElementById('petAiWhisperOn').checked = localStorage.getItem('navPetAiWhisper') === '1';
+            document.getElementById('petAiWhisperOn').checked = window.navStorageGet('navPetAiWhisper') === '1';
             petAiRenderDiag(d);
             petAiLoadLogs();
             petAiRefreshEndpoints();   // 档案列表从 aiConfig 取(pet 配置接口不带 endpoints)
@@ -1084,7 +1084,7 @@
             });
         });
         document.getElementById('petAiWhisperOn').addEventListener('change', function() {
-            localStorage.setItem('navPetAiWhisper', this.checked ? '1' : '0');
+            try { localStorage.setItem('navPetAiWhisper', this.checked ? '1' : '0'); } catch (e) {}
         });
         document.getElementById('petAiBalanceBtn').addEventListener('click', function() { petAiBalance(); });
         const logBtn = document.getElementById('petAiLogBtn');
@@ -1248,7 +1248,7 @@
     ];
     let petChatHistory = (function() {
         try {
-            const a = JSON.parse(localStorage.getItem(PET_CHAT_LS) || '[]');
+            const a = JSON.parse(window.navStorageGet(PET_CHAT_LS) || '[]');
             return Array.isArray(a) ? a.slice(-40) : [];
         } catch (e) { return []; }
     })();
@@ -1286,8 +1286,8 @@
             return;
         }
         // 两个显示开关在宠物设置「💬 聊天」页签里,默认:思考显示、复制按钮不显示(2026-11-19)
-        const showReasoning = localStorage.getItem('navPetChatReasoning') !== '0';
-        const showCopy = localStorage.getItem('navPetChatCopy') === '1';
+        const showReasoning = window.navStorageGet('navPetChatReasoning') !== '0';
+        const showCopy = window.navStorageGet('navPetChatCopy') === '1';
         petChatHistory.forEach(function(m) {
             const div = document.createElement('div');
             div.className = 'nav-pet-msg ' + (m.role === 'user' ? 'user' : (m.role === 'system' ? 'system' : 'pet'));
@@ -1419,11 +1419,13 @@
     function petChatModePaint() {
         const win = document.getElementById('navPetChatWin');
         if (!win) return;
-        const m = localStorage.getItem(PET_CHAT_MODE_LS) || 'quick';
+        const m = window.navStorageGet(PET_CHAT_MODE_LS) || 'quick';
         win.querySelectorAll('[data-chat-mode]').forEach(function(b) {
             b.classList.toggle('active', b.dataset.chatMode === m);
         });
     }
+    let petChatDragAbort = null;   // 关闭/让位时也能收掉进行中的标题栏拖拽(2026-12-26)
+    let petChatGripAbort = null;   // 同上:右下角缩放
     function petChatBuild() {
         if (document.getElementById('navPetChatWin')) return;
         const win = document.createElement('div');
@@ -1496,7 +1498,7 @@
         });
         win.querySelectorAll('[data-chat-mode]').forEach(function(b) {
             b.addEventListener('click', function() {
-                localStorage.setItem(PET_CHAT_MODE_LS, b.dataset.chatMode);
+                try { localStorage.setItem(PET_CHAT_MODE_LS, b.dataset.chatMode); } catch (e) {}
                 modeActive();
             });
         });
@@ -1571,6 +1573,8 @@
             drag = null;
             petChatSavePos();
         }
+        petChatDragAbort = function () { if (drag) onChatDragEnd(); };
+        head.addEventListener('lostpointercapture', function () { if (drag) onChatDragEnd(); });
         head.addEventListener('pointerdown', function(ev) {
             if (ev.target.closest('button')) return;
             if (drag) return;
@@ -1597,13 +1601,14 @@
             const sx = ev.clientX, sy = ev.clientY, r = win.getBoundingClientRect();
             let done = false;
             function move(e) {
-                if (pid != null && e.pointerId !== pid) return;
+                if (done || (pid != null && e.pointerId !== pid)) return;
                 win.style.width = Math.max(280, r.width + e.clientX - sx) + 'px';
                 win.style.height = Math.max(300, r.height + e.clientY - sy) + 'px';
             }
             function cleanup() {
                 if (done) return;
                 done = true;
+                if (petChatGripAbort === cleanup) petChatGripAbort = null;
                 document.removeEventListener('pointermove', move);
                 document.removeEventListener('pointerup', up);
                 document.removeEventListener('pointercancel', up);
@@ -1616,9 +1621,11 @@
                 cleanup();
             }
             function onVisibility() { if (document.hidden) cleanup(); }
+            petChatGripAbort = cleanup;
             document.addEventListener('pointermove', move);
             document.addEventListener('pointerup', up);
             document.addEventListener('pointercancel', up);
+            grip.addEventListener('lostpointercapture', up);
             window.addEventListener('blur', cleanup);
             document.addEventListener('visibilitychange', onVisibility);
             if (grip.setPointerCapture) {
@@ -1630,10 +1637,10 @@
         const win = document.getElementById('navPetChatWin');
         if (!win) return;
         try {
-            localStorage.setItem(PET_CHAT_POS_LS, JSON.stringify({
+            try { localStorage.setItem(PET_CHAT_POS_LS, JSON.stringify({
                 left: win.offsetLeft, top: win.offsetTop,
                 width: win.offsetWidth, height: win.offsetHeight
-            }));
+            })); } catch (e) {}
         } catch (e) {}
     }
     function petChatWindowOpen(skipFocus) {
@@ -1643,7 +1650,7 @@
         win.classList.add('show');
         petChatModePaint();
         let pos = null;
-        try { pos = JSON.parse(localStorage.getItem(PET_CHAT_POS_LS) || 'null'); } catch (e) {}
+        try { pos = JSON.parse(window.navStorageGet(PET_CHAT_POS_LS) || 'null'); } catch (e) {}
         if (pos && pos.width && pos.height) {
             win.style.width = Math.min(Math.max(280, pos.width), Math.max(280, window.innerWidth - 16)) + 'px';
             win.style.height = Math.min(Math.max(300, pos.height), Math.max(300, window.innerHeight - 80)) + 'px';
@@ -1673,6 +1680,8 @@
         if (inp && !skipFocus) setTimeout(function() { inp.focus(); }, 50);
     }
     function petChatWindowClose() {
+        if (petChatDragAbort) petChatDragAbort();   // 先收拖拽(还要用 offset 存位置),再藏窗
+        if (petChatGripAbort) petChatGripAbort();
         const win = document.getElementById('navPetChatWin');
         if (win) win.classList.remove('show');
         const pop = document.getElementById('navPetChatSetPop');
@@ -1687,6 +1696,8 @@
     function petChatSuspendForModal() {
         const win = document.getElementById('navPetChatWin');
         if (!win) return;
+        if (petChatDragAbort) petChatDragAbort();
+        if (petChatGripAbort) petChatGripAbort();
         if (win.classList.contains('show')) {
             win.classList.remove('show');
             petChatSuspended = true;
@@ -1763,7 +1774,7 @@
         });
     }
     window.petAiChatOpen = function(mode) {
-        const m = mode || localStorage.getItem(PET_CHAT_MODE_LS) || 'quick';
+        const m = mode || window.navStorageGet(PET_CHAT_MODE_LS) || 'quick';
         if (m === 'quick') { petAiQuickOpen(); return; }
         petChatWindowOpen();
     };

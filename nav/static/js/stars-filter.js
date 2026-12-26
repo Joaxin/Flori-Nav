@@ -4,14 +4,14 @@
 jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
-    const SF_URLS = JSON.parse(document.getElementById('navStarsUrls').textContent);
+    const SF_URLS = (() => { try { return JSON.parse(document.getElementById('navStarsUrls').textContent) || {}; } catch (e) { return {}; } })();
     // 一次页面生命周期内记下加载失败的 favicon;星标/最近每次重绘先查这里,
     // 不再对同一个坏地址反复发请求、反复走 onerror。
     const navFavBad = Object.create(null);
     window.navFavIsFailed = function(url) { return !!navFavBad[String(url || '')]; };
     // ===== 星标 / 最近使用 / 键盘导航 / 拖拽排序 =====
     // 星标和最近全部只存本机 localStorage;只有"卡片顺序"提交服务端(NavSite.order)
-    function navLsGet(k) { try { const v = JSON.parse(localStorage.getItem(k)); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
+    function navLsGet(k) { try { const v = JSON.parse(window.navStorageGet(k)); return Array.isArray(v) ? v : []; } catch (e) { return []; } }
     // 写也兜一层:隐私模式/配额满时 setItem 会抛,不接住会中断调用它的点击处理
     function navLsSet(k, v) {
         try { localStorage.setItem(k, JSON.stringify(v)); return true; }
@@ -77,7 +77,7 @@ jQuery(function ($) {
         $('.nav-mini-row').each(function() { navMarkMiniOverflow($(this)); });
     });
     function renderNavRecent() {
-        if (localStorage.getItem('navShowRecent') === '0') { $('#navRecentSec').addClass('d-none'); return; }
+        if (window.navStorageGet('navShowRecent') === '0') { $('#navRecentSec').addClass('d-none'); return; }
         navRenderMini($('#navRecentSec'), $('#navRecentRow'),
                       navLsGet('navRecent').slice(0, NAV_RECENT_MAX).map(x => x.url), 'recent');
     }
@@ -131,10 +131,10 @@ jQuery(function ($) {
         showToast(on ? '已取消星标' : '已星标,置顶显示');
     });
     // 设置:「最近使用」行显隐(默认可见)
-    const recentVisOn = localStorage.getItem('navShowRecent') !== '0';
+    const recentVisOn = window.navStorageGet('navShowRecent') !== '0';
     $('#setShowRecent').prop('checked', recentVisOn);
     $('#setShowRecent').on('change', function() {
-        localStorage.setItem('navShowRecent', this.checked ? '1' : '0');
+        try { localStorage.setItem('navShowRecent', this.checked ? '1' : '0'); } catch (e) {}
         renderNavRecent();
     });
 
@@ -177,7 +177,8 @@ jQuery(function ($) {
         if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
             if (!navVisibleCards().length) return;   // 无站内匹配,让光标自由移动
             e.preventDefault(); navKbMove(e.key === 'ArrowDown' ? 1 : -1);
-        } else if (e.key === 'Enter' && navKbIdx >= 0) {
+        } else if (e.key === 'Enter' && !e.shiftKey && navKbIdx >= 0) {
+            // Shift+Enter 留给引擎「三开」(nav-sites-search.js),别同时把选中的卡片也打开(2026-12-26)
             const $cards = navVisibleCards();
             if (!$cards.length) return;
             e.preventDefault();   // 已选中站内卡片:打开它,不做全网搜索
@@ -236,7 +237,7 @@ jQuery(function ($) {
         const ids = navCollectOrderIds();
         if (!ids.length) return;
         $.ajax({
-            url: SF_URLS.siteOrder, method: 'POST', contentType: 'application/json',
+            url: SF_URLS.siteOrder, method: 'POST', contentType: 'application/json', timeout: 15000,
             headers: { 'X-CSRFToken': csrf() },
             data: JSON.stringify({ order: ids }),
             success: function() {
@@ -252,8 +253,17 @@ jQuery(function ($) {
             }
         });
     }
+    // 拖拽收尾统一走这里:dragend 没送到(源节点被重渲染移除)时也能把目录高亮/drag-armed 清干净(2026-12-26)
+    function resetNavDrag() {
+        $('.drag-src').removeClass('drag-src');
+        $('#navToc').removeClass('drag-armed');
+        $('#navToc .drop-target').removeClass('drop-target');
+        $dragSrc = null;
+        window.navDragSrcEl = null;
+    }
     $('.nav-hub').on('dragstart', '[data-site-item][data-id]', function(e) {
         if (!$('.nav-hub').hasClass('drag-on')) { e.preventDefault(); return; }
+        if ($dragSrc) resetNavDrag();   // 上一次拖拽没收尾的残留先清掉
         navOrderSnapshot = navCollectOrderIds();   // 拖之前的样子,保存失败要能退回去
         // pet.js 要把卡片拖到桌宠上星标,但它够不到这里的闭包变量(之前直接写 $dragSrc,
         // 每次拖拽都抛 ReferenceError,功能从上线起就是坏的)。这里挂一个显式句柄给它。
@@ -270,6 +280,7 @@ jQuery(function ($) {
     let navDragRaf = 0;
     let navDragLast = null;
     $('.nav-hub').on('dragover', '[data-site-item][data-id]', function(e) {
+        if ($dragSrc && (!$dragSrc[0] || !$dragSrc[0].isConnected)) resetNavDrag();   // 源卡片已被移出文档:当作拖拽已结束
         if (!$dragSrc || $dragSrc[0] === this) return;
         e.preventDefault();
         navDragLast = { target: this, x: e.originalEvent.clientX };
@@ -314,7 +325,7 @@ jQuery(function ($) {
         navTocMoved = true;
         const targetHref = this.getAttribute('href');
         $.ajax({
-            url: SF_URLS.move, method: 'POST', contentType: 'application/json',
+            url: SF_URLS.move, method: 'POST', contentType: 'application/json', timeout: 15000,
             headers: { 'X-CSRFToken': csrf() },
             data: JSON.stringify({id: id, category: category, subcat: subcat}),
             success: function() {
@@ -327,11 +338,7 @@ jQuery(function ($) {
     });
     $('.nav-hub').on('dragend', '[data-site-item]', function() {
         if (!$dragSrc) return;
-        $('.drag-src').removeClass('drag-src');
-        $('#navToc').removeClass('drag-armed');
-        $('#navToc .drop-target').removeClass('drop-target');
-        $dragSrc = null;
-        window.navDragSrcEl = null;
+        resetNavDrag();
         if (navTocMoved) { navTocMoved = false; return; }   // 换分类会整页刷新,不需要保存顺序
         // 松手即存:600ms 内继续拖只保留最后一次,不会一边拖一边发请求
         clearTimeout(navOrderTimer);
@@ -359,7 +366,7 @@ jQuery(function ($) {
         }).get();
         $catSave.prop('disabled', true);
         $.ajax({
-            url: SF_URLS.categoryOrder, type: 'POST', contentType: 'application/json',
+            url: SF_URLS.categoryOrder, type: 'POST', contentType: 'application/json', timeout: 15000,
             data: JSON.stringify({order: order}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() { location.reload(); },
@@ -368,7 +375,7 @@ jQuery(function ($) {
     });
     $('#catOrderReset').on('click', function() {
         $.ajax({
-            url: SF_URLS.categoryOrder, type: 'POST', contentType: 'application/json',
+            url: SF_URLS.categoryOrder, type: 'POST', contentType: 'application/json', timeout: 15000,
             data: JSON.stringify({order: []}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() { location.reload(); },
@@ -385,13 +392,13 @@ jQuery(function ($) {
     // 拼音/首字母检索:首字母由服务端随卡片渲染写入 data-initial,本机只控制是否启用与最小长度。
     const PINYIN_SEARCH_KEY = 'navPinyinSearch';
     const PINYIN_MIN_LEN = 3;
-    function navPinyinEnabled() { return localStorage.getItem(PINYIN_SEARCH_KEY) !== '0'; }
+    function navPinyinEnabled() { return window.navStorageGet(PINYIN_SEARCH_KEY) !== '0'; }
     function navPinyinEligible(q) {
         return /^[a-z0-9]+$/.test(q) && q.length >= PINYIN_MIN_LEN;
     }
     $('#setPinyinSearch').prop('checked', navPinyinEnabled());
     $('#setPinyinSearch').on('change', function() {
-        localStorage.setItem(PINYIN_SEARCH_KEY, this.checked ? '1' : '0');
+        try { localStorage.setItem(PINYIN_SEARCH_KEY, this.checked ? '1' : '0'); } catch (e) {}
         navApplyFilter();
     });
     // 纯函数:索引条目 + 查询词 → 命中布尔数组(不碰 DOM,便于 node 单测)
@@ -467,7 +474,7 @@ jQuery(function ($) {
     const NAV_SORT_KEY = 'navSortMode';
     const SORT_ROW_SEL = '.cat-body.row, .nav-cat > .row.g-2, .cat-body > .row.g-2';
     function navSortModeGet() {
-        const v = localStorage.getItem(NAV_SORT_KEY);
+        const v = window.navStorageGet(NAV_SORT_KEY);
         return ['usage', 'name', 'created'].includes(v) ? v : 'default';
     }
     /* 排序性能：排序键一次性建表，比较只读缓存字段；顺序未变不动 DOM，变化用 DocumentFragment 整批替换 */
@@ -500,7 +507,7 @@ jQuery(function ($) {
     };
     window.navSetSortMode = function(mode) {
         mode = ['usage', 'name', 'created'].includes(mode) ? mode : 'default';
-        localStorage.setItem(NAV_SORT_KEY, mode);
+        try { localStorage.setItem(NAV_SORT_KEY, mode); } catch (e) {}
         window.navApplySiteSort(mode);
         const sel = document.getElementById('navSortMode');
         if (sel) sel.value = mode;
@@ -546,7 +553,7 @@ jQuery(function ($) {
                 if (!ok) return;
                 NAV_SOLIDIFY_BTN.disabled = true;
                 $.ajax({
-                    url: SF_URLS.usageOrder, method: 'POST', contentType: 'application/json',
+                    url: SF_URLS.usageOrder, method: 'POST', contentType: 'application/json', timeout: 20000,
                     headers: { 'X-CSRFToken': csrf() },
                     data: '{}'
                 }).then(function(d) {
@@ -881,7 +888,7 @@ jQuery(function ($) {
         let target = null;
         try { target = sessionStorage.getItem('navScrollTo'); } catch (e) {}
         if (!target) return;
-        sessionStorage.removeItem('navScrollTo');
+        try { sessionStorage.removeItem('navScrollTo'); } catch (e) {}
         const el = document.querySelector(target);
         if (!el) return;
         el.classList.remove('is-collapsed');
@@ -978,7 +985,7 @@ jQuery(function ($) {
     // 折叠/展开(大类与小分类两级,状态存本机 localStorage)
     const collapsedKey = 'navCollapsed';
     function collapsedSet() {
-        try { return new Set(JSON.parse(localStorage.getItem(collapsedKey) || '[]')); }
+        try { return new Set(JSON.parse(window.navStorageGet(collapsedKey) || '[]')); }
         catch (e) { return new Set(); }
     }
     function collapsibleHead($w) {
@@ -1003,12 +1010,12 @@ jQuery(function ($) {
         const id = String($w.data('collapse-id'));
         const s = collapsedSet();
         if (s.has(id)) s.delete(id); else s.add(id);
-        localStorage.setItem(collapsedKey, JSON.stringify([...s]));
+        try { localStorage.setItem(collapsedKey, JSON.stringify([...s])); } catch (e) {}
         $w.toggleClass('is-collapsed');
         $(this).children('.cheve').toggleClass('rot');
     });
     $('#navExpandAll').on('click', function() {
-        localStorage.setItem(collapsedKey, '[]');
+        try { localStorage.setItem(collapsedKey, '[]'); } catch (e) {}
         $('[data-collapse-id]').removeClass('is-collapsed');
         $('[data-collapse-id] .collapsible .cheve').removeClass('rot');
     });
@@ -1017,9 +1024,9 @@ jQuery(function ($) {
         const $w = $('[data-collapse-id]').filter(function() {
             return !collapsibleHead($(this)).hasClass('d-none');
         });
-        localStorage.setItem(collapsedKey, JSON.stringify($w.map(function() {
+        try { localStorage.setItem(collapsedKey, JSON.stringify($w.map(function() {
             return String($(this).data('collapse-id'));
-        }).get()));
+        }).get())); } catch (e) {}
         $w.addClass('is-collapsed');
         $w.children('.collapsible').children('.cheve').addClass('rot');
     });

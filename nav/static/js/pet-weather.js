@@ -130,27 +130,27 @@
     }
     function petGeoSave(name, lat, lon, src) {
         try {
-            localStorage.setItem('navPetCity', String(name || '').slice(0, 50));
-            localStorage.setItem('navPetCityLat', String(lat));
-            localStorage.setItem('navPetCityLon', String(lon));
-            localStorage.setItem('navPetCitySrc', src || '');
-            localStorage.setItem('navPetGeoAt', String(Date.now()));
+            try { localStorage.setItem('navPetCity', String(name || '').slice(0, 50)); } catch (e) {}
+            try { localStorage.setItem('navPetCityLat', String(lat)); } catch (e) {}
+            try { localStorage.setItem('navPetCityLon', String(lon)); } catch (e) {}
+            try { localStorage.setItem('navPetCitySrc', src || ''); } catch (e) {}
+            try { localStorage.setItem('navPetGeoAt', String(Date.now())); } catch (e) {}
         } catch (e) { /* 存不了只影响下次刷新,本次照常 */ }
     }
     // 读本机已存坐标;坏值直接清掉,让后面的兜底接手(否则每次问天气都拿 NaN 打一次空请求)
     function petGeoSaved() {
         let lat, lon, city = '';
         try {
-            lat = petGeoNum(localStorage.getItem('navPetCityLat'));
-            lon = petGeoNum(localStorage.getItem('navPetCityLon'));
-            city = String(localStorage.getItem('navPetCity') || '').trim();
+            lat = petGeoNum(window.navStorageGet('navPetCityLat'));
+            lon = petGeoNum(window.navStorageGet('navPetCityLon'));
+            city = String(window.navStorageGet('navPetCity') || '').trim();
         } catch (e) { return null; }
         if (!petGeoValid({lat: lat, lon: lon, name: city})) {
             if (isFinite(lat) || isFinite(lon)) {
                 try {
-                    localStorage.removeItem('navPetCityLat');
-                    localStorage.removeItem('navPetCityLon');
-                    localStorage.removeItem('navPetCitySrc');
+                    try { localStorage.removeItem('navPetCityLat'); } catch (e) {}
+                    try { localStorage.removeItem('navPetCityLon'); } catch (e) {}
+                    try { localStorage.removeItem('navPetCitySrc'); } catch (e) {}
                 } catch (e) {}
             }
             return null;
@@ -236,7 +236,7 @@
     // 去重表 navPetWxAlarmSeenV1 按城市键存 { "lat,lon": {ids,t} }，最多留 PET_WX_CACHE_MAX 城，按巡检时间淘汰。
     function petWxAlarmMapRead() {
         try {
-            const m = JSON.parse(localStorage.getItem(PET_WX_ALARM_LS) || 'null');
+            const m = JSON.parse(window.navStorageGet(PET_WX_ALARM_LS) || 'null');
             // 只认 map 形态:顶层直接带 ids 的旧版单城记录/手改脏数据一律当空
             if (m && typeof m === 'object' && !Array.isArray(m) && !Array.isArray(m.ids)) return m;
         } catch (e) { /* 脏数据当没存过 */ }
@@ -274,7 +274,7 @@
         petSay('⚠ ' + petWxAlarmTag(a) + '预警' + more + '生效中,右键桌宠 → 导航帮手 → 问问天气看详情', 8000, PET_BUBBLE_PRIO.todo);
     }
     function petWxAlarmWatch() {
-        if (petWxAlarmBusy || (window.navPetWanted ? !window.navPetWanted() : localStorage.getItem('navPetOn') === '0') || !PET_AI_URLS.brief) return;
+        if (petWxAlarmBusy || (window.navPetWanted ? !window.navPetWanted() : window.navStorageGet('navPetOn') === '0') || !PET_AI_URLS.brief) return;
         const petEl = document.getElementById('navPet');
         if (petEl && petEl.dataset.sleeping === '1') return;   // 睡着不打扰,也不记「已播报」,醒了还能补
         const now = Date.now();
@@ -360,7 +360,7 @@
     let petWxInflight = {};   // cacheKey → 在途 Promise:同一城市只允许一个在途请求
     function petWxMapRead() {
         try {
-            const m = JSON.parse(localStorage.getItem(PET_WX_LS) || 'null');
+            const m = JSON.parse(window.navStorageGet(PET_WX_LS) || 'null');
             return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
         } catch (e) { return {}; }
     }
@@ -385,7 +385,7 @@
     // 缓存键:有坐标就按坐标(0.01° 精度),没坐标按城市名 —— IP 定位和手动选城不会互相串
     function petWxKey(p) {
         if (petGeoValid(p)) return petGeoNum(p.lat).toFixed(2) + ',' + petGeoNum(p.lon).toFixed(2);
-        return String((p && p.name) || localStorage.getItem('navPetCity') || '广州').trim() || '广州';
+        return String((p && p.name) || window.navStorageGet('navPetCity') || '广州').trim() || '广州';
     }
     function petWeatherFromServer(city, lat, lon, placeLabel, geo, cacheKey, fresh) {
         if (!petGeoValid({lat: lat, lon: lon})) return Promise.reject(new Error('bad coords'));
@@ -483,7 +483,7 @@
             return;
         }
         // 设置里手输过城市(经纬度已被清):按名字解析,别先走 IP 定位把用户输入覆盖掉
-        const namedCity = (localStorage.getItem('navPetCity') || '').trim();
+        const namedCity = (window.navStorageGet('navPetCity') || '').trim();
         if (namedCity) {
             petSay('我看看「' + namedCity + '」的天气…', 1600);
             petWeatherByCity(namedCity).catch(function(err) {
@@ -500,7 +500,7 @@
                                             { lat: geo.lat, lon: geo.lon }, petWxKey(geo));
             })
             .catch(function() {
-                const city = (localStorage.getItem('navPetCity') || '广州').trim() || '广州';
+                const city = (window.navStorageGet('navPetCity') || '广州').trim() || '广州';
                 return petWeatherByCity(city);
             })
             .catch(function(err) {
@@ -528,7 +528,7 @@
     }
     function petWxFcMapRead() {
         try {
-            const m = JSON.parse(localStorage.getItem(PET_WX_FC_LS) || 'null');
+            const m = JSON.parse(window.navStorageGet(PET_WX_FC_LS) || 'null');
             return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
         } catch (e) { return {}; }
     }
@@ -643,11 +643,13 @@
         function end() { el._wxDragAt = null; el.classList.remove('is-drag'); }
         el.addEventListener('pointerup', end);
         el.addEventListener('pointercancel', end);
+        el.addEventListener('lostpointercapture', end);
+        window.addEventListener('blur', end);
     }
     function petWeatherCardOpen() {
         if (!petWxCardModal) petWxCardBuild();
         try {   // 还原上次看的页签;脏值/没存过就保持「七日预报」
-            const lastView = localStorage.getItem(PET_WX_VIEW_LS);
+            const lastView = window.navStorageGet(PET_WX_VIEW_LS);
             if (lastView === 'daily' || lastView === 'hourly' || lastView === 'sun') petWxCardView = lastView;
         } catch (e) {}
         bootstrap.Modal.getOrCreateInstance(petWxCardModal).show();
@@ -783,7 +785,7 @@
             b.tabIndex = on ? 0 : -1;   // 漫游 tabindex:Tab 键只停在当前页签上,←/→ 切
         });
         if (!snap) {
-            heroEl.innerHTML = '<div class="nav-wx-empty">' + (petWxCardErr || (ctx.saved || localStorage.getItem('navPetCity')
+            heroEl.innerHTML = '<div class="nav-wx-empty">' + (petWxCardErr || (ctx.saved || window.navStorageGet('navPetCity')
                 ? '正在获取天气…' : '还没定位到城市：去桌宠设置里选个城市，或让桌宠问问天气。')) + '</div>';
             bodyEl.innerHTML = '';
             return;
@@ -1015,8 +1017,8 @@
     let petWxChipIpTried = false;
     function petWxChipPrefOn() {
         try {
-            return localStorage.getItem('navShowWeather') !== '0'
-                && localStorage.getItem('navShowSearch') !== '0';
+            return window.navStorageGet('navShowWeather') !== '0'
+                && window.navStorageGet('navShowSearch') !== '0';
         } catch (e) { return true; }
     }
     function petWxChipAlarmList(snap, key) {
@@ -1137,7 +1139,7 @@
             icon: 'fa-cloud-sun',
             title: '查看天气',
             hint: '桌宠',
-            when: function () { return window.navPetWanted ? window.navPetWanted() : localStorage.getItem('navPetOn') !== '0'; },
+            when: function () { return window.navPetWanted ? window.navPetWanted() : window.navStorageGet('navPetOn') !== '0'; },
             run: function () { petWeather(); petWeatherCardOpen(); }
         });
     }

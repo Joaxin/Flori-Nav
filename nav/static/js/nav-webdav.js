@@ -16,7 +16,7 @@
     }
     function readCfg() {
         try {
-            var raw = localStorage.getItem(KEY);
+            var raw = window.navStorageGet(KEY);
             var obj = raw ? JSON.parse(raw) : null;
             return obj && typeof obj === 'object' ? obj : {};
         } catch (e) { return {}; }
@@ -72,6 +72,22 @@
         if (r.status === 405) return T('服务器不允许该方法（PROPFIND / PUT）');
         return T('服务器返回 HTTP ') + r.status;
     }
+    // 带超时的 fetch:服务器/网络假死时到点 abort,不让按钮永久禁用、状态停在「正在…」(2026-12-26)
+    function fetchTimeout(url, opts, ms) {
+        opts = Object.assign({}, opts || {});
+        var ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        var timer = 0, timedOut = false;
+        if (ctrl) {
+            opts.signal = ctrl.signal;
+            timer = setTimeout(function () { timedOut = true; try { ctrl.abort(); } catch (e) {} }, ms || 20000);
+        }
+        function done() { if (timer) { clearTimeout(timer); timer = 0; } }
+        return fetch(url, opts).then(function (r) { done(); return r; }, function (err) {
+            done();
+            if (timedOut) throw new Error(T('请求超时：检查网络或 WebDAV 地址'));
+            throw err;
+        });
+    }
     function netError(err) {
         var text = String((err && err.message) || err || '');
         if (/Failed to fetch|NetworkError|Load failed/i.test(text)) {
@@ -84,14 +100,14 @@
             + '<d:propfind xmlns:d="DAV:"><d:prop>'
             + '<d:displayname/><d:getcontentlength/><d:getlastmodified/><d:resourcetype/>'
             + '</d:prop></d:propfind>';
-        return fetch(url, {
+        return fetchTimeout(url, {
             method: 'PROPFIND',
             mode: 'cors',
             credentials: 'omit',
             cache: 'no-store',
             headers: headers({'Depth': String(depth || 0), 'Content-Type': 'application/xml; charset=utf-8'}),
             body: body
-        });
+        }, 20000);
     }
     function saveFromForm() {
         var cfg = formCfg();
@@ -136,14 +152,14 @@
             var text = JSON.stringify(pack);
             var n = Object.keys(pack.entries || {}).length;
             status(T('正在上传 ') + n + T(' 项…'));
-            return fetch(fileUrl(name), {
+            return fetchTimeout(fileUrl(name), {
                 method: 'PUT',
                 mode: 'cors',
                 credentials: 'omit',
                 cache: 'no-store',
                 headers: headers({'Content-Type': 'application/json'}),
                 body: text
-            }).then(function (r) {
+            }, 60000).then(function (r) {
                 if (r.ok || r.status === 201 || r.status === 204) {
                     status(T('已备份到 WebDAV：') + name, 'ok');
                     toast(T('WebDAV 备份完成'));
@@ -231,10 +247,10 @@
         var btn = $('navDavRestore');
         busy(btn, true);
         status(T('正在下载备份…'));
-        fetch(url, {
+        fetchTimeout(url, {
             method: 'GET', mode: 'cors', credentials: 'omit', cache: 'no-store',
             headers: headers({'Accept': 'application/json'})
-        }).then(function (r) {
+        }, 60000).then(function (r) {
             if (!r.ok) throw new Error(httpError(r));
             return r.text();
         }).then(function (text) {

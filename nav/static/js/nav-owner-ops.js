@@ -21,11 +21,11 @@
         btn.addEventListener('click', function () {
             btn.disabled = true;
             say('保存中…');
-            fetch(NAV_OWNER_URLS.guestScope, {
+            window.navFetchTimeout(NAV_OWNER_URLS.guestScope, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
                 body: JSON.stringify({ scope: sel.value })
-            }).then(function (r) {
+            }, 20000).then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (d) {
                     if (!r.ok || !d || d.status !== 'ok') {
                         throw new Error((d && d.message) || ('保存失败（' + r.status + '）'));
@@ -39,7 +39,7 @@
                 if (window.navToast) window.navToast('游客页范围已更新');
             }).catch(function (err) {
                 btn.disabled = false;
-                say(err && err.message ? err.message : '保存失败', true);
+                say(err && err.message === 'timeout' ? '保存失败：请求超时，请检查网络后重试' : (err && err.message ? err.message : '保存失败'), true);
             });
         });
     })();
@@ -65,7 +65,7 @@
         save.addEventListener('click', function () {
             save.disabled = true;
             say('保存中…');
-            fetch(NAV_OWNER_URLS.quizConfig, {
+            window.navFetchTimeout(NAV_OWNER_URLS.quizConfig, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
                 body: JSON.stringify({
@@ -74,7 +74,7 @@
                     answers: answers.value,
                     hint: hint.value
                 })
-            }).then(function (r) {
+            }, 20000).then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (d) {
                     if (!r.ok || !d || d.status !== 'ok') {
                         throw new Error((d && d.message) || ('保存失败（' + r.status + '）'));
@@ -89,7 +89,7 @@
                 if (window.navToast) window.navToast(d.enabled ? '访客准入已开启' : '访客准入已关闭');
             }).catch(function (err) {
                 save.disabled = false;
-                say(err && err.message ? err.message : '保存失败', true);
+                say(err && err.message === 'timeout' ? '保存失败：请求超时，请检查网络后重试' : (err && err.message ? err.message : '保存失败'), true);
             });
         });
     })();

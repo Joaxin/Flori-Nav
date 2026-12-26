@@ -1,6 +1,8 @@
 /* 导航站点页主脚本（自 nav_sites.html 抽出；URL 改从 #navSiteUrls 等配置块读取）。
    ⚠️ 不包 IIFE：页内多处 onclick 等直接按全局函数名调用。 */
-const NAV_SITE_URLS = JSON.parse(document.getElementById('navSiteUrls').textContent);
+const NAV_SITE_URLS = (() => {
+    try { return JSON.parse(document.getElementById('navSiteUrls').textContent) || {}; } catch (e) { return {}; }
+})();
 // 整页空态时,服务端把「有站点但被隐藏的分类」名单放在这里;其它情况是空数组。
 const NAV_HIDDEN_CATS = (() => {
     const el = document.getElementById('navHiddenCats');
@@ -104,7 +106,7 @@ $(function() {
             function finish(answer) {
                 if (settled) return;                 // Esc / 遮罩 / 按钮只认第一次
                 settled = true;
-                navConfirmClose(back);
+                // 淡出这 160ms 仍算「确认层开着」:滚动锁等 finalize 真正移除节点时再解(2026-12-26)
                 document.removeEventListener('keydown', onKey, true);
                 back.classList.remove('show');       // 与入场对称淡出，再移除节点
                 back.style.pointerEvents = 'none';
@@ -183,7 +185,7 @@ $(function() {
             function finish(answer) {
                 if (settled) return;
                 settled = true;
-                navConfirmClose(back);
+                // 淡出这 160ms 仍算「确认层开着」:滚动锁等 finalize 真正移除节点时再解(2026-12-26)
                 document.removeEventListener('keydown', onKey, true);
                 back.classList.remove('show');
                 back.style.pointerEvents = 'none';
@@ -232,18 +234,18 @@ $(function() {
     };
     // 旧偏好一次性迁移:navShowEdit / navShowDelete 任一为 1 → 合并成 navShowActions=1,旧键清掉
     (function migrateActionsPref() {
-        if (localStorage.getItem('navShowActions') !== null) return;
-        const legacyOn = localStorage.getItem('navShowEdit') === '1'
-            || localStorage.getItem('navShowDelete') === '1';
-        if (legacyOn) localStorage.setItem('navShowActions', '1');
-        localStorage.removeItem('navShowEdit');
-        localStorage.removeItem('navShowDelete');
+        if (window.navStorageGet('navShowActions') !== null) return;
+        const legacyOn = window.navStorageGet('navShowEdit') === '1'
+            || window.navStorageGet('navShowDelete') === '1';
+        if (legacyOn) try { localStorage.setItem('navShowActions', '1'); } catch (e) {}
+        try { localStorage.removeItem('navShowEdit'); } catch (e) {}
+        try { localStorage.removeItem('navShowDelete'); } catch (e) {}
     })();
     // 2026-12-19:「我的 HTML 工具」默认改为收起;一次清掉旧默认/旧预设写下的值,之后用户手动打开才写回 '1'。
     (function migrateToolsDefaultOff() {
-        if (localStorage.getItem('navToolsDefaultOffV1')) return;
-        localStorage.removeItem('navShowTools');
-        localStorage.setItem('navToolsDefaultOffV1', '1');
+        if (window.navStorageGet('navToolsDefaultOffV1')) return;
+        try { localStorage.removeItem('navShowTools'); } catch (e) {}
+        try { localStorage.setItem('navToolsDefaultOffV1', '1'); } catch (e) {}
     })();
     const NAV_UI_PREFS = [
         {k: 'clock', key: 'navShowClock', def: true, input: '#setShowClock',
@@ -275,7 +277,7 @@ $(function() {
          input: '#tocWidthGroup', apply: v => paintTocWidth(v)},
     ];
     // localStorage 读写收口:禁用/隐私模式等异常静默回落,不抛错、不发请求(同 nav-presets.js 风格)
-    function navSafeGet(key) { try { return localStorage.getItem(key); } catch (e) { return null; } }
+    function navSafeGet(key) { try { return window.navStorageGet(key); } catch (e) { return null; } }
     function navSafeSet(key, v) { try { localStorage.setItem(key, String(v)); return true; } catch (e) { return false; } }
     // 枚举型偏好取值:非法值 / 缺失一律回落 def,不写盘纠正
     function navEnumVal(p) {
@@ -496,14 +498,14 @@ $(function() {
     // 访客态「维护」页签被 CSS 隐藏;若记住的正是它,回落到「外观」,避免所有 pane 全空。
     const setTabKey = 'navSetTab';
     const SET_TABS = ['view', 'content', 'keys', 'sort'];
-    let lastTab = localStorage.getItem(setTabKey);
+    let lastTab = window.navStorageGet(setTabKey);
     let lastBtn = lastTab && document.getElementById('tabBtn-' + lastTab);
     if (!SET_TABS.includes(lastTab) || !lastBtn || getComputedStyle(lastBtn).display === 'none') {
         lastTab = 'view';
     }
     bootstrap.Tab.getOrCreateInstance(document.getElementById('tabBtn-' + lastTab)).show();
     $('#navSettingsMenu').on('shown.bs.tab', 'button[data-bs-toggle="tab"]', function(e) {
-        localStorage.setItem(setTabKey, e.target.id.replace('tabBtn-', ''));
+        try { localStorage.setItem(setTabKey, e.target.id.replace('tabBtn-', '')); } catch (e) {}
     });
 
     // 设置:左侧目录显隐(默认显示)。2026-11-19 归并:主开关在目录齿轮里,
@@ -530,11 +532,11 @@ $(function() {
         $('#navToc').toggleClass('d-none', !on);
         $('#navTocRail').prop('hidden', !on);   // 目录整个关掉时,把手也一起收起来
         if (!on) $('.nav-hub').removeClass('toc-open');
-        localStorage.setItem(showTocKey, on ? '1' : '0');
+        try { localStorage.setItem(showTocKey, on ? '1' : '0'); } catch (e) {}
         $('#setShowToc, #navQuickShowToc').prop('checked', !!on);
         navSyncTocChildren(on);
     }
-    const tocOn = localStorage.getItem(showTocKey) !== '0';
+    const tocOn = window.navStorageGet(showTocKey) !== '0';
     applyShowToc(tocOn);
     $('#setShowToc, #navQuickShowToc').on('change', function() {
         applyShowToc(this.checked);
@@ -620,7 +622,7 @@ $(function() {
     function tocApplyMode(mode, open) {
         const drawer = mode === 'drawer';
         $('.nav-hub').toggleClass('toc-drawer', drawer).toggleClass('toc-open', drawer && !!open);
-        localStorage.setItem(tocModeKey, drawer ? 'drawer' : 'dock');
+        try { localStorage.setItem(tocModeKey, drawer ? 'drawer' : 'dock'); } catch (e) {}
         // 设置面板里的「目录形态」、目录齿轮与把手/图钉共用这一个状态,谁改都要回显
         $('#navTocModeGroup .btn, #tocGearModeGroup .btn').each(function() {
             const on = String($(this).data('toc-mode')) === (drawer ? 'drawer' : 'dock');
@@ -636,7 +638,7 @@ $(function() {
         tocSyncPush();
         tocSyncRail();
     }
-    tocApplyMode(localStorage.getItem(tocModeKey) === 'drawer' ? 'drawer' : 'dock', false);
+    tocApplyMode(window.navStorageGet(tocModeKey) === 'drawer' ? 'drawer' : 'dock', false);
     $('#navTocRail').on('click', function() {
         const $hub = $('.nav-hub');
         if (!$hub.hasClass('toc-drawer')) { tocApplyMode('drawer', true); return; }   // 第一次点:收成抽屉并直接打开
@@ -653,7 +655,15 @@ $(function() {
         tocApplyMode(String($(this).data('toc-mode')), false);
     });
     $(document).on('keydown', function(e) {
-        if (e.key === 'Escape' && $('.nav-hub').hasClass('toc-open')) tocCloseDrawer();
+        if (e.key !== 'Escape' || !$('.nav-hub').hasClass('toc-open')) return;
+        // 目录抽屉不是最上层时别抢 Esc:弹窗/确认层/命令面板/足迹/下拉菜单/抽屉菜单开着,先归它们收(2026-12-26)
+        if (document.querySelector('.modal.show, .modal.closing, .nav-confirm-back, .offcanvas.show, .offcanvas.showing')) return;
+        if (document.body.classList.contains('nav-cmd-open') || document.body.classList.contains('nav-foot-open')) return;
+        const openMenus = document.querySelectorAll('.dropdown-menu.show');
+        for (let i = 0; i < openMenus.length; i++) {
+            if ((openMenus[i]._uiAutoClose || 'true') !== 'false') return;
+        }
+        tocCloseDrawer();
     });
     // 抽屉里点分类后仅窄屏自动收起；桌面是推开式，收起会打断连续浏览。
     $('#navToc').on('click', '.toc-scroll a', function() {
@@ -665,7 +675,7 @@ $(function() {
     // 目录:大类下的二级分类列表可单独折叠(状态独立于页面折叠,存本机)
     const tocCollapsedKey = 'navTocCollapsed';
     function tocCollapsedSet() {
-        try { return new Set(JSON.parse(localStorage.getItem(tocCollapsedKey) || '[]')); }
+        try { return new Set(JSON.parse(window.navStorageGet(tocCollapsedKey) || '[]')); }
         catch (e) { return new Set(); }
     }
     (function() {
@@ -681,7 +691,7 @@ $(function() {
         const $item = $(this).closest('.toc-item'), cat = String($item.data('toc-cat'));
         const s = tocCollapsedSet();
         if (s.has(cat)) s.delete(cat); else s.add(cat);
-        localStorage.setItem(tocCollapsedKey, JSON.stringify([...s]));
+        try { localStorage.setItem(tocCollapsedKey, JSON.stringify([...s])); } catch (e) {}
         $item.find('> .toc-subs').toggleClass('d-none');
         $(this).toggleClass('rot');
     });
@@ -692,14 +702,14 @@ $(function() {
         const idList = Array.isArray(btnIds) ? btnIds : [btnIds];
         const sel = idList.join(',');
         const fallback = (defOn === undefined) ? true : !!defOn;
-        const saved = localStorage.getItem(prefKey);
+        const saved = window.navStorageGet(prefKey);
         const on = (saved === null) ? fallback : (saved !== '0');
         $(sel).prop('checked', on);
         $('#navToc').toggleClass(hubCls, !on);
         $(sel).on('change', function() {
             const next = this.checked;
             $('#navToc').toggleClass(hubCls, !next);
-            localStorage.setItem(prefKey, next ? '1' : '0');
+            try { localStorage.setItem(prefKey, next ? '1' : '0'); } catch (e) {}
             $(sel).prop('checked', next);   // 齿轮菜单与总设置两个开关同步
         });
     }
@@ -729,20 +739,20 @@ $(function() {
     }
     // 白卡从「目录宽度」搬到「列表样式」(2026-12-13):它本来就是表面样式,不是宽度档。
     // 旧存储里 navTocWidth=card 的,一次性折进 navTocStyle,宽度回到自适应。
-    if (localStorage.getItem('navTocWidth') === 'card') {
-        localStorage.setItem('navTocStyle', 'card');
-        localStorage.setItem('navTocWidth', 'auto');
+    if (window.navStorageGet('navTocWidth') === 'card') {
+        try { localStorage.setItem('navTocStyle', 'card'); } catch (e) {}
+        try { localStorage.setItem('navTocWidth', 'auto'); } catch (e) {}
     }
     // 旧版存过 'cards' 的浏览器:选项已不存在,回落到默认,否则目录会「没有任何按钮选中」
-    let tocStyleSaved = localStorage.getItem('navTocStyle') || 'default';
+    let tocStyleSaved = window.navStorageGet('navTocStyle') || 'default';
     if (tocStyleSaved === 'cards') {
         tocStyleSaved = 'default';
-        localStorage.setItem('navTocStyle', 'default');
+        try { localStorage.setItem('navTocStyle', 'default'); } catch (e) {}
     }
     applyTocStyle(tocStyleSaved);
     $('#tocStyleGroup').on('click', '.btn', function() {
         const v = String($(this).data('toc-style'));
-        localStorage.setItem('navTocStyle', v);
+        try { localStorage.setItem('navTocStyle', v); } catch (e) {}
         applyTocStyle(v);
     });
     // ===== R-14 目录宽度档(auto|narrow)：类挂 #navToc（存储键 navTocWidth），与 tocStyle 叠加；白卡已并入列表样式。
@@ -794,7 +804,7 @@ $(function() {
         });
     }
     function tocExpandAll() {
-        localStorage.setItem(tocCollapsedKey, '[]');
+        try { localStorage.setItem(tocCollapsedKey, '[]'); } catch (e) {}
         $('#navToc .toc-subs').removeClass('d-none');
         $('#navToc .toc-cheve').removeClass('rot');
     }
@@ -802,7 +812,7 @@ $(function() {
         const cats = $('#navToc .toc-item[data-toc-cat]').map(function() {
             return String($(this).data('toc-cat'));
         }).get();
-        localStorage.setItem(tocCollapsedKey, JSON.stringify(cats));
+        try { localStorage.setItem(tocCollapsedKey, JSON.stringify(cats)); } catch (e) {}
         $('#navToc .toc-subs').addClass('d-none');
         $('#navToc .toc-cheve').addClass('rot');
     }
@@ -829,7 +839,7 @@ $(function() {
     window.navCollapse = {
         page: {
             collapsed: function () {
-                try { return new Set(JSON.parse(localStorage.getItem('navCollapsed') || '[]')); }
+                try { return new Set(JSON.parse(window.navStorageGet('navCollapsed') || '[]')); }
                 catch (e) { return new Set(); }
             },
             expandAll: function () { $('#navExpandAll').trigger('click'); },
@@ -891,13 +901,13 @@ $(function() {
 
     // 设置:卡片显示详细网址 / 显示编辑按钮(同样只存本机)
     function bindPrefSwitch(btnId, hubCls, prefKey, defOn) {
-        const raw = localStorage.getItem(prefKey);
+        const raw = window.navStorageGet(prefKey);
         const on = raw === null ? !!defOn : raw === '1';   // defOn:没存过时的默认值
         $(btnId).prop('checked', on);
         $('.nav-hub').toggleClass(hubCls, on);
         $(btnId).on('change', function() {
             $('.nav-hub').toggleClass(hubCls, this.checked);
-            localStorage.setItem(prefKey, this.checked ? '1' : '0');
+            try { localStorage.setItem(prefKey, this.checked ? '1' : '0'); } catch (e) {}
         });
     }
     bindPrefSwitch('#setShowUrl', 'show-url', 'navShowUrl');
@@ -909,13 +919,13 @@ $(function() {
     bindPrefSwitch('#setShowTools', 'show-tools', 'navShowTools', false);   // 「我的 HTML 工具」默认收起,存过 '1' 才显示
     // 标签与体检状态显隐(2026-11-18):默认显示,存 '0' 才藏;独立于界面模式(浏览/编辑/专注不控制)
     function bindShowSwitch(btnId, hideCls, prefKey) {
-        const off = localStorage.getItem(prefKey) === '0';
+        const off = window.navStorageGet(prefKey) === '0';
         $(btnId).prop('checked', !off);
         const apply = on => $('.nav-hub').toggleClass(hideCls, !on);
         apply(!off);
         $(btnId).on('change', function() {
             apply(this.checked);
-            localStorage.setItem(prefKey, this.checked ? '1' : '0');
+            try { localStorage.setItem(prefKey, this.checked ? '1' : '0'); } catch (e) {}
         });
     }
     bindShowSwitch('#setShowTags', 'hide-tags', 'navShowTags');
@@ -949,7 +959,7 @@ $(function() {
     // 卡片操作按钮总开关：关掉后悬停/常显/触屏都不出 ✎/×，编辑/删除仍可走卡片右键菜单。
     bindShowSwitch('#setCardActions', 'hide-actions', 'navShowCardActions');
     function navSyncCardActionsRow() {
-        const on = localStorage.getItem('navShowCardActions') !== '0';
+        const on = window.navStorageGet('navShowCardActions') !== '0';
         $('#setShowActions').prop('disabled', !on)
             .closest('.form-check').toggleClass('opacity-50', !on);
     }
@@ -962,9 +972,9 @@ $(function() {
     (function initUrlMode() {
         const key = 'navUrlMode';
         function apply(v) { $('.nav-hub').toggleClass('url-wrap', v === 'wrap'); }
-        const val = localStorage.getItem(key) || 'clip';
+        const val = window.navStorageGet(key) || 'clip';
         $('#setUrlMode').val(val).on('change', function() {
-            localStorage.setItem(key, this.value);
+            try { localStorage.setItem(key, this.value); } catch (e) {}
             apply(this.value);
         });
         apply(val);
@@ -984,11 +994,11 @@ $(function() {
                        .toggleClass('btn-outline-secondary', mine !== v);
             });
         }
-        paint(localStorage.getItem(key) || '');
+        paint(window.navStorageGet(key) || '');
         window.__navPaintFontScale = paint;
         $('#navFontScaleGroup').on('click', '.btn', function() {
             const v = String($(this).data('nav-fs'));
-            localStorage.setItem(key, v);
+            try { localStorage.setItem(key, v); } catch (e) {}
             paint(v);
         });
     })();
@@ -1009,11 +1019,11 @@ $(function() {
                        .toggleClass('btn-outline-secondary', mine !== v);
             });
         }
-        paint(localStorage.getItem(key) || 'comfortable');
+        paint(window.navStorageGet(key) || 'comfortable');
         window.__navPaintDensity = paint;
         $('#navDensityGroup').on('click', '.btn', function() {
             const v = String($(this).data('density'));
-            localStorage.setItem(key, v);
+            try { localStorage.setItem(key, v); } catch (e) {}
             paint(v);
         });
     })();
@@ -1065,7 +1075,7 @@ $(function() {
         $hub.removeClass('lyr-icon lyr-list lyr-mag lyr-min lyr-cols cols-even');
         if (v !== 'card') $hub.addClass('lyr-' + v);
         // 「齐列」是分栏的从属开关,切到别的布局就失效(不删设置,切回来还在)
-        $hub.toggleClass('cols-even', v === 'cols' && localStorage.getItem(navColsEvenKey) === '1');
+        $hub.toggleClass('cols-even', v === 'cols' && window.navStorageGet(navColsEvenKey) === '1');
         $('#navLayoutGroup .btn, #navQuickLayoutGroup .btn').each(function() {
             const on = String($(this).data('layout')) === v;
             $(this).toggleClass('btn-secondary', on).toggleClass('btn-outline-secondary', !on);
@@ -1076,24 +1086,24 @@ $(function() {
     }
     // 只对特定布局生效的设置项,不适用时直接隐藏(免得选了没反应像坏了)
     function navSyncLayoutDeps(v) {
-        const layout = v || localStorage.getItem(navLayoutKey) || navDefaultLayout();
+        const layout = v || window.navStorageGet(navLayoutKey) || navDefaultLayout();
         $('#setIconBlock').toggleClass('d-none', layout !== 'icon');
         $('#setColsBlock').toggleClass('d-none', layout !== 'cols');
         $('#setShowUrl').closest('.form-check').toggleClass('d-none', layout === 'min');
     }
     navSyncLayoutDeps();
     (function initNavLayout() {
-        const raw = localStorage.getItem(navLayoutKey) || navDefaultLayout();
+        const raw = window.navStorageGet(navLayoutKey) || navDefaultLayout();
         const norm = navNormalizeLayout(raw);
         if (norm !== raw) { try { localStorage.setItem(navLayoutKey, norm); } catch (e) {} }
         applyNavLayout(norm);
     })();
     // 布局细节(大图标):每行最多/对齐/图标大小/间距 —— 写 CSS 变量,.lyr-icon 的网格与图标全部跟着走
     function navApplyLayoutExtras() {
-        const cols = localStorage.getItem('navIconCols') || 'auto';
-        const align = localStorage.getItem('navIconAlign') || 'start';
-        const fav = localStorage.getItem('navIconSize') || '34';
-        const gap = localStorage.getItem('navIconGap') || 'normal';
+        const cols = window.navStorageGet('navIconCols') || 'auto';
+        const align = window.navStorageGet('navIconAlign') || 'start';
+        const fav = window.navStorageGet('navIconSize') || '34';
+        const gap = window.navStorageGet('navIconGap') || 'normal';
         let colsVal;
         if (cols !== 'auto' && align !== 'start') colsVal = 'repeat(' + cols + ', 104px)';
         else if (cols !== 'auto') colsVal = 'repeat(' + cols + ', minmax(0, 1fr))';
@@ -1115,15 +1125,15 @@ $(function() {
     navApplyLayoutExtras();
     [['#setIconCols', 'navIconCols'], ['#setIconAlign', 'navIconAlign'],
      ['#setIconSize', 'navIconSize'], ['#setIconGap', 'navIconGap']].forEach(function(pair) {
-        $(pair[0]).val(localStorage.getItem(pair[1]) || (pair[0] === '#setIconSize' ? '34' : pair[0] === '#setIconGap' ? 'normal' : pair[0] === '#setIconAlign' ? 'start' : 'auto'));
+        $(pair[0]).val(window.navStorageGet(pair[1]) || (pair[0] === '#setIconSize' ? '34' : pair[0] === '#setIconGap' ? 'normal' : pair[0] === '#setIconAlign' ? 'start' : 'auto'));
         $(pair[0]).on('change', function() {
-            localStorage.setItem(pair[1], this.value);
+            try { localStorage.setItem(pair[1], this.value); } catch (e) {}
             navApplyLayoutExtras();
         });
     });
     $('#navLayoutGroup, #navQuickLayoutGroup').on('click', '.btn', function() {
         const v = navNormalizeLayout(String($(this).data('layout')));
-        localStorage.setItem(navLayoutKey, v);
+        try { localStorage.setItem(navLayoutKey, v); } catch (e) {}
         applyNavLayout(v);
     });
     // ===== R-02 / R-03 布局预设接线：只把 NavPresets.apply 写入的既有键刷回控件，不写存储、不发请求；用户仍可单独改卡型 =====
@@ -1139,10 +1149,10 @@ $(function() {
     function applyPresetNow(id) {
         if (!id) return;
         // 1. 卡型布局:既有 applier(白名单仍只有 card / icon / list)
-        applyNavLayout(localStorage.getItem(navLayoutKey) || navDefaultLayout());
+        applyNavLayout(window.navStorageGet(navLayoutKey) || navDefaultLayout());
         // 2. 目录形态 / 目录样式:既有 applier
-        tocApplyMode(localStorage.getItem(tocModeKey) === 'drawer' ? 'drawer' : 'dock', false);
-        applyTocStyle(localStorage.getItem('navTocStyle') || 'default');
+        tocApplyMode(window.navStorageGet(tocModeKey) === 'drawer' ? 'drawer' : 'dock', false);
+        applyTocStyle(window.navStorageGet('navTocStyle') || 'default');
         // 3. 显隐子开关:按注册表重刷勾选与界面类(clock/toc/search/recent/tools/url/cardactions/actions)
         //    枚举型偏好(descLines/tocWidth)走自身 applier 重刷,不写勾选框。
         NAV_UI_PREFS.forEach(function(p) {
@@ -1152,22 +1162,22 @@ $(function() {
             $(p.input).prop('checked', on);
         });
         // 4. 标签 / 体检状态 / 网址换行:既有本机键对应类名同步(对应 bindShowSwitch / initUrlMode)
-        $('.nav-hub').toggleClass('hide-tags', localStorage.getItem('navShowTags') === '0');
-        $('.nav-hub').toggleClass('hide-health', localStorage.getItem('navShowHealth') === '0');
-        $('.nav-hub').toggleClass('url-wrap', localStorage.getItem('navUrlMode') === 'wrap');
+        $('.nav-hub').toggleClass('hide-tags', window.navStorageGet('navShowTags') === '0');
+        $('.nav-hub').toggleClass('hide-health', window.navStorageGet('navShowHealth') === '0');
+        $('.nav-hub').toggleClass('url-wrap', window.navStorageGet('navUrlMode') === 'wrap');
         // 2026-11-24 修「开关关了绿点还在」:预设会写 navShowTags / navShowHealth,
         // 原来只同步了 hub 类、没同步复选框 —— 于是面板显示"关"、页面上点还在(或反过来)。
-        $('#setShowTags').prop('checked', localStorage.getItem('navShowTags') !== '0');
-        $('#setShowHealth').prop('checked', localStorage.getItem('navShowHealth') !== '0');
+        $('#setShowTags').prop('checked', window.navStorageGet('navShowTags') !== '0');
+        $('#setShowHealth').prop('checked', window.navStorageGet('navShowHealth') !== '0');
         // 4b. R-17:gallery / portal 预设 hub 标记类(纯类名、无新节点);其余档摘类。只加这一步,不重排原有顺序。
         $('.nav-hub').toggleClass('nav-preset-gallery', id === 'gallery');
         $('.nav-hub').toggleClass('nav-preset-portal', id === 'portal');
         // 5. 密度:直接调用 paint 刷新（之前 .trigger('click') 的合成点击冒泡到 document，
         //    会被下拉垫片当成「点菜单外」把快捷设置收起；这里只刷界面，不伪造用户点击）。
-        const dens = localStorage.getItem('navDensity') || 'comfortable';
+        const dens = window.navStorageGet('navDensity') || 'comfortable';
         if (window.__navPaintDensity) window.__navPaintDensity(dens);
         // 6. 字号:同上直接 paint；空值也走 paint，让「自动」按钮保持正确高亮。
-        const fs = localStorage.getItem('navFontScale') || '';
+        const fs = window.navStorageGet('navFontScale') || '';
         if (window.__navPaintFontScale) window.__navPaintFontScale(fs);
         // 7. 页面宽度:既有 applier
         navApplyPageWidth();
@@ -1205,18 +1215,18 @@ $(function() {
     })();
     // 分栏细节:齐列 / 流入(默认)。只在分栏布局下露出,值存本机
     function navColsEvenChanged(on) {
-        localStorage.setItem(navColsEvenKey, on ? '1' : '0');
+        try { localStorage.setItem(navColsEvenKey, on ? '1' : '0'); } catch (e) {}
         $('#setColsEven').prop('checked', on);
         $('.nav-hub').toggleClass('cols-even', on);
     }
-    $('#setColsEven').prop('checked', localStorage.getItem(navColsEvenKey) === '1')
+    $('#setColsEven').prop('checked', window.navStorageGet(navColsEvenKey) === '1')
         .on('change', function() { navColsEvenChanged(this.checked); });
     // 分栏列数:设置里选 2/3/4,这里按窗口宽度封顶后写 --cols-count
     // (≥1200 用所选值;992–1199 最多 2;992 以下 1)。流入与齐列共用这一个数。
     function navApplyColsCount() {
         const hub = document.querySelector('.nav-hub');
         if (!hub) return;
-        const want = parseInt(localStorage.getItem(navColsCountKey) || '3', 10) || 3;
+        const want = parseInt(window.navStorageGet(navColsCountKey) || '3', 10) || 3;
         const w = window.innerWidth;
         const cap = w >= 1200 ? want : (w >= 992 ? Math.min(want, 2) : 1);
         hub.style.setProperty('--cols-count', String(cap));
@@ -1238,28 +1248,28 @@ $(function() {
         });
     });
     function navColsCountChanged(v) {
-        localStorage.setItem(navColsCountKey, String(v));
+        try { localStorage.setItem(navColsCountKey, String(v)); } catch (e) {}
         $('#setColsCount').val(String(v));
         navApplyColsCount();
     }
-    $('#setColsCount').val(localStorage.getItem(navColsCountKey) || '3')
+    $('#setColsCount').val(window.navStorageGet(navColsCountKey) || '3')
         .on('change', function() { navColsCountChanged(this.value); });
     // 每栏条目:分栏布局下每个分类内部一行放 1 条还是 2 条(0 = 交给容器宽度自适应)
     const navCardsColsKey = 'navCardsCols';
     function navApplyCardsCols() {
-        const v = localStorage.getItem(navCardsColsKey) || '0';
+        const v = window.navStorageGet(navCardsColsKey) || '0';
         const $hub = $('.nav-hub');
         if (v === '1' || v === '2') $hub.attr('data-cards-cols', v);
         else $hub.removeAttr('data-cards-cols');
     }
     function navCardsColsChanged(v) {
-        localStorage.setItem(navCardsColsKey, String(v));
+        try { localStorage.setItem(navCardsColsKey, String(v)); } catch (e) {}
         $('#setCardsCols, #qcCardsCols').val(String(v));
         navApplyCardsCols();
     }
-    $('#setCardsCols').val(localStorage.getItem(navCardsColsKey) || '0')
+    $('#setCardsCols').val(window.navStorageGet(navCardsColsKey) || '0')
         .on('change', function() { navCardsColsChanged(this.value); });
-    $('#qcCardsCols').val(localStorage.getItem(navCardsColsKey) || '0')
+    $('#qcCardsCols').val(window.navStorageGet(navCardsColsKey) || '0')
         .on('change', function() { navCardsColsChanged(this.value); });
     navApplyCardsCols();
     // 主题色:预设均为明暗双档(data-accent / data-accent-dark),自定义色在暗色下自动提亮
@@ -1325,37 +1335,37 @@ $(function() {
             this.style.background = this.getAttribute('data-accent-dark');
         });
     }
-    const navAccentVal = localStorage.getItem(navAccentKey) || '';
+    const navAccentVal = window.navStorageGet(navAccentKey) || '';
     if (navAccentVal) $('#navAccentCustom').val(navAccentVal);
     applyNavAccent(navAccentVal);
     $('#navAccentRow').on('click', '.nav-swatch', function() {
         const v = String($(this).data('accent') || '');
-        if (v) localStorage.setItem(navAccentKey, v); else localStorage.removeItem(navAccentKey);
+        if (v) try { localStorage.setItem(navAccentKey, v); } catch (e) {} else { try { localStorage.removeItem(navAccentKey); } catch (e) {} }
         applyNavAccent(v);
     });
     $('#navAccentCustom').on('input', function() {
-        localStorage.setItem(navAccentKey, this.value);
+        try { localStorage.setItem(navAccentKey, this.value); } catch (e) {}
         applyNavAccent(this.value);
     });
     // 壁纸主题色:手动取色 + 自动跟随开关(色片点击走 navAccentRow 的委托,与预设色同路)
     $('#navWallPaletteBtn').on('click', function() { if (window.navExtractAndStore) navExtractAndStore(true); });
-    $('#navWallAccentAuto').prop('checked', localStorage.getItem('navWallAccentAuto') === '1')
+    $('#navWallAccentAuto').prop('checked', window.navStorageGet('navWallAccentAuto') === '1')
         .on('change', function() {
-            localStorage.setItem('navWallAccentAuto', this.checked ? '1' : '0');
+            try { localStorage.setItem('navWallAccentAuto', this.checked ? '1' : '0'); } catch (e) {}
             if (this.checked && window.navExtractAndStore) navExtractAndStore(true);   // 开启即取一次并应用
         });
     // 壁纸 tab:更换壁纸(触发隐藏的文件框)+ 遮罩/模糊滑杆
     $('#navWallChangeBtn').on('click', function() { $('#navBgUpload').trigger('click'); });
-    $('#navWallMaskR').on('input', function() { localStorage.setItem('navWallMask', this.value); if (window.navApplyWallTweaks) navApplyWallTweaks(); });
-    $('#navWallBlurR').on('input', function() { localStorage.setItem('navWallBlur', this.value); if (window.navApplyWallTweaks) navApplyWallTweaks(); });
+    $('#navWallMaskR').on('input', function() { try { localStorage.setItem('navWallMask', this.value); } catch (e) {} if (window.navApplyWallTweaks) navApplyWallTweaks(); });
+    $('#navWallBlurR').on('input', function() { try { localStorage.setItem('navWallBlur', this.value); } catch (e) {} if (window.navApplyWallTweaks) navApplyWallTweaks(); });
 
     // 设置:顶部搜索框显隐(默认可见,仅当本机存了 '0' 才隐藏)
-    const showSearchOn = localStorage.getItem('navShowSearch') !== '0';
+    const showSearchOn = window.navStorageGet('navShowSearch') !== '0';
     $('#setShowSearch').prop('checked', showSearchOn);
     $('#navWebSearch').toggle(showSearchOn);
     // 设置:搜索框右侧天气胶囊显隐(2026-12-18 P21,默认开,仅当 navShowWeather 存了 '0' 才关)
     // 全部设置与快捷设置两个开关同键同步;body 级 class 立刻生效,pet.js 懒加载时按同一键初始化。
-    const showWeatherOn = localStorage.getItem('navShowWeather') !== '0';
+    const showWeatherOn = window.navStorageGet('navShowWeather') !== '0';
     // 2026-12-21:搜索框是天气胶囊的挂载点；搜索框隐藏时两个天气开关置灰并显示原因，
     // 重新打开搜索框后恢复可用，同时立刻重算胶囊显隐，避免出现“开关开着但胶囊不见了”的错觉。
     window.navSyncWeatherSwitchState = function () {
@@ -1373,13 +1383,13 @@ $(function() {
         const on = !!this.checked;
         $('#setShowWeather, #navQuickShowWeather').prop('checked', on);
         document.body.classList.toggle('nav-hide-wxchip', !on);
-        localStorage.setItem('navShowWeather', on ? '1' : '0');
+        try { localStorage.setItem('navShowWeather', on ? '1' : '0'); } catch (e) {}
         window.navWxChipApply && window.navWxChipApply();
     });
     $('#setShowSearch').on('change', function() {
         const on = !!this.checked;
         $('#navWebSearch').toggle(on);
-        localStorage.setItem('navShowSearch', on ? '1' : '0');
+        try { localStorage.setItem('navShowSearch', on ? '1' : '0'); } catch (e) {}
         window.navSyncWeatherSwitchState();
         window.navWxChipApply && window.navWxChipApply();
     });
@@ -1400,14 +1410,14 @@ $(function() {
     // 设置:页面宽度(蒸馏 Pinsflora --wrap-w)——写到 <html> 的 --nav-wrap-w(base 壳 main 的 max-width),
     // 同时落 data-nav-wrap 档位,CSS 按档位对目录做 zoom(宽度+字号一起缩放)
     function navApplyPageWidth() {
-        const w = localStorage.getItem('navPageWidth') || 'default';
+        const w = window.navStorageGet('navPageWidth') || 'default';
         document.documentElement.style.setProperty('--nav-wrap-w',
             w === 'default' ? '1400px' : (w === '100' ? '100%' : w + '%'));
         document.documentElement.setAttribute('data-nav-wrap', 'w' + w);
     }
-    $('#setPageWidth').val(localStorage.getItem('navPageWidth') || 'default');
+    $('#setPageWidth').val(window.navStorageGet('navPageWidth') || 'default');
     $('#setPageWidth').on('change', function() {
-        localStorage.setItem('navPageWidth', this.value);
+        try { localStorage.setItem('navPageWidth', this.value); } catch (e) {}
         navApplyPageWidth();
     });
     navApplyPageWidth();
@@ -1446,7 +1456,7 @@ $(function() {
     window.navApplyOpenMode = navApplyOpenMode;
     window.navOpenUrl = navOpenUrl;
     $('#setOpenMode').val(navOpenMode()).on('change', function() {
-        localStorage.setItem('navOpenMode', this.value === 'self' ? 'self' : 'blank');
+        try { localStorage.setItem('navOpenMode', this.value === 'self' ? 'self' : 'blank'); } catch (e) {}
         navApplyOpenMode(document);
     });
     navApplyOpenMode(document);
@@ -1458,7 +1468,7 @@ $(function() {
         const text = String(body || '网址导航');
         if (window.navPetSay) window.navPetSay('🔔 ' + head + (body ? ' · ' + text : ''), o.ms || 4200, 3);
         if (o.speak !== false && window.petSpeak) { try { window.petSpeak(head + '。' + text); } catch (e) {} }
-        if (localStorage.getItem('navPetNotify') !== '1' || !window.Notification) return 'off';
+        if (window.navStorageGet('navPetNotify') !== '1' || !window.Notification) return 'off';
         const fire = function() {
             try { new Notification('小鲸鱼 · ' + head, { body: text, tag: 'nav-pet' }); return 'sent'; }
             catch (e) { return 'error'; }
@@ -1494,9 +1504,15 @@ $(function() {
         const item = e.target.closest('.nav-mobile-more-menu .dropdown-item');
         if (!item) return;
         const menu = item.closest('.dropdown-menu');
-        const btn = document.getElementById('navMoreBtn');
-        if (menu) menu.classList.remove('show');
-        if (btn) btn.setAttribute('aria-expanded', 'false');
+        if (!menu) return;
+        // 统一走 shim 的 closeMenu:派发 hide/hidden、归位 portal、把 aria-expanded 还给真正的开关(2026-12-26)
+        const toggle = menu._uiToggle || document.getElementById('navMoreBtn');
+        if (window.bootstrap && bootstrap.Dropdown && toggle) {
+            bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+            return;
+        }
+        menu.classList.remove('show');
+        if (toggle) toggle.setAttribute('aria-expanded', 'false');
     });
 
     // ===== 内联 onclick 改用 data-on-click 委托，集中逻辑且兼容严格 CSP；不额外 preventDefault =====
@@ -1669,7 +1685,7 @@ $(function() {
         const $btn = $(this).prop('disabled', true);
         if (!url) { showToast('先填写网址'); $btn.prop('disabled', false); return; }
         $.ajax({
-            url: '/api/nav/fetch-meta/', type: 'POST', contentType: 'application/json',
+            url: '/api/nav/fetch-meta/', type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({url: url}), beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf())
         }).done(function(res) {
             if (res && res.description) {
@@ -1796,7 +1812,7 @@ $(function() {
 
     // ===== AI 推荐(2026-11-25):分类优先复用库里现有清单,标签优先词表;子网页/备用默认不要 =====
     var AI_LINKS_KEY = 'navAiSuggestLinks';
-    function aiLinksPref() { try { return localStorage.getItem(AI_LINKS_KEY) === '1'; } catch (e) { return false; } }
+    function aiLinksPref() { try { return window.navStorageGet(AI_LINKS_KEY) === '1'; } catch (e) { return false; } }
     $('#siteFormPanes').on('change', '.f-ai-links', function() {
         var on = this.checked;
         try { localStorage.setItem(AI_LINKS_KEY, on ? '1' : '0'); } catch (e) {}
@@ -1822,7 +1838,7 @@ $(function() {
         var wantLinks = $form.find('.f-ai-links').prop('checked');
         $form.find('.f-status').text('AI 推荐中…');
         $.ajax({
-            url: '/api/nav/ai/suggest/', type: 'POST', contentType: 'application/json',
+            url: '/api/nav/ai/suggest/', type: 'POST', contentType: 'application/json', timeout: 120000,
             data: JSON.stringify({ name: name, url: url, description: desc,
                                    want_subs: wantLinks, want_alts: wantLinks }),
             beforeSend: function(xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); }
@@ -2100,7 +2116,7 @@ $(function() {
         const fd = new FormData();
         fd.append('file', f);
         $.ajax({
-            url: NAV_SITE_URLS.iconUpload, method: 'POST', data: fd, processData: false, contentType: false,
+            url: NAV_SITE_URLS.iconUpload, method: 'POST', data: fd, processData: false, contentType: false, timeout: 60000,
             headers: { 'X-CSRFToken': csrf() },
             success: function(d) {
                 if (d.status === 'ok') {
@@ -2274,7 +2290,7 @@ $(function() {
         }).get();
         if (!order.length) { showToast('分类列表未就绪,刷新后再试'); return; }
         $.ajax({
-            url: navCfgUrls().categoryOrder, type: 'POST', contentType: 'application/json',
+            url: navCfgUrls().categoryOrder, type: 'POST', contentType: 'application/json', timeout: 15000,
             data: JSON.stringify({ order: order }),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function (res) {
@@ -2355,7 +2371,7 @@ $(function() {
         function request(url, payload) {
             return new Promise(function (resolve, reject) {
                 $.ajax({
-                    url: url, type: 'POST', contentType: 'application/json',
+                    url: url, type: 'POST', contentType: 'application/json', timeout: 20000,
                     data: JSON.stringify(payload),
                     beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                 }).done(function (res) {
@@ -2413,7 +2429,7 @@ $(function() {
             const $root = $('#navCatMgrTree');
             if (!$root.children().length) $root.html('<div class="text-muted small py-3 text-center">正在读取分类…</div>');
             return new Promise(function (resolve) {
-                $.getJSON(url).done(function (res) {
+                $.ajax({url: url, dataType: 'json', timeout: 15000}).done(function (res) {
                     tree = (res && res.categories) || [];
                     render();
                     resolve();
@@ -2744,7 +2760,7 @@ $(function() {
                 return Promise.resolve(tree);
             }
             treeLoad = new Promise(function(resolve, reject) {
-                $.ajax({ url: TREE_URL, type: 'GET', dataType: 'json' })
+                $.ajax({ url: TREE_URL, type: 'GET', dataType: 'json', timeout: 15000 })
                     .done(function(res) {
                         if (!res || res.status !== 'ok' || !Array.isArray(res.categories)) {
                             reject(new Error((res && res.message) || '分类树格式不正确'));
@@ -3055,6 +3071,7 @@ $(function() {
                 url: SAVE_URL,
                 type: 'POST',
                 contentType: 'application/json',
+                timeout: 30000,
                 data: JSON.stringify({ category: cat.name, subcat: group.subcat, order: ids }),
                 beforeSend: function(xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
                 success: function(res) {
@@ -3097,7 +3114,7 @@ $(function() {
     $('#navEmptyUnhide').on('click', function() {
         const $btn = $(this).prop('disabled', true);
         $.ajax({
-            url: NAV_SITE_URLS.unhide, type: 'POST', contentType: 'application/json',
+            url: NAV_SITE_URLS.unhide, type: 'POST', contentType: 'application/json', timeout: 30000,
             data: JSON.stringify({names: NAV_HIDDEN_CATS}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: () => location.reload(),
@@ -3123,7 +3140,7 @@ $(function() {
                 if (!next || next === cat) return false;
                 return new Promise(function (resolve) {
                     $.ajax({
-                        url: navCfgUrls().categoryRename, type: 'POST', contentType: 'application/json',
+                        url: navCfgUrls().categoryRename, type: 'POST', contentType: 'application/json', timeout: 15000,
                         data: JSON.stringify({ old: cat, new: next }),
                         beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                         success: res => {
@@ -3162,7 +3179,7 @@ $(function() {
                 if (!next || next === current) return false;
                 return new Promise(function (resolve) {
                     $.ajax({
-                        url: navCfgUrls().subcatRename, type: 'POST', contentType: 'application/json',
+                        url: navCfgUrls().subcatRename, type: 'POST', contentType: 'application/json', timeout: 15000,
                         data: JSON.stringify({ category: cat, level: level, parent: parent, leaf: leaf, new: next }),
                         beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                         success: res => {
@@ -3280,6 +3297,7 @@ $(function() {
             if (el.classList.contains('show') && el._owner === btn) { closeCatMenu(); return; }
             if (el._owner) el._owner.setAttribute('aria-expanded', 'false');
             el._owner = btn;
+            el._uiToggle = btn;   // 让 shim 的 closeMenu 把 aria-expanded 还给真正的开关(2026-12-26)
             el.setAttribute('data-cat', cat);
             $(el).find('[data-cat-act]').attr('data-cat', cat);
             el.classList.add('show');
@@ -3303,7 +3321,7 @@ $(function() {
             el.style.right = 'auto';
             el.style.bottom = 'auto';
             el.style.margin = '0';
-            el.style.zIndex = '1090';
+            el.style.zIndex = '1980';   // 与 CSS 的 .nav-menu-portal 同档:压在命令面板/足迹之上,低于 tooltip
             btn.setAttribute('aria-expanded', 'true');
         });
         $(document).on('click', '#navCatMenuGlobal [data-cat-act]', function () { closeCatMenu(); });
@@ -3448,7 +3466,7 @@ $(function() {
             }
             const j = jobs[i];
             $.ajax({
-                url: apiUrl, type: 'POST', contentType: 'application/json',
+                url: apiUrl, type: 'POST', contentType: 'application/json', timeout: 30000,
                 data: JSON.stringify(j.payload),
                 beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                 success: function(res) {
@@ -3691,7 +3709,7 @@ $(function() {
         const o = opts || {};
         if (!NAV_SITE_URLS.card) return null;
         return $.ajax({
-            url: NAV_SITE_URLS.card, type: 'POST', contentType: 'application/json',
+            url: NAV_SITE_URLS.card, type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({id: id, old_category: String(o.oldCategory || '')}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
         }).done(function (res) {
@@ -3917,7 +3935,7 @@ $(function() {
         const delName = String($(this).data('name') || '');
 
         $.ajax({
-            url: NAV_SITE_URLS.delete, type: 'POST', contentType: 'application/json',
+            url: NAV_SITE_URLS.delete, type: 'POST', contentType: 'application/json', timeout: 15000,
             data: JSON.stringify({id: $(this).data('id')}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function(resp) {
@@ -3928,7 +3946,7 @@ $(function() {
                 showToast(delT('已删除「' + delName + '」', 'Deleted “' + delName + '”'),
                     {label: delT('撤销', 'Undo'), ms: 8000, fn: function() {
                     $.ajax({
-                        url: NAV_SITE_URLS.restore, type: 'POST', contentType: 'application/json',
+                        url: NAV_SITE_URLS.restore, type: 'POST', contentType: 'application/json', timeout: 15000,
                         data: JSON.stringify({site: row}),
                         beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                         success: function(r) {
@@ -3968,7 +3986,7 @@ $(function() {
         $('#toolEditError').text('');
         const $btn = $(this).prop('disabled', true);
         $.ajax({
-            url: NAV_SITE_URLS.toolEdit, type: 'POST', contentType: 'application/json',
+            url: NAV_SITE_URLS.toolEdit, type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({id: toolEditId, name: $('#toolEditName').val().trim(),
                                   category: $('#toolEditCategory').val().trim(),
                                   description: $('#toolEditDesc').val().trim()}),
@@ -4063,7 +4081,7 @@ $(function() {
         fd.append('description', $('#toolDesc').val().trim());
         const $btn = $(this).prop('disabled', true);
         $.ajax({
-            url: NAV_SITE_URLS.toolUpload, type: 'POST', data: fd,
+            url: NAV_SITE_URLS.toolUpload, type: 'POST', data: fd, timeout: 90000,
             processData: false, contentType: false,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() { location.reload(); },
@@ -4088,7 +4106,7 @@ $(function() {
             onOk: function() {
                 const $card = $btn.closest('[data-site-item]');
                 $.ajax({
-                    url: NAV_SITE_URLS.toolDelete, type: 'POST', contentType: 'application/json',
+                    url: NAV_SITE_URLS.toolDelete, type: 'POST', contentType: 'application/json', timeout: 15000,
                     data: JSON.stringify({id: $btn.data('id')}),
                     beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                     success: function() {
@@ -4113,7 +4131,10 @@ $(function() {
         if (navLinkIndexPromise) return navLinkIndexPromise;
         const url = (typeof NAV_SITE_URLS !== 'undefined' && NAV_SITE_URLS) ? NAV_SITE_URLS.linkIndex : '';
         if (!url) return Promise.reject(new Error('未配置 linkIndex'));
-        navLinkIndexPromise = fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'}})
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, 15000) : 0;
+        navLinkIndexPromise = fetch(url, {credentials: 'same-origin', headers: {'Accept': 'application/json'},
+                                          signal: ctrl ? ctrl.signal : undefined})
             .then(function (r) {
                 if (!r.ok) throw new Error('HTTP ' + r.status);
                 return r.json();
@@ -4128,23 +4149,24 @@ $(function() {
                 fill(siteMap, d.siteMap);
                 return d;
             })
-            .catch(function (err) { navLinkIndexPromise = null; throw err; });
+            .catch(function (err) { navLinkIndexPromise = null; throw err; })
+            .finally(function () { if (timer) clearTimeout(timer); });
         return navLinkIndexPromise;
     };
 
     // 齿轮快捷下拉明暗只留「跟随系统」：manual 固定浅色，深色去选对应皮肤；旧值 light/dark 迁移在 base.html 首帧前脚本。
     const NAV_CM_KEY = 'navColorMode';
     function navCmGet() {
-        return localStorage.getItem(NAV_CM_KEY) === 'manual' ? 'manual' : 'auto';
+        return window.navStorageGet(NAV_CM_KEY) === 'manual' ? 'manual' : 'auto';
     }
     function navPaintColorMode() {
         $('#setColorModeAuto').prop('checked', navCmGet() === 'auto');
     }
     $('#setColorModeAuto').on('change', function() {
         const on = this.checked;
-        localStorage.setItem(NAV_CM_KEY, on ? 'auto' : 'manual');
+        try { localStorage.setItem(NAV_CM_KEY, on ? 'auto' : 'manual'); } catch (e) {}
         if (window.navSetColorMode) window.navSetColorMode(on ? 'auto' : 'manual');   // 真正切 data-bs-theme 在 base.html 的早期脚本里
-        applyNavAccent(localStorage.getItem('navAccent') || '');                      // 主题色是明暗双档,切完要重算
+        applyNavAccent(window.navStorageGet('navAccent') || '');                      // 主题色是明暗双档,切完要重算
         navPaintColorMode();
     });
     navPaintColorMode();
@@ -4159,19 +4181,25 @@ $(function() {
                 $(this).toggleClass('btn-secondary', on).toggleClass('btn-outline-secondary', !on);
             });
         }
-        const val = localStorage.getItem(key) === 'center' ? 'center' : 'drawer';
+        const val = window.navStorageGet(key) === 'center' ? 'center' : 'drawer';
         paint(val);
         $('#navSetFormGroup').on('click', '.btn', function() {
             const v = String($(this).data('set-form')) === 'center' ? 'center' : 'drawer';
-            localStorage.setItem(key, v);
+            try { localStorage.setItem(key, v); } catch (e) {}
             paint(v);
         });
     })();
 
     // 快捷下拉底部「全部设置 →」:先收起下拉,再打开右侧抽屉(抽屉里是原来的完整设置面板,含内置站点维护)
     $('#navOpenAllSettings').on('click', function() {
-        $('#navQuickSettingsMenu').removeClass('show');
-        $('#navSettingsToggle').attr('aria-expanded', 'false');
+        // 先经 Dropdown.hide 正常收起(派发事件/清 portal/还 aria),再开右侧抽屉
+        const toggle = document.getElementById('navSettingsToggle');
+        if (window.bootstrap && bootstrap.Dropdown && toggle) {
+            bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+        } else {
+            $('#navQuickSettingsMenu').removeClass('show');
+            $('#navSettingsToggle').attr('aria-expanded', 'false');
+        }
         bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('navSettingsMenu')).show();
     });
 

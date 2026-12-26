@@ -2,11 +2,24 @@
    csrf/post 自带，toast 走 navToast，URL 读 #navAiUrls。 */
 jQuery(function ($) {
     'use strict';
-    const NAC_URLS = JSON.parse(document.getElementById('navAiClassifyUrls').textContent);
+    const NAC_URLS = (() => {
+        try { return JSON.parse(document.getElementById('navAiClassifyUrls').textContent) || {}; } catch (e) { return {}; }
+    })();
     const csrf = () => (document.cookie.split('; ').find(r => r.startsWith('csrftoken=')) || '').split('=')[1];
-    const post = (url, data) => fetch(url, {method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
-        body: JSON.stringify(data || {})}).then(r => r.json());
+    // 带超时的 POST:请求卡住时到点 abort,调用方 catch 能把按钮复位(2026-12-26)
+    const post = (url, data, ms) => {
+        const opts = {method: 'POST',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
+            body: JSON.stringify(data || {})};
+        let timer = 0;
+        if (typeof AbortController !== 'undefined') {
+            const ctrl = new AbortController();
+            opts.signal = ctrl.signal;
+            timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, ms || 15000);
+        }
+        const done = () => { if (timer) { clearTimeout(timer); timer = 0; } };
+        return fetch(url, opts).then(r => r.json()).then(d => { done(); return d; }, err => { done(); throw err; });
+    };
 
     const NAC_BATCH = 40;        // 与后端 NAV_AI_CLASSIFY_BATCH 对齐
     let nacItems = [];           // 本次选中的站点(带 id/原分类/原标签)
@@ -54,7 +67,7 @@ jQuery(function ($) {
     // 取本次要处理的站点(范围 + 条数)
     function fetchItems() {
         return post(NAC_URLS.items, {scope: $('#nacScope').val(), category: $('#nacCat').val(),
-                                     limit: $('#nacLimit').val()})
+                                     limit: $('#nacLimit').val()}, 15000)
             .then(d => {
                 if (d.status !== 'ok') throw new Error(d.message || '取站点失败');
                 nacItems = d.items || [];
@@ -193,7 +206,7 @@ jQuery(function ($) {
         });
         if (!rows.length) { toast('没有勾选任何变更'); return; }
         const $btn = $('#nacApply').prop('disabled', true).text('正在应用…');
-        post(NAC_URLS.apply, {rows: rows}).then(d => {
+        post(NAC_URLS.apply, {rows: rows}, 30000).then(d => {
             if (d.status !== 'ok') {
                 $btn.prop('disabled', false).text('重试');
                 say(d.message || '应用失败', 'danger');
@@ -226,7 +239,7 @@ jQuery(function ($) {
                 }
                 say('AI 正在分类:' + done + '/' + nacItems.length
                     + '(第 ' + (k + 1) + '/' + chunks.length + ' 批)…');
-                post(NAC_URLS.batch, {items: chunks[k]}).then(function (d) {
+                post(NAC_URLS.batch, {items: chunks[k]}, 120000).then(function (d) {
                     if (d.status !== 'ok') {
                         $btn.prop('disabled', false);
                         const note = '第 ' + (k + 1) + '/' + chunks.length + ' 批失败:'
@@ -272,7 +285,7 @@ jQuery(function ($) {
         (nacItems.length ? Promise.resolve() : fetchItems())
             .then(function () {
                 if (!nacItems.length) throw new Error('没有符合条件的站点');
-                return post(NAC_URLS.prompt, {items: nacItems});
+                return post(NAC_URLS.prompt, {items: nacItems}, 30000);
             })
             .then(function (d) {
                 $btn.prop('disabled', false);
@@ -303,7 +316,7 @@ jQuery(function ($) {
         (nacItems.length ? Promise.resolve() : fetchItems())
             .then(function () {
                 if (!nacItems.length) throw new Error('没有符合条件的站点');
-                return post(NAC_URLS.parse, {text: text, items: nacItems});
+                return post(NAC_URLS.parse, {text: text, items: nacItems}, 30000);
             })
             .then(function (d) {
                 $btn.prop('disabled', false);

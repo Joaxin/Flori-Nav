@@ -2,6 +2,13 @@
 <html lang="{{ nav_lang_code|default:'zh-CN' }}" data-nav-lang="{{ nav_lang|default:'zh' }}" data-bs-theme="light" class="nav-theme-freeze">
 <head>
     <meta charset="UTF-8">
+    <script>
+        // 本机存储读取兜底(2026-12-26):禁用站点数据/沙盒环境里访问 localStorage 本身会抛 SecurityError,
+        // 统一经这里读取,失败按"没有存过"返回 null,避免首屏与模块初始化脚本被裸 getItem 中断。
+        window.navStorageGet = function (key) {
+            try { return window.localStorage.getItem(key); } catch (e) { return null; }
+        };
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content">
     <meta name="theme-color" id="navThemeColorMeta" content="{{ nav_brand_zhu|default:'#B23A2B' }}">
     <meta name="color-scheme" content="light dark">
@@ -114,7 +121,7 @@
             }
             function apply(mode) {
                 syncRoot(mode, readTheme());
-                if (window.applyNavAccent) window.applyNavAccent(localStorage.getItem('navAccent') || '');
+                try { if (window.applyNavAccent) window.applyNavAccent(localStorage.getItem('navAccent') || ''); } catch (e) {}
             }
             apply(read());
             // 主题切换/首次应用期间先禁用过渡,theme.js 应用完主题后会尽早移除;这里留一个兜底防止脚本异常导致永久禁用。

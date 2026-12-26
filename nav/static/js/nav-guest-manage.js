@@ -22,7 +22,7 @@
         if (window.navStore && window.navStore.get) {
             return window.navStore.get(key, null).then(function (v) { return v == null ? fallback() : v; }).catch(fallback);
         }
-        try { var raw = localStorage.getItem(key); return Promise.resolve(raw ? JSON.parse(raw) : fallback()); }
+        try { var raw = window.navStorageGet(key); return Promise.resolve(raw ? JSON.parse(raw) : fallback()); }
         catch (e) { return Promise.resolve(fallback()); }
     }
     function storeSet(key, val) {
@@ -184,7 +184,7 @@
             var aiRow = pane.querySelector('.nge-ai-row');
             if (aiRow) aiRow.classList.add('d-none');
         }
-        try { pane.querySelector('.nge-ai-links').checked = localStorage.getItem(AI_LINKS_KEY) === '1'; } catch (e) {}
+        try { pane.querySelector('.nge-ai-links').checked = window.navStorageGet(AI_LINKS_KEY) === '1'; } catch (e) {}
         fillPane(pane, src || {});
         renumberTabs();
         activatePane(pane);
@@ -1101,11 +1101,11 @@
         var tagCounts = {};
         visible.forEach(function (s) { (s.tags || []).forEach(function (t) { tagCounts[t] = (tagCounts[t] || 0) + 1; }); });
         var stars = [];
-        try { stars = JSON.parse(localStorage.getItem('navStars') || '[]'); } catch (e) { stars = []; }
+        try { stars = JSON.parse(window.navStorageGet('navStars') || '[]'); } catch (e) { stars = []; }
         var clicks = visible.reduce(function (n, s) { return n + (s.clicks || 0); }, 0);
         var top = visible.slice().sort(function (a, b) { return (b.clicks || 0) - (a.clicks || 0); }).slice(0, 8);
         var recent = [];
-        try { recent = JSON.parse(localStorage.getItem('navRecent') || '[]'); } catch (e) { recent = []; }
+        try { recent = JSON.parse(window.navStorageGet('navRecent') || '[]'); } catch (e) { recent = []; }
         // 保养口径指标(全部来自本机快照):坏链 / 未测 / 未点击 / 久未访问
         var STALE_DAYS = 90, DAY_MS = 86400000;
         function ageMs(site) { var t = Number(site.updatedAt || site.createdAt) || null; return t ? Date.now() - t : null; }

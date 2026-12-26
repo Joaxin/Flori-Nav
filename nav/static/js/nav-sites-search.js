@@ -9,7 +9,7 @@ jQuery(function ($) {
     const $engineSel = $('#navEngineSel');
     const ENGINE_KEY = 'navEngines';
     function navEnginesGet() {
-        try { const a = JSON.parse(localStorage.getItem(ENGINE_KEY) || '[]'); return Array.isArray(a) ? a : []; }
+        try { const a = JSON.parse(window.navStorageGet(ENGINE_KEY) || '[]'); return Array.isArray(a) ? a : []; }
         catch (e) { return []; }
     }
     const ENGINE_HIDDEN_KEY = 'navEngineHiddenV1';
@@ -24,11 +24,11 @@ jQuery(function ($) {
     ];
     function navEngineHiddenGet() {
         let raw = null;
-        try { raw = localStorage.getItem(ENGINE_HIDDEN_KEY); } catch (e) { raw = null; }
+        try { raw = window.navStorageGet(ENGINE_HIDDEN_KEY); } catch (e) { raw = null; }
         if (raw === null) {
             // 首次使用:默认把非高频引擎收起来,并落盘,之后用户勾选就按用户的来
             navEngineHiddenSet(ENGINE_DEFAULT_HIDDEN);
-            localStorage.setItem(ENGINE_DEFAULTS_KEY, '1');
+            try { localStorage.setItem(ENGINE_DEFAULTS_KEY, '1'); } catch (e) {}
             return ENGINE_DEFAULT_HIDDEN.slice();
         }
         let stored = [];
@@ -37,11 +37,11 @@ jQuery(function ($) {
             stored = Array.isArray(a) ? a.filter(function (u) { return typeof u === 'string'; }) : [];
         } catch (e) { stored = []; }
         // 旧版本已经写过 navEngineHiddenV1(可能是空数组):一次性并入新的默认隐藏项
-        if (!localStorage.getItem(ENGINE_DEFAULTS_KEY)) {
+        if (!window.navStorageGet(ENGINE_DEFAULTS_KEY)) {
             const merged = stored.slice();
             ENGINE_DEFAULT_HIDDEN.forEach(function (u) { if (merged.indexOf(u) < 0) merged.push(u); });
             navEngineHiddenSet(merged);
-            localStorage.setItem(ENGINE_DEFAULTS_KEY, '1');
+            try { localStorage.setItem(ENGINE_DEFAULTS_KEY, '1'); } catch (e) {}
             return merged;
         }
         return stored;
@@ -49,7 +49,7 @@ jQuery(function ($) {
     function navEngineHiddenSet(list) {
         const uniq = [];
         (list || []).forEach(function (u) { if (typeof u === 'string' && uniq.indexOf(u) < 0) uniq.push(u); });
-        localStorage.setItem(ENGINE_HIDDEN_KEY, JSON.stringify(uniq));
+        try { localStorage.setItem(ENGINE_HIDDEN_KEY, JSON.stringify(uniq)); } catch (e) {}
     }
     function navAllEngItems() {
         return $('#navEngineMenu .dropdown-item[data-url]').toArray();
@@ -111,12 +111,12 @@ jQuery(function ($) {
         renderEngManageList();
     }
     function navEnginesSet(list) {
-        localStorage.setItem(ENGINE_KEY, JSON.stringify(list));
+        try { localStorage.setItem(ENGINE_KEY, JSON.stringify(list)); } catch (e) {}
         renderEngOptions();
     }
     function renderEngOptions() {
         // 本机上次选的引擎优先于服务端默认值；否则自定义引擎每次刷新都会被 Google 顶回去。
-        const cur = String(localStorage.getItem('navSearchEngine') || $engineSel.val() || '');
+        const cur = String(window.navStorageGet('navSearchEngine') || $engineSel.val() || '');
         const $menu = $('#navEngineMenu');
         $menu.find('.dropdown-item[data-url]').each(function() {
             paintEngChip(this.querySelector('.eng-chip'), this.getAttribute('data-name'), this.getAttribute('data-url'));
@@ -256,10 +256,10 @@ jQuery(function ($) {
         paintEngChip(document.getElementById('navEngineIcon'), engName, v);
         $('#navEngineMenu .dropdown-item').removeClass('active');
         $item.addClass('active');
-        localStorage.setItem('navSearchEngine', v);
+        try { localStorage.setItem('navSearchEngine', v); } catch (e) {}
     }
     renderEngOptions();
-    navEngineSelect(localStorage.getItem('navSearchEngine'));
+    navEngineSelect(window.navStorageGet('navSearchEngine'));
     if (!$engineSel.val()) {   // 从没选过引擎/存的已隐藏:回落第一个可见项,否则搜索会打开空白标签页
         navEngineSelectFirstVisible();
     }
@@ -304,7 +304,7 @@ jQuery(function ($) {
         if ($engineSel.val() === url) {
             // hidden input 没有 selectedIndex;清掉后回落第一个可见引擎
             $engineSel.val('');
-            localStorage.removeItem('navSearchEngine');
+            try { localStorage.removeItem('navSearchEngine'); } catch (e) {}
             navEngineEnsureSelection();
         }
         renderEngManageList();
@@ -373,7 +373,7 @@ jQuery(function ($) {
         const bang = navBangParse(typed);
         const q = bang ? bang.q : typed;
         navHistorySave(typed);
-        localStorage.setItem('navSearchEngine', $engineSel.val());
+        try { localStorage.setItem('navSearchEngine', $engineSel.val()); } catch (e) {}
         const tpl = bang ? bang.url : ($engineSel.val() || '');
         if (window.navPetState) { navPetState('work'); navPetSay('我帮你搜「' + (q.length > 18 ? q.slice(0, 18) + '…' : q) + '」!', 2200); }   // 任务联动
         window.open(tpl.replace('{query}', encodeURIComponent(q)), '_blank', 'noopener');
@@ -383,6 +383,7 @@ jQuery(function ($) {
         if (window.navHotkeys) { if (!window.navHotkeys.match('searchTriple', e)) return; }
         else if (e.key !== 'Enter' || !e.shiftKey) return;
         e.preventDefault();
+        e.stopImmediatePropagation();   // 同元素上的其它 keydown(如「Enter 打开选中卡片」)别再收到同一个事件(2026-12-26)
         const q = $(this).val().trim();
         if (!q) return;
         navHistorySave(q);

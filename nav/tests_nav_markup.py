@@ -394,7 +394,7 @@ class ImportMetaToggleTests(TestCase):
     def test_switch_defaults_off_and_is_remembered(self):
         js = static_text('js/import-export.js')
         # 没存过 → 不勾(默认不动网络);勾过的选择记在本机
-        self.assertIn("localStorage.getItem('navBmFetchMeta') === '1'", js)
+        self.assertIn("window.navStorageGet('navBmFetchMeta') === '1'", js)
         self.assertIn("localStorage.setItem('navBmFetchMeta'", js)
         self.assertIn("$('#bmMetaWrap').toggleClass('d-none'", js)
         self.assertIn('bmMetaCount', js)   # 开关下面写明本次会抓多少条

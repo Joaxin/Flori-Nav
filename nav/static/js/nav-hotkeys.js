@@ -38,7 +38,7 @@
     /* ---------- 读写状态 ---------- */
     function read() {
         var s = null;
-        try { s = JSON.parse(localStorage.getItem(LS_KEY) || 'null'); } catch (e) { s = null; }
+        try { s = JSON.parse(window.navStorageGet(LS_KEY) || 'null'); } catch (e) { s = null; }
         if (!s || typeof s !== 'object') s = {};
         return {
             master: s.master !== false,

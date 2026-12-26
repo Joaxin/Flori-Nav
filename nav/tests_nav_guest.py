@@ -1790,7 +1790,7 @@ class GuestMenuSourceStructureTests(SimpleTestCase):
         # 主客共用同一个 .card-menu 容器类与既有定位/翻边/滚动规则,CSS 不另写访客菜单几何
         self.assertIn("menu.className = 'card-menu'", CARD_MENU_JS)
         self.assertIn('.card-menu {', CSS)
-        self.assertIn('position: fixed; z-index: 1085', CSS)
+        self.assertIn('position: fixed; z-index: 1970', CSS)
         self.assertNotRegex(CSS, r'html\.nav-guest-mode\s+\.card-menu[^{]*\{[^}]*width')
 
     def test_keyboard_and_long_press_behavior_kept(self):

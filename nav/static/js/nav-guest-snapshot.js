@@ -8,11 +8,11 @@
     var SUB_RENAME_KEY = 'navGuestSubcatRenameV1';
     var SNAP_ORDER_KEY = 'navGuestSnapshotOrderV1';
     var snapOrder = {};
-    try { snapOrder = JSON.parse(localStorage.getItem(SNAP_ORDER_KEY) || '{}') || {}; } catch (e) { snapOrder = {}; }
+    try { snapOrder = JSON.parse(window.navStorageGet(SNAP_ORDER_KEY) || '{}') || {}; } catch (e) { snapOrder = {}; }
     var renameMap = {};
-    try { renameMap = JSON.parse(localStorage.getItem(RENAME_KEY) || '{}') || {}; } catch (e) { renameMap = {}; }
+    try { renameMap = JSON.parse(window.navStorageGet(RENAME_KEY) || '{}') || {}; } catch (e) { renameMap = {}; }
     var subRenameMap = {};
-    try { subRenameMap = JSON.parse(localStorage.getItem(SUB_RENAME_KEY) || '{}') || {}; } catch (e) { subRenameMap = {}; }
+    try { subRenameMap = JSON.parse(window.navStorageGet(SUB_RENAME_KEY) || '{}') || {}; } catch (e) { subRenameMap = {}; }
     var bulkOn = false;
     var selected = {};
     var bulkBar = null;

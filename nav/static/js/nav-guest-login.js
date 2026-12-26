@@ -19,11 +19,11 @@
         }).then(function (token) {
             if (!token) return;
             setBusy(true);
-            fetch(NAV_GUEST_URLS.login, {
+            window.navFetchTimeout(NAV_GUEST_URLS.login, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrfToken() },
                 body: JSON.stringify({ token: token })
-            }).then(function (r) {
+            }, 20000).then(function (r) {
                 return r.json().catch(function () { return {}; }).then(function (d) {
                     if (r.ok && d && d.status === 'ok') {
                         location.reload();
@@ -33,7 +33,7 @@
                 });
             }).catch(function (err) {
                 setBusy(false);
-                if (window.navToast) window.navToast(err && err.message ? err.message : '登录请求失败');
+                if (window.navToast) window.navToast(err && err.message === 'timeout' ? '登录请求超时，请检查网络后重试' : (err && err.message ? err.message : '登录请求失败'));
             });
         });
         // 2026-11-25:顶栏按钮已删,「也可用快捷键…」这句提示一并去掉;

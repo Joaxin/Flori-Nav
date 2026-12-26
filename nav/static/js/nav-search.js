@@ -29,7 +29,7 @@
         catch (e) { return ''; }
     }
 
-    function pinyinOn() { return window.navPinyinSearchEnabled ? window.navPinyinSearchEnabled() : localStorage.getItem('navPinyinSearch') !== '0'; }
+    function pinyinOn() { return window.navPinyinSearchEnabled ? window.navPinyinSearchEnabled() : window.navStorageGet('navPinyinSearch') !== '0'; }
     function pinyinEligible(w) { return window.navPinyinInitialEligible ? window.navPinyinInitialEligible(w) : /^[a-z0-9]+$/.test(w) && w.length >= 3; }
 
     // 与 stars-filter.js 的 navFilterHits 同口径:小写、多词 AND;首字母只在开关打开且 ≥3 个字母时参与
@@ -256,6 +256,8 @@
                 e.stopPropagation();
                 highlight(sel + (e.key === 'ArrowDown' ? 1 : -1));
             } else if (e.key === 'Enter') {
+                // Shift+Enter 是「三开」快捷键:建议面板正开着也不能把它截成打开选中建议/隐藏面板(2026-12-26)
+                if (e.shiftKey && window.navHotkeys && window.navHotkeys.match('searchTriple', e)) return;
                 if (sel >= 0 && rows[sel]) {
                     e.preventDefault();
                     e.stopPropagation();

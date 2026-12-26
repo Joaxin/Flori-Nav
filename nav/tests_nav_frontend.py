@@ -1198,10 +1198,10 @@ class PresetApplySideEffectsTests(SimpleTestCase):
     def test_font_scale_paint_highlights_auto_on_empty_value(self):
         js = strip_comments(static_text('js/nav-sites.js'))
         font = slice_between(js, 'function initNavFontScale() {', 'function initNavDensity() {')
-        self.assertIn("paint(localStorage.getItem(key) || '');", font)
+        self.assertIn("paint(window.navStorageGet(key) || '');", font)
         self.assertIn("$(this).toggleClass('btn-secondary', mine === v)", font)
         preset = slice_between(js, 'function applyPresetNow(id) {', "$(document).on('click', '[data-preset]'")
-        self.assertIn("const fs = localStorage.getItem('navFontScale') || '';", preset)
+        self.assertIn("const fs = window.navStorageGet('navFontScale') || '';", preset)
         self.assertIn('window.__navPaintFontScale(fs);', preset)
 
 
@@ -1210,7 +1210,7 @@ class NavUiRegressionDec19Tests(SimpleTestCase):
 
     def test_load_ring_is_fixed_overlay_and_not_driven_by_group_mutations(self):
         css = static_text('css/nav-sites.css')
-        self.assertIn('position: fixed; left: 50%; top: 18%; z-index: 1100;', css)
+        self.assertIn('position: fixed; left: 50%; top: 18%; z-index: 2100;', css)
         js = strip_comments(static_text('js/nav-sites-nav.js'))
         body = slice_between(js, 'function initNavLoadRing() {', 'function navTidyDescriptions')
         self.assertIn('navGroupsMutateSync.forEach', body)

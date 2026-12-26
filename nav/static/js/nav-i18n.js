@@ -964,7 +964,7 @@
         var m = document.cookie.match(new RegExp('(?:^|; )' + COOKIE + '=([^;]*)'));
         var v = m ? decodeURIComponent(m[1]) : '';
         if (!v) {
-            try { v = localStorage.getItem('navLang') || ''; } catch (e) {}
+            try { v = window.navStorageGet('navLang') || ''; } catch (e) {}
         }
         if (!v) {
             var attr = document.documentElement.getAttribute('data-nav-lang') || '';

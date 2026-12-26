@@ -16,7 +16,7 @@
     }
     function pinyinOn() {
         return window.navPinyinSearchEnabled ? window.navPinyinSearchEnabled()
-            : localStorage.getItem('navPinyinSearch') !== '0';
+            : window.navStorageGet('navPinyinSearch') !== '0';
     }
     function pinyinEligible(w) {
         return window.navPinyinInitialEligible ? window.navPinyinInitialEligible(w)
@@ -197,7 +197,9 @@
         pal.setAttribute('aria-hidden', 'true');
         document.body.classList.remove('nav-cmd-open');
         if (restore !== false && savedSearch != null) {
-            $('#navSearch').val(savedSearch).trigger('input');
+            var $s = $('#navSearch');
+            // 只有真的被镜像改过才回写并重过滤,免得每次关面板都白跑一遍站内搜索(2026-12-26)
+            if (($s.val() || '') !== savedSearch) $s.val(savedSearch).trigger('input');
         }
         savedSearch = null;
     }
@@ -209,6 +211,7 @@
         pal.classList.add('show');
         pal.setAttribute('aria-hidden', 'false');
         document.body.classList.add('nav-cmd-open');
+        document.dispatchEvent(new CustomEvent('nav:overlay-open'));
         input.value = '';
         render('');
         // 输入框拿焦点要在下一帧:否则同一个 Ctrl+K 的 keyup 还会落在原节点上
@@ -314,6 +317,7 @@
             } else if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
+                e.stopImmediatePropagation();   // 同节点上的其它捕获监听(如 shim 的 Esc 出栈)也别再收到:面板关掉后 DOM 上类名已变,放过它会连着关背后弹窗(2026-12-26)
                 close();
             }
         }, true);

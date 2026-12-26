@@ -46,7 +46,7 @@
 
     // ---------- 本机存储(IDB 优先,localStorage 兜底) ----------
     function lsRead(key) {
-        try { return JSON.parse(localStorage.getItem(key) || 'null'); } catch (e) { return null; }
+        try { return JSON.parse(window.navStorageGet(key) || 'null'); } catch (e) { return null; }
     }
     function storeGet(key, fallback) {
         if (window.navStore && window.navStore.get) {
@@ -1124,7 +1124,7 @@
         // 本机导入区每次 render 都重建 DOM;这里把 navCollapsed 里已折的块重新落上,
         // 否则折叠一次后任何排序/编辑触发 render 就全弹开(主人静态 DOM 不受影响)。
         try {
-            var collapsed = JSON.parse(localStorage.getItem('navCollapsed') || '[]');
+            var collapsed = JSON.parse(window.navStorageGet('navCollapsed') || '[]');
             if (Array.isArray(collapsed) && collapsed.length) {
                 var cset = new Set(collapsed);
                 root.querySelectorAll('[data-collapse-id]').forEach(function (w) {

@@ -3,6 +3,7 @@
 jQuery(function ($) {
     'use strict';
     const B = window.NavSitesBridge || {};
+    const T = function (zh) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(zh) : zh; };
     const navResizeHooks = B.resizeHooks || [];
     const navCatNavRefreshHooks = B.catNavRefreshHooks || [];
     function tocCloseDrawer() { if (B.tocCloseDrawer) return B.tocCloseDrawer(); }
@@ -16,7 +17,7 @@ jQuery(function ($) {
         const T = function (zh) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(zh) : zh; };
         function readSet() {
             try {
-                const raw = localStorage.getItem(KEY);
+                const raw = window.navStorageGet(KEY);
                 if (raw === null) return new Set(DEFAULT_COLLAPSED);
                 const arr = JSON.parse(raw);
                 return new Set(Array.isArray(arr) ? arr : DEFAULT_COLLAPSED);
@@ -586,9 +587,9 @@ jQuery(function ($) {
             }
             if (expanded.length) {
                 try {
-                    const set = new Set(JSON.parse(localStorage.getItem('navCollapsed') || '[]'));
+                    const set = new Set(JSON.parse(window.navStorageGet('navCollapsed') || '[]'));
                     expanded.forEach(function(id) { set.delete(id); });
-                    localStorage.setItem('navCollapsed', JSON.stringify(Array.from(set)));
+                    try { localStorage.setItem('navCollapsed', JSON.stringify(Array.from(set))); } catch (e) {}
                 } catch (e) {}
             }
         }
@@ -733,9 +734,9 @@ jQuery(function ($) {
             try {
             const n = selCount();
             const $label = $bar.find('b.small');
-            setTextIfChanged($label, '已选 ' + n + ' 项');
+            setTextIfChanged($label, T('已选 {n} 项').replace('{n}', String(n)));
             const $all = $bar.find('#navMsGoAll');
-            setTextIfChanged($all, '全选当前可见(' + visibleCount() + ' 项)');
+            setTextIfChanged($all, T('全选当前可见') + T('（{n} 项）').replace('{n}', String(visibleCount())));
             const disabled = n === 0;
             ACTION_BTNS.forEach(function (sel) {
                 const $b = $bar.find(sel);
@@ -811,6 +812,12 @@ jQuery(function ($) {
         if (!item) return;
         const menu = item.closest('.dropdown-menu');
         if (!menu) return;
+        // 走 shim 的 closeMenu:派发 hide/hidden、清 portal 标记并复位 aria-expanded(2026-12-26)
+        const toggle = menu._uiToggle;
+        if (window.bootstrap && bootstrap.Dropdown && toggle) {
+            bootstrap.Dropdown.getOrCreateInstance(toggle).hide();
+            return;
+        }
         menu.classList.remove('show');
-        if (menu._uiToggle) menu._uiToggle.setAttribute('aria-expanded', 'false');
+        if (toggle) toggle.setAttribute('aria-expanded', 'false');
     }, false);

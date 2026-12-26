@@ -654,11 +654,14 @@ class NavAiModelsTests(TestCase):
         self.assertEqual('Bearer stored-key', get.call_args.kwargs['headers']['Authorization'])
 
     def test_modal_resize_grip_is_clickable(self):
-        """`.modal-dialog` 在 tailwind 里是 pointer-events:none,原生缩放抓手收不到事件。"""
+        """`.modal-dialog` 在 tailwind 里是 pointer-events:none;缩放统一交给 nav-modal-move 的 .nav-resize-corner,shim 关闭原生 resize:both 免得原生抓手盖住角。"""
         from pathlib import Path
         shim = (Path(__file__).resolve().parent / 'static' / 'bootstrap-shim.js').read_text(encoding='utf-8')
-        self.assertIn("dialog.style.resize = 'both'", shim)
+        move = (Path(__file__).resolve().parent / 'static' / 'js' / 'nav-modal-move.js').read_text(encoding='utf-8')
+        self.assertIn("dialog.style.resize = 'none'", shim)
         self.assertIn("dialog.style.pointerEvents = 'auto'", shim)
+        self.assertIn("c.className = 'nav-resize-corner'", move)
+        self.assertIn("var maxW = Math.max(MIN_W, window.innerWidth - 2 * EDGE);", move)
 
     def _post_test(self, payload):
         return self.client.post(reverse('api_nav_ai_model_test'), data=json.dumps(payload),

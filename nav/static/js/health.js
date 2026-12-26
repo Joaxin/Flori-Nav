@@ -12,17 +12,34 @@ jQuery(function ($) {
         } catch (e) { /* 取不到语言状态就回落中文 */ }
         return zh;
     }
-    const HEALTH_URLS = JSON.parse(document.getElementById('navHealthUrls').textContent);
-    const LT_CHECK_URL = JSON.parse(document.getElementById('navLtUrls').textContent).check;   // 复用测活端点试备用
+    const HEALTH_URLS = (() => {
+        try { return JSON.parse(document.getElementById('navHealthUrls').textContent) || {}; } catch (e) { return {}; }
+    })();
+    const LT_CHECK_URL = (() => {
+        try { return JSON.parse(document.getElementById('navLtUrls').textContent).check || ''; } catch (e) { return ''; }
+    })();   // 复用测活端点试备用
+    // 带超时的 JSON 请求:服务端不回/网络假死时到点 abort,按钮和状态不会永久卡在中间态(2026-12-26)
+    function hJson(url, opts, ms) {
+        opts = Object.assign({}, opts || {});
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        let timer = 0;
+        if (ctrl) {
+            opts.signal = ctrl.signal;
+            timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms || 15000);
+        }
+        const done = function () { if (timer) { clearTimeout(timer); timer = 0; } };
+        return fetch(url, opts).then(function (r) { return r.json(); })
+            .then(function (d) { done(); return d; }, function (err) { done(); throw err; });
+    }
     const BASKET_KEY = 'navDeadBasket';
     const BASKET_MAX = 80;
     const STALE_DAYS = 30;
 
     function basketGet() {
-        try { const v = JSON.parse(localStorage.getItem(BASKET_KEY)); return Array.isArray(v) ? v : []; }
+        try { const v = JSON.parse(window.navStorageGet(BASKET_KEY)); return Array.isArray(v) ? v : []; }
         catch (e) { return []; }
     }
-    function basketSet(list) { localStorage.setItem(BASKET_KEY, JSON.stringify(list.slice(0, BASKET_MAX))); }
+    function basketSet(list) { try { localStorage.setItem(BASKET_KEY, JSON.stringify(list.slice(0, BASKET_MAX))); } catch (e) {} }
 
     function navBasketRefreshBadge() {
         const n = basketGet().length;
@@ -125,11 +142,11 @@ jQuery(function ($) {
             }
             $('<button type="button" class="bsk-act">').text('忽略')
                 .attr({ 'data-tip': '只是从篮子里拿掉,不动站点', 'aria-label': '忽略' })
-                .on('click', function () { basketIgnore(idx); }).appendTo($ops);
+                .on('click', function () { basketIgnore(it); }).appendTo($ops);
             $('<button type="button" class="bsk-act bsk-del">')
                 .html('<i class="fas fa-trash-can" aria-hidden="true"></i>')
                 .attr({ 'data-tip': '删除这个站点(可在提示条里撤销)', 'aria-label': '删除站点' })
-                .on('click', function () { basketDelete(it, idx); }).appendTo($ops);
+                .on('click', function () { basketDelete(it); }).appendTo($ops);
             $ops.appendTo($head);
             $head.appendTo($row);
 
@@ -153,7 +170,7 @@ jQuery(function ($) {
         if (!list.length) return;
         $('#navBasketList .bsk-act').prop('disabled', true);
         $.ajax({
-            url: LT_CHECK_URL, type: 'POST', contentType: 'application/json',
+            url: LT_CHECK_URL, type: 'POST', contentType: 'application/json', timeout: 60000,
             data: JSON.stringify({ urls: list.map(i => i.url), timeout: 8, total_timeout: 45 }),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function (res) {
@@ -210,17 +227,19 @@ jQuery(function ($) {
         window.navBasketClose && window.navBasketClose();
     }
 
-    function basketDelete(it, idx) {
+    function basketDelete(it) {
         const info = (window.siteMap || {})[it.url] || {};
         if (!info.id) { showToast('没找到这条站点的 id,先去页面确认一下吧'); return; }
         $.ajax({
-            url: HEALTH_URLS.delete, type: 'POST', contentType: 'application/json',
+            url: HEALTH_URLS.delete, type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({id: info.id}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function (data) {
                 const deletedRow = data.site;   // nav_delete 返回整行,撤销时原样还给它
                 const list = basketGet();
-                list.splice(idx, 1);
+                // 按 URL 找当前下标:删/忽略列表在请求飞行期间可能已被并发改动(2026-12-26)
+                const cur = list.findIndex(x => x && x.url === it.url);
+                if (cur >= 0) list.splice(cur, 1);
                 basketSet(list);
                 navBasketRefreshBadge();
                 renderBasket();
@@ -230,7 +249,7 @@ jQuery(function ($) {
                     label: '撤销',
                     fn: function () {
                         $.ajax({
-                            url: HEALTH_URLS.restore, type: 'POST', contentType: 'application/json',
+                            url: HEALTH_URLS.restore, type: 'POST', contentType: 'application/json', timeout: 20000,
                             data: JSON.stringify({site: deletedRow}),
                             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                             success: function () { showToast('已恢复,刷新看看'); setTimeout(() => location.reload(), 800); },
@@ -243,9 +262,10 @@ jQuery(function ($) {
         });
     }
 
-    function basketIgnore(idx) {
+    function basketIgnore(it) {
         const list = basketGet();
-        list.splice(idx, 1);
+        const cur = list.findIndex(x => x && x.url === it.url);
+        if (cur >= 0) list.splice(cur, 1);
         basketSet(list);
         navBasketRefreshBadge();
         renderBasket();
@@ -257,7 +277,7 @@ jQuery(function ($) {
         const info = (window.siteMap || {})[it.url] || {};
         if (!info.id) return;
         const $btn = $ops.find('.bsk-alt').prop('disabled', true).text('试备用中…');
-        fetch(HEALTH_URLS.swap + '?id=' + info.id).then(r => r.json()).then(function (d) {
+        hJson(HEALTH_URLS.swap + '?id=' + info.id, null, 10000).then(function (d) {
             const alts = (d.alternates || []).filter(a => a.url && a.url !== it.url);
             if (!alts.length) {
                 showToast('这条没登记备用地址,只能修或删');
@@ -265,7 +285,7 @@ jQuery(function ($) {
                 return;
             }
             $.ajax({
-                url: LT_CHECK_URL, type: 'POST', contentType: 'application/json',
+                url: LT_CHECK_URL, type: 'POST', contentType: 'application/json', timeout: 45000,
                 data: JSON.stringify({urls: alts.map(a => a.url), timeout: 8, total_timeout: 30}),
                 beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                 success: function (res) {
@@ -318,7 +338,7 @@ jQuery(function ($) {
     function basketSwap(it, newUrl) {
         const info = (window.siteMap || {})[it.url] || {};
         $.ajax({
-            url: HEALTH_URLS.swap, type: 'POST', contentType: 'application/json',
+            url: HEALTH_URLS.swap, type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({id: info.id, new_url: newUrl}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function (d) {
@@ -629,7 +649,7 @@ jQuery(function ($) {
     // ===== 休眠：状态落服务端 archived_at；不进分类但计入总数，其余字段原样保留 =====
     function archiveReq(id, on, done) {
         $.ajax({
-            url: HEALTH_URLS.archive, type: 'POST', contentType: 'application/json',
+            url: HEALTH_URLS.archive, type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({id: id, on: on}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function (d) { done(null, d); },
@@ -811,7 +831,7 @@ jQuery(function ($) {
     const CARE_LS = 'navBasketCareCollapsed';
     function careRead() {
         try {
-            const o = JSON.parse(localStorage.getItem(CARE_LS) || '{}');
+            const o = JSON.parse(window.navStorageGet(CARE_LS) || '{}');
             return (o && typeof o === 'object') ? o : {};
         } catch (e) { return {}; }
     }
@@ -826,7 +846,7 @@ jQuery(function ($) {
         try {
             const st = careRead();
             st[key] = on ? 1 : 0;
-            localStorage.setItem(CARE_LS, JSON.stringify(st));
+            try { localStorage.setItem(CARE_LS, JSON.stringify(st)); } catch (e) {}
         } catch (e) {}
     }
     function careAuto(key, empty) {
@@ -866,7 +886,7 @@ jQuery(function ($) {
         if (dupLoaded) return;
         dupLoaded = true;
         $box.html('<div class="small text-muted p-2">' + i18nT('检查重复…', 'Checking duplicates…') + '</div>');
-        fetch(HEALTH_URLS.duplicates).then(r => r.json()).then(function (d) {
+        hJson(HEALTH_URLS.duplicates, null, 12000).then(function (d) {
             dupRender(d.groups || []);
         }).catch(function () {
             $box.html('<div class="small text-danger-emphasis p-2">'
@@ -939,11 +959,11 @@ jQuery(function ($) {
         ask.then(function (ok) {
             if (!ok) return;
             $btn.prop('disabled', true).text(i18nT('合并中…', 'Merging…'));
-            fetch(HEALTH_URLS.duplicates, {
+            hJson(HEALTH_URLS.duplicates, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
                 body: JSON.stringify({ keep: keep, drop: drop })
-            }).then(r => r.json()).then(function (d) {
+            }, 15000).then(function (d) {
                 if (d.status !== 'ok') {
                     showToast(d.message || i18nT('合并失败', 'Merge failed'));
                     $btn.prop('disabled', false).text(i18nT('重试', 'Retry'));
@@ -974,7 +994,7 @@ jQuery(function ($) {
         if (hygieneLoaded) return;
         hygieneLoaded = true;
         $box.html('<div class="small text-muted p-2">扫描中…</div>');
-        fetch(HEALTH_URLS.hygieneScan).then(r => r.json()).then(function (d) {
+        hJson(HEALTH_URLS.hygieneScan, null, 15000).then(function (d) {
             const items = (d.items || []).filter(x => !x.conflict);
             const conflicts = (d.items || []).length - items.length;
             if (!items.length) {
@@ -1003,7 +1023,7 @@ jQuery(function ($) {
                     });
                     if (!picks.length) { showToast('先勾选要清理的条目'); return; }
                     $.ajax({
-                        url: HEALTH_URLS.hygieneApply, type: 'POST', contentType: 'application/json',
+                        url: HEALTH_URLS.hygieneApply, type: 'POST', contentType: 'application/json', timeout: 30000,
                         data: JSON.stringify({items: picks}),
                         beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                         success: function (r) {
@@ -1018,8 +1038,12 @@ jQuery(function ($) {
                     });
                 }).appendTo($box);
             if (conflicts) $box.append('<div class="small text-muted mt-1">另有 ' + conflicts + ' 条清理后会和其他站重复,已跳过</div>');
-        }).catch(function () { $box.html('<div class="small text-danger p-2">扫描失败</div>'); });
+        }).catch(function () {
+            hygieneLoaded = false;   // 失败后复位,重试(或切回本页签)能重新发起
+            $box.html('<div class="small text-danger p-2">扫描失败，<button type="button" class="btn btn-link btn-sm p-0 align-baseline" id="navHygieneRetry">重试</button></div>');
+        });
     }
+    $(document).on('click', '#navHygieneRetry', function () { hygieneLoad(); });
     $(document).on('click', '#navHygieneTabBtn', function () { navSwitchTab('hygiene'); });
 
     // 点击热力：按 data-clicks 给卡片底色染主题色（封顶 12%）；大图标布局不铺底色，避免破坏留白。

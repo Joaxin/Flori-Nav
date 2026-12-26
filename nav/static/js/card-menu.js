@@ -36,11 +36,11 @@
     }
 
     function api(path, body) {
-        return fetch(path, {
+        return window.navFetchTimeout(path, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf() },
             body: JSON.stringify(body)
-        }).then(function (r) { return r.json(); });
+        }, 20000).then(function (r) { return r.json(); });
     }
 
     function toast(msg) {

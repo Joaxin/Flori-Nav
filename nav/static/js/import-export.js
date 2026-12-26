@@ -4,7 +4,7 @@ jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
     const siteMap = window.siteMap;
-    const IE_URLS = JSON.parse(document.getElementById('navIeUrls').textContent);
+    const IE_URLS = (() => { try { return JSON.parse(document.getElementById('navIeUrls').textContent) || {}; } catch (e) { return {}; } })();
 
     // 读文本文件:先按 UTF-8 严格解码,失败再回退 GBK(Windows 导出的旧书签常见 GBK),
     // 避免中文书签导入后变乱码。
@@ -32,7 +32,7 @@ jQuery(function ($) {
     // 退出主人态(2026-11-21 单入口):清 cookie 后同一个地址回到访客页,不换 URL
     $('#navLogoutBtn').on('click', function() {
         $.ajax({
-            url: IE_URLS.logout, type: 'POST',
+            url: IE_URLS.logout, type: 'POST', timeout: 15000,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() { window.location.href = IE_URLS.home; },
             error: function() { showToast('退出失败，请重试'); }
@@ -92,7 +92,7 @@ jQuery(function ($) {
         fd.append('nav_file', file);
         if (wipe) fd.append('wipe', '1');
         $.ajax({
-            url: IE_URLS.import, type: 'POST', data: fd,
+            url: IE_URLS.import, type: 'POST', data: fd, timeout: 120000,
             processData: false, contentType: false,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function(data) { try { sessionStorage.setItem('navPetWelcome', '导入的 ' + data.created + ' 个新伙伴'); } catch (e) {} showToast(`导入完成：新增 ${data.created}，更新 ${data.updated}` + (data.wiped ? `，已清空 ${data.wiped}` : '')); setTimeout(() => location.reload(), 900); },
@@ -384,7 +384,7 @@ jQuery(function ($) {
         bmRenderRows(res.rows);
         $('#bmImportConfirm').prop('disabled', bmItems.length === 0);
         $('#bmMetaWrap').toggleClass('d-none', bmItems.length === 0);
-        $('#bmFetchMeta').prop('checked', localStorage.getItem('navBmFetchMeta') === '1');
+        $('#bmFetchMeta').prop('checked', window.navStorageGet('navBmFetchMeta') === '1');
         $('#bmMetaCount').text(bmMetaHits ? '本次将抓取 ' + bmMetaHits + ' 条的简介。'
                                           : '这批站点都已有简介,不用再抓。');
         $('#bmProgressWrap').addClass('d-none');
@@ -408,7 +408,7 @@ jQuery(function ($) {
         Object.keys(siteMap || {}).forEach(function(k) { bmKnown[navBmNormalize(k)] = siteMap[k]; });
         // 有同域名分组才问「要不要合并」;选择记在本机,下次沿用
         const g = bmGroupStats();
-        bmMergeOn = g.groups ? localStorage.getItem('navBmMerge') !== '0' : true;
+        bmMergeOn = g.groups ? window.navStorageGet('navBmMerge') !== '0' : true;
         $('#bmMergeWrap').toggleClass('d-none', g.groups === 0);
         if (g.groups) {
             $('#bmMergeText').html('检测到 <b>' + g.groups + '</b> 组同域名书签(涉及 ' + g.kids + ' 条):');
@@ -454,7 +454,7 @@ jQuery(function ($) {
     // 同域名合并 / 分别导入(用户的选择记在本机)
     $('#bmMergeGroup').on('click', '.btn', function() {
         bmMergeOn = String($(this).data('merge')) === '1';
-        localStorage.setItem('navBmMerge', bmMergeOn ? '1' : '0');
+        try { localStorage.setItem('navBmMerge', bmMergeOn ? '1' : '0'); } catch (e) {}
         bmPaintMergeButtons();
         bmApply();
     });
@@ -473,7 +473,7 @@ jQuery(function ($) {
     });
     // 抓简介开关:选择记在本机(默认关),条数提示就在下面
     $('#bmFetchMeta').on('change', function() {
-        localStorage.setItem('navBmFetchMeta', this.checked ? '1' : '0');
+        try { localStorage.setItem('navBmFetchMeta', this.checked ? '1' : '0'); } catch (e) {}
     });
     // 预览框被关掉(取消/×/Esc)= 放弃这次导入:抓简介的循环和入库批次都看这两个标记
     $('#bookmarkModal').on('hidden.bs.modal', function() {
@@ -544,7 +544,7 @@ jQuery(function ($) {
                 // 覆盖模式只让第一批清库,否则每批都会把上一批删掉
                 if (bmMode === 'replace' && k === 0) fd.append('wipe', '1');
                 $.ajax({
-                    url: IE_URLS.import, type: 'POST', data: fd,
+                    url: IE_URLS.import, type: 'POST', data: fd, timeout: 120000,
                     processData: false, contentType: false,
                     beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                     success: function(data) {
@@ -588,7 +588,7 @@ jQuery(function ($) {
     // 恢复内置站点
     $('#navResetBtn').on('click', function() {
         $.ajax({
-            url: IE_URLS.reset, type: 'POST', data: '{}',
+            url: IE_URLS.reset, type: 'POST', data: '{}', timeout: 20000,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function(data) { showToast(`内置站点已补齐,共 ${data.total} 个`); setTimeout(() => location.reload(), 900); },
             error: () => showToast('操作失败')

@@ -855,7 +855,8 @@ document.documentElement.classList.add('nav-guest-mode');
         window.petNotify = window.petNotify || function () {};
         /* 桌宠默认开启；手机端(≤767.98px)未手动设置过时默认关闭，显式 '0'/'1' 始终优先 */
         window.navPetWanted = function () {
-            var v = localStorage.getItem('navPetOn');
+            var v = null;
+            try { v = localStorage.getItem('navPetOn'); } catch (e) {}
             if (v === '0') return false;
             if (v === '1') return true;
             try { return !(window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches); }
@@ -893,7 +894,7 @@ document.documentElement.classList.add('nav-guest-mode');
         document.addEventListener('change', function (e) {
             if (!e.target || e.target.id !== 'setPetOn') return;
             var on = e.target.checked;
-            localStorage.setItem('navPetOn', on ? '1' : '0');
+            try { localStorage.setItem('navPetOn', on ? '1' : '0'); } catch (e) {}
             /* pet.js 已加载时由它自己的 change 处理器负责卸载(含白饭演出收场)；
                这里只保证脚本未加载前写盘与首次勾选触发加载。 */
             if (on) window.navLoadPet();

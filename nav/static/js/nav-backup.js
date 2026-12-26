@@ -1,5 +1,5 @@
 /* 整包备份 / 恢复：导出本机全部 nav* localStorage 键 + IndexedDB（pinsflora-nav / kv），不含服务端库。
-   备份剔除 apiKey/key/token；恢复时入站缺 Key 保留本机 Key。恢复为覆盖式：先确认、逐项落盘、最后刷新，失败项汇总提示。
+   备份剔除 apiKey/key/token；恢复时入站缺 Key 保留本机 Key。恢复按备份里有的键逐项写回(同名覆盖,备份外的新键保留):先确认、逐项落盘、最后刷新，失败项汇总提示。
    格式：{format:'pinsflora-nav-local', version:1, created_at, mode, entries:{key:{type:'ls'|'idb', value}}}；旧导出 {sites:[...]} 交原导入管道。 */
 (function () {
     'use strict';
@@ -89,7 +89,7 @@
         var entries = {};
         lsKeys().forEach(function (k) {
             try {
-                var v = localStorage.getItem(k);
+                var v = window.navStorageGet(k);
                 entries[k] = {type: BIG_KEYS[k] ? 'idb' : 'ls', value: v};
             } catch (e) { /* 单键读失败就跳过 */ }
         });
@@ -176,9 +176,9 @@
             if (window.navConfirm) {
                 window.navConfirm({
                     title: '恢复整包备份',
-                    body: '将用' + where + '覆盖这台浏览器里的 ' + keys.length + ' 项本机数据'
+                    body: '将用' + where + '写回 ' + keys.length + ' 项本机数据'
                         + (created ? '(备份时间 ' + created + ')' : '')
-                        + '。当前的本地书签、设置和足迹会被替换,服务端站点库不受影响。',
+                        + ',备份里有的项会覆盖当前的本地书签、设置和足迹;备份里没有的本机数据保持不动。服务端站点库不受影响。',
                     confirmLabel: '覆盖恢复', danger: true
                 }).then(ask);
             } else {
@@ -209,7 +209,7 @@
     }
     function readLocalEntry(key) {
         var fromLs = null;
-        try { fromLs = parseCfgLike(localStorage.getItem(key)); } catch (e) { fromLs = null; }
+        try { fromLs = parseCfgLike(window.navStorageGet(key)); } catch (e) { fromLs = null; }
         if (window.navStore && window.navStore.get) {
             return window.navStore.get(key, null).then(function (v) {
                 return v == null ? fromLs : parseCfgLike(v);

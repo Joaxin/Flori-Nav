@@ -536,7 +536,7 @@ class NavUiModeTests(TestCase):
         self.assertIn('navShowCardActions', js)
         self.assertIn(".nav-hub.hide-actions .site-card-box .site-edit", css)
         # 迁移:旧 edit/delete 键任一为 1 → 新键 1,旧键清掉
-        self.assertIn("localStorage.getItem('navShowEdit')", js)
+        self.assertIn("window.navStorageGet('navShowEdit')", js)
         self.assertIn("localStorage.removeItem('navShowEdit')", js)
         self.assertIn("localStorage.removeItem('navShowDelete')", js)
         # CSS:悬停露出 + 常显常驻两条规则都在
@@ -618,7 +618,7 @@ class NavUiModeTests(TestCase):
         self.assertIn('id="setShowWeather"', html)
         self.assertIn('id="navQuickShowWeather"', html)
         self.assertIn("$('#setShowWeather, #navQuickShowWeather').prop('checked'", js)
-        self.assertIn("localStorage.getItem('navShowWeather') !== '0'", js)
+        self.assertIn("window.navStorageGet('navShowWeather') !== '0'", js)
         self.assertIn("document.body.classList.toggle('nav-hide-wxchip', !showWeatherOn)", js)
         self.assertIn('window.navWxChipApply', js)
 
@@ -1366,3 +1366,158 @@ class DeepAuditRegressionTests(SimpleTestCase):
         i18n = static_text('js/nav-i18n.js')
         for key in ('浏览器拦截了弹窗，请允许本站弹出窗口后重试', '另有 {m} 个被浏览器拦截'):
             self.assertIn(key, i18n)
+
+    def test_followup_audit_20261226_timeouts_and_drag_cleanup(self):
+        """2026-12-26 复审修复项:关闭/让位清理拖拽、超时兜底、重试与竞态收尾。"""
+        modal_move = static_text('js/nav-modal-move.js')
+        for token in ('Math.abs(e.clientX - sx) <= 3', 'trackPinned(el)', 'clampAllPinned',
+                      "e.pointerType === 'mouse' && e.button !== 0",
+                      'if (m.__navMoveMounted) {', 'var fitsViewport = r.height <= window.innerHeight - 2 * EDGE;'):
+            self.assertIn(token, modal_move)
+        pet_ai = static_text('js/pet-ai.js')
+        for token in ('petChatDragAbort', 'petChatGripAbort', "head.addEventListener('lostpointercapture'",
+                      "grip.addEventListener('lostpointercapture', up)", 'if (done || (pid != null',
+                      'if (petChatDragAbort) petChatDragAbort();', 'if (petChatGripAbort) petChatGripAbort();'):
+            self.assertIn(token, pet_ai)
+        pet_core = static_text('js/pet-core.js')
+        for token in ("petSetModal.setAttribute('data-no-resize', '1')", "grip.addEventListener('lostpointercapture', up)",
+                      "petSetModal.addEventListener('hide.bs.modal'"):
+            self.assertIn(token, pet_core)
+        self.assertIn("el.addEventListener('lostpointercapture', end)", static_text('js/pet-weather.js'))
+        self.assertIn('if (done || (pid != null', pet_core)
+
+        shim = static_text('bootstrap-shim.js')
+        for token in ("document.body.classList.contains('nav-cmd-open')",
+                      "document.body.classList.contains('nav-foot-open')",
+                      "document.querySelectorAll('.modal.show, .modal.closing')"):
+            self.assertIn(token, shim)
+        cmd = static_text('js/nav-cmd.js')
+        for token in ("nav:overlay-open", 'e.stopImmediatePropagation()',
+                      "if (($s.val() || '') !== savedSearch)"):
+            self.assertIn(token, cmd)
+        self.assertIn("nav:overlay-open", static_text('js/footprint.js'))
+        self.assertIn("addEventListener('nav:overlay-open'", static_text('js/nav-tip.js'))
+
+        sites = static_text('js/nav-sites.js')
+        for token in ('el._uiToggle = btn;', "url: TREE_URL, type: 'GET', dataType: 'json', timeout: 15000",
+                      '淡出这 160ms 仍算', 'timeout: 60000', 'timeout: 30000',
+                      "document.querySelector('.modal.show, .modal.closing, .nav-confirm-back, .offcanvas.show, .offcanvas.showing')",
+                      '目录抽屉不是最上层时别抢 Esc'):
+            self.assertIn(token, sites)
+        health = static_text('js/health.js')
+        for token in ('function hJson(url, opts, ms)', 'hygieneLoaded = false;', 'navHygieneRetry',
+                      'x.url === it.url', 'timeout: 45000', 'timeout: 30000'):
+            self.assertIn(token, health)
+        self.assertIn('function fetchTimeout(url, opts, ms)', static_text('js/nav-webdav.js'))
+        self.assertIn('}, 60000)', static_text('js/nav-webdav.js'))
+        find_ai = static_text('js/find-ai.js')
+        for token in ('ms || 15000', "modal.classList.contains('show')", '200000'):
+            self.assertIn(token, find_ai)
+        self.assertIn('120000', static_text('js/ai-classify.js'))
+        linktest = static_text('js/linktest.js')
+        for token in ('ltCurXhr.abort()', '(budgetSec + 20) * 1000'):
+            self.assertIn(token, linktest)
+        link_ai = static_text('js/link-ai.js')
+        for token in ('timeout: 90000', 'timeout: 30000'):
+            self.assertIn(token, link_ai)
+        ie = static_text('js/import-export.js')
+        for token in ('timeout: 120000', 'timeout: 15000', 'timeout: 20000'):
+            self.assertIn(token, ie)
+        vp = static_text('js/nav-viewport.js')
+        for token in ('baseH', 'baseH - vv.height'):
+            self.assertIn(token, vp)
+        self.assertIn('fetch(THEME_URLS.bing, ctrl ? {signal: ctrl.signal} : undefined)', static_text('js/theme.js'))
+        self.assertIn('resp.json().finally(done)', static_text('js/nav-guest-ai.js'))
+
+        stars = static_text('js/stars-filter.js')
+        for token in ('!e.shiftKey && navKbIdx', 'function resetNavDrag()', 'timeout: 20000'):
+            self.assertIn(token, stars)
+        self.assertIn('e.stopImmediatePropagation()', static_text('js/nav-sites-search.js'))
+        self.assertIn("e.shiftKey && window.navHotkeys && window.navHotkeys.match('searchTriple', e)",
+                      static_text('js/nav-search.js'))
+        nav_nav = static_text('js/nav-sites-nav.js')
+        for token in ("T('已选 {n} 项').replace('{n}', String(n))", "T('（{n} 项）').replace"):
+            self.assertIn(token, nav_nav)
+        batch_src = static_text('js/batch.js')
+        self.assertIn(".nav-hub [data-site-item][data-id]'", batch_src)
+        self.assertIn('上层弹层开着时 Esc 先归最上层收', batch_src)
+        self.assertIn('if (window.NAV_GUEST_MODE && typeof MutationObserver', static_text('js/nav-cascade.js'))
+        self.assertIn('备份里没有的本机数据保持不动', static_text('js/nav-backup.js'))
+
+        css = static_text('css/nav-sites.css')
+        for token in ('.nav-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2050;',
+                      '.nav-foot { position: fixed; inset: 0; z-index: 1900; display: none; }',
+                      'z-index: 1950; display: none;', 'z-index: 1980;', 'z-index: 1960;',
+                      'body:has(> .dropdown-menu.nav-mobile-sheet.show) { overflow: hidden; }'):
+            self.assertIn(token, css)
+
+    def test_followup_audit_20261226_remaining_request_timeouts(self):
+        """2026-12-26 复审收尾:剩余无超时请求统一接入 navFetchTimeout / ajax timeout,removeItem 容错。"""
+        shim = static_text('bootstrap-shim.js')
+        for token in ('window.navFetchTimeout = function (url, opts, ms)',
+                      'r[method] = function ()', "reject(timeoutErr());",
+                      "document.querySelectorAll('.dropdown-menu.show')",
+                      "openMenus[i]._uiAutoClose || 'true'"):
+            self.assertIn(token, shim)
+
+        batch = static_text('js/batch.js')
+        for token in ('window.navFetchTimeout(BATCH_URLS.batch, {', '}, 60000).then(r => r.json())',
+                      '}, 30000).then(function (resp) { return resp.json(); })'):
+            self.assertIn(token, batch)
+        card_menu = static_text('js/card-menu.js')
+        for token in ('window.navFetchTimeout(path, {', '}, 20000).then(function (r) { return r.json(); })'):
+            self.assertIn(token, card_menu)
+        guest_login = static_text('js/nav-guest-login.js')
+        for token in ('window.navFetchTimeout(NAV_GUEST_URLS.login, {', '登录请求超时，请检查网络后重试'):
+            self.assertIn(token, guest_login)
+        owner_ops = static_text('js/nav-owner-ops.js')
+        for token in ('window.navFetchTimeout(NAV_OWNER_URLS.guestScope, {',
+                      'window.navFetchTimeout(NAV_OWNER_URLS.quizConfig, {',
+                      '保存失败：请求超时，请检查网络后重试'):
+            self.assertIn(token, owner_ops)
+        lazy = static_text('js/nav-lazy.js')
+        for token in ('var p = window.navFetchTimeout(url, {', '}, 15000).then(function (res) {'):
+            self.assertIn(token, lazy)
+        self.assertIn("window.navFetchTimeout(PET_AI_URLS.config, {headers: {'Accept': 'application/json'}}, 15000)",
+                      static_text('js/pet-core.js'))
+
+        health = static_text('js/health.js')
+        for token in ("url: HEALTH_URLS.swap, type: 'POST', contentType: 'application/json', timeout: 20000,",
+                      "url: HEALTH_URLS.archive, type: 'POST', contentType: 'application/json', timeout: 20000,"):
+            self.assertIn(token, health)
+        self.assertIn("url: IE_URLS.import, type: 'POST', data: fd, timeout: 120000,",
+                      static_text('js/import-export.js'))
+        sort = static_text('js/nav-site-sort.js')
+        self.assertGreaterEqual(sort.count('timeout: 20000'), 2)
+        self.assertIn('contentType: \'application/json\',\n                timeout: 20000,', sort)
+        self.assertIn('contentType: \'application/json\',\n                    timeout: 20000,', sort)
+
+        sites = static_text('js/nav-sites.js')
+        self.assertIn('else { try { localStorage.removeItem(navAccentKey); } catch (e) {} }', sites)
+        self.assertIn("try { localStorage.removeItem('navShowEdit'); } catch (e) {}", sites)
+        self.assertIn("else { try { localStorage.removeItem('navPetCity'); } catch (e) {} }",
+                      static_text('js/pet-core.js'))
+        self.assertIn("try { sessionStorage.removeItem('navScrollTo'); } catch (e) {}",
+                      static_text('js/stars-filter.js'))
+        base_tpl = nav_text('templates/nav/base.html')
+        self.assertIn("try { if (window.applyNavAccent) window.applyNavAccent(localStorage.getItem('navAccent') || ''); } catch (e) {}", base_tpl)
+        sites_tpl = nav_text('templates/nav/nav_sites.html')
+        self.assertIn("try { v = localStorage.getItem('navPetOn'); } catch (e) {}", sites_tpl)
+        self.assertIn("try { localStorage.setItem('navPetOn', on ? '1' : '0'); } catch (e) {}", sites_tpl)
+
+    def test_followup_audit_20261226_storage_get_helper(self):
+        """2026-12-26 收尾:静态 JS 的存储读取统一走 base.html 里带 try 的 window.navStorageGet。"""
+        base_tpl = nav_text('templates/nav/base.html')
+        for token in ('window.navStorageGet = function (key)',
+                      'try { return window.localStorage.getItem(key); } catch (e) { return null; }'):
+            self.assertIn(token, base_tpl)
+        js_dir = NAV_DIR / 'static' / 'js'
+        offenders = []
+        for p in sorted(js_dir.glob('*.js')):
+            text = p.read_text(encoding='utf-8')
+            if 'localStorage.getItem(' in text or 'window.localStorage.getItem(' in text:
+                offenders.append(p.name)
+        self.assertEqual([], offenders)
+        self.assertIn('window.navStorageGet(', static_text('js/nav-sites.js'))
+        self.assertIn('window.navStorageGet(', static_text('js/pet-weather.js'))
+        self.assertIn('window.navStorageGet(', static_text('js/nav-presets.js'))

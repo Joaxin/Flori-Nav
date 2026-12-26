@@ -10,12 +10,12 @@
 
     function readSkin() {
         try {
-            var v = localStorage.getItem(SKIN_KEY);
+            var v = window.navStorageGet(SKIN_KEY);
             return SKINS.indexOf(v) >= 0 ? v : 'none';
         } catch (e) { return 'none'; }
     }
     function readFollow() {
-        try { return localStorage.getItem(FOLLOW_KEY) === '0' ? '0' : '1'; }
+        try { return window.navStorageGet(FOLLOW_KEY) === '0' ? '0' : '1'; }
         catch (e) { return '1'; }
     }
     function writeKey(key, val) {

@@ -12,6 +12,59 @@
     function findModal(el) { return el.closest('.modal'); }
     function findOffcanvas(el) { return el.closest('.offcanvas-md, .offcanvas'); }
 
+    /* 带硬超时的 fetch:响应头与 json()/text() 响应体读取都受 ms 约束,超时 abort 并 reject。
+       调用方用法与原生 fetch 相同,自己判 r.ok / 解析 JSON。 */
+    window.navFetchTimeout = function (url, opts, ms) {
+        const limit = ms || 20000;
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const options = Object.assign({}, opts || {});
+        if (ctrl) options.signal = ctrl.signal;
+        function timeoutErr() { return new Error('timeout'); }
+        return new Promise(function (resolve, reject) {
+            let settled = false;
+            const timer = setTimeout(function () {
+                if (settled) return;
+                settled = true;
+                if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+                reject(timeoutErr());
+            }, limit);
+            fetch(url, options).then(function (r) {
+                if (settled) return;
+                ['json', 'text'].forEach(function (method) {
+                    const orig = r[method];
+                    if (typeof orig !== 'function') return;
+                    try {
+                        r[method] = function () {
+                            return new Promise(function (res2, rej2) {
+                                let done2 = false;
+                                const t2 = setTimeout(function () {
+                                    if (done2) return;
+                                    done2 = true;
+                                    if (ctrl) { try { ctrl.abort(); } catch (e) {} }
+                                    rej2(timeoutErr());
+                                }, limit);
+                                orig.apply(r, arguments).then(function (v) {
+                                    if (done2) return;
+                                    done2 = true; clearTimeout(t2); res2(v);
+                                }, function (err) {
+                                    if (done2) return;
+                                    done2 = true; clearTimeout(t2); rej2(err);
+                                });
+                            });
+                        };
+                    } catch (e) {}
+                });
+                settled = true;
+                clearTimeout(timer);
+                resolve(r);
+            }, function (err) {
+                if (settled) return;
+                settled = true; clearTimeout(timer);
+                reject(err);
+            });
+        });
+    };
+
     let backdropEl = null, backdropTimer = 0, backdropCount = 0, modalOpenCount = 0;
     function topOpenModal() {
         const modals = document.querySelectorAll('.modal.show');
@@ -114,7 +167,15 @@
     document.addEventListener('keydown', function (e) {
         if (e.key !== 'Escape' || !escStack.length) return;
         // 页内确认层/输入层在弹窗之上：Esc 先归最顶层 confirm 处理，别顺手把背后的弹窗也关了
-        if (document.querySelector('.nav-confirm-back')) return;
+        // 命令面板 / 足迹面板同理：它们自己收 Esc，这里不再往下关弹窗(2026-12-26)
+        if (document.querySelector('.nav-confirm-back')
+            || document.body.classList.contains('nav-cmd-open')
+            || document.body.classList.contains('nav-foot-open')) return;
+        // 下拉菜单开着时 Esc 先收菜单(交给下方冒泡监听 closeOpenMenus),别把背后的弹窗一起关掉(2026-12-26)
+        const openMenus = document.querySelectorAll('.dropdown-menu.show');
+        for (let i = 0; i < openMenus.length; i++) {
+            if ((openMenus[i]._uiAutoClose || 'true') !== 'false') return;
+        }
         const cb = escStack[escStack.length - 1];
         cb();
     }, true);
@@ -192,7 +253,8 @@
             dialog.style.width = dialog._uiBaseWidth;
             dialog.style.maxWidth = 'none';
         }
-        dialog.style.resize = 'both';
+        // 原生 resize:both 的抓手会盖在 .nav-resize-corner 上并绕过视口上限,统一交给 nav-modal-move 的 JS 缩放角
+        dialog.style.resize = 'none';
         dialog.style.overflow = 'auto';
         // ⚠️ 缩放抓手的命门:tailwind 里 `.modal-dialog{pointer-events:none}`(点击透传给
         // .modal-content),而原生 resize 抓手属于 dialog 本身 —— 不改成 auto,右下角
@@ -250,7 +312,12 @@
         // 2026-11-27:叠开弹窗(添加站点 → 选择图标)时后开的必须压在上面。
         // 原来所有 .modal.show 同一层,z-index 相同、DOM 靠后的反而盖住后开的,
         // 图标选择器就被「添加站点」整块挡住、点不到。
-        el.style.zIndex = String(1050 + modalOpenCount * 10);
+        // 叠层按当前还看得见的弹窗(含 180ms 淡出中的)算，别让新弹窗复用正在淡出那层的 z(2026-12-26)
+        var visibleLayers = 0;
+        document.querySelectorAll('.modal.show, .modal.closing').forEach(function (m) {
+            if (m !== el) visibleLayers += 1;
+        });
+        el.style.zIndex = String(1050 + (visibleLayers + 1) * 10);
         document.body.classList.add('ui-modal-open');
         if (!this._static) showBackdrop();
         const self = this;

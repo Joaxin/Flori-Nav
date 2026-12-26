@@ -315,7 +315,7 @@
 .site-card.site-local-ok { outline: 2px dashed var(--bs-success); outline-offset: -2px; }
     .tool-card { border-color: color-mix(in srgb, var(--accent) 35%, var(--bs-border-color)); }
     .tool-card .tool-meta { color: var(--bs-secondary-color); font-size: .72rem; margin-top: 4px; }
-    .nav-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 1090; background: var(--bs-body-color); color: var(--bs-body-bg); padding: 8px 18px; border-radius: var(--nav-r-pill); font-size: .85rem; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: none; }
+    .nav-toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 2050; background: var(--bs-body-color); color: var(--bs-body-bg); padding: 8px 18px; border-radius: var(--nav-r-pill); font-size: .85rem; box-shadow: 0 8px 24px rgba(0,0,0,.25); display: none; }
     .nav-toast-act { border: 0; background: transparent; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; padding: 0 2px; cursor: pointer; }
     /* 页内确认层：替代原生 confirm；配色走主题变量，z-index 高于弹窗与 toast */
     .nav-confirm-back { position: fixed; inset: 0; z-index: 2300; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0,0,0,.45); opacity: 0; transition: opacity .16s ease; }
@@ -2478,7 +2478,7 @@ body.bulk-mode .ms-sel {
 
 /* 卡片右键 / 长按菜单：z-index 高于目录抽屉；比视口高时内部滚动；靠近边缘翻转 */
 .card-menu {
-    position: fixed; z-index: 1085; display: none; min-width: 176px;
+    position: fixed; z-index: 1970; display: none; min-width: 176px;
     max-height: calc(100vh - 16px); overflow: auto; overscroll-behavior: contain;
     padding: 6px; border: 1px solid var(--bs-border-color); border-radius: var(--nav-r-md);
     background: var(--bs-body-bg); box-shadow: 0 12px 32px rgba(0, 0, 0, .18);
@@ -3361,9 +3361,9 @@ html[data-bs-theme] body[data-nav-theme] .nav-hub.lyr-icon .site-card:hover {
     color: var(--bs-body-color);
 }
 
-/* ===== 命令面板：独立浮层，z-index 1080，结果行复用现有搜索索引 ===== */
+/* ===== 命令面板：独立浮层，z-index 1950(高于任意叠层弹窗)，结果行复用现有搜索索引 ===== */
 .nav-cmd {
-    position: fixed; inset: 0; z-index: 1080; display: none;
+    position: fixed; inset: 0; z-index: 1950; display: none;
 }
 .nav-cmd.show { display: block; }
 .nav-cmd__backdrop {
@@ -3412,7 +3412,7 @@ body.nav-cmd-open { overflow: hidden; }
 }
 
 /* ===== 足迹热力图：居中浮层，12 列 × 7 行（列=周、行=周一..周日），5 档色跟 --accent ===== */
-.nav-foot { position: fixed; inset: 0; z-index: 1070; display: none; }
+.nav-foot { position: fixed; inset: 0; z-index: 1900; display: none; }
 .nav-foot.show { display: block; }
 .nav-foot__backdrop { position: absolute; inset: 0; background: rgba(12, 16, 24, .38); }
 .nav-foot__box {
@@ -3485,7 +3485,7 @@ body.nav-foot-open { overflow: hidden; }
 /* ===== 点击波纹：body.nav-ripple-on 开启，层 pointer-events:none，600ms 自动移除 ===== */
 .nav-ripple {
     position: fixed; width: 12px; height: 12px; margin: -6px 0 0 -6px;
-    border-radius: 50%; pointer-events: none; z-index: 1090;
+    border-radius: 50%; pointer-events: none; z-index: 2150;
     border: 2px solid color-mix(in srgb, var(--accent, #5850ec) 60%, transparent);
     background: color-mix(in srgb, var(--accent, #5850ec) 16%, transparent);
     animation: navRippleOut 600ms ease-out forwards;
@@ -4404,7 +4404,7 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
    每次重渲染显隐都会把下方内容顶下去再弹回来（页面闪一下/向下动一下）。脱离文档流后
    显隐不再影响布局，也不再参与筛选按钮的本地重渲染。 */
 #navLoadRing {
-    position: fixed; left: 50%; top: 18%; z-index: 1100;
+    position: fixed; left: 50%; top: 18%; z-index: 2100;
     margin: 0 0 0 -14px; pointer-events: none;
     display: block;
     color: var(--accent, var(--nav-accent));
@@ -4725,7 +4725,7 @@ body.nav-focus-mode #navFocusExit { display: inline-flex; }
    列内绝对定位会被 CSS columns 的碎片边界和后续分类卡片盖住。 */
 body > .dropdown-menu.nav-menu-portal {
     position: fixed !important;
-    z-index: 1095;
+    z-index: 1980;
     margin: 0;
     width: max-content !important;
     min-width: 180px !important;
@@ -5754,11 +5754,12 @@ body.bulk-mode .site-card-box .site-star,
         width: auto !important; min-width: 0 !important; max-width: none !important;
         max-height: min(72dvh, 560px) !important; overflow-y: auto; overflow-x: hidden;
         -webkit-overflow-scrolling: touch; margin: 0 !important;
-        padding: 12px !important; border-radius: var(--nav-r-lg); z-index: 1065;
+        padding: 12px !important; border-radius: var(--nav-r-lg); z-index: 1960;
         box-shadow: 0 -6px 28px rgba(0, 0, 0, .24);
     }
     body > .dropdown-menu.nav-mobile-sheet.nav-more-menu { padding: 6px !important; }
     body:has(> .dropdown-menu.nav-mobile-sheet.show) #navViewBar.is-open { display: none !important; }
+    body:has(> .dropdown-menu.nav-mobile-sheet.show) { overflow: hidden; }   /* 底部抽屉打开时锁住背后页面滚动 */
     body > .dropdown-menu.nav-mobile-sheet .tagcloud { width: 100%; max-width: 100%; }
     body > .dropdown-menu.nav-mobile-sheet .tagcloud-item { max-width: 100%; overflow-wrap: anywhere; }
     body:has(> .dropdown-menu.nav-mobile-sheet.show)::before {

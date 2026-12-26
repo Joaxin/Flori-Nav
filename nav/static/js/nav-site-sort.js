@@ -494,6 +494,7 @@
                 url: orderUrl,
                 type: 'POST',
                 contentType: 'application/json',
+                timeout: 20000,
                 data: JSON.stringify({ category: cat, subcat: subcat, order: ids }),
                 beforeSend: function (xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
                 success: function (res) {
@@ -723,6 +724,7 @@
                     url: MOVE_URL,
                     type: 'POST',
                     contentType: 'application/json',
+                    timeout: 20000,
                     data: JSON.stringify({ id: id, category: target.cat, subcat: destSubcat }),
                     beforeSend: function (xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); },
                     success: function (res) {

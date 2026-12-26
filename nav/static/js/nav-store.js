@@ -46,7 +46,7 @@
 
     function lsGet(key, fallback) {
         try {
-            var v = localStorage.getItem(key);
+            var v = window.navStorageGet(key);
             if (v === null) return fallback;
             // 旧版 localStorage 存的是 JSON 字符串:还原对象,别把裸字符串交给只认数组的调用方
             try { return JSON.parse(v); } catch (e) { return v; }
@@ -55,7 +55,7 @@
 
     function lsSet(key, value) {
         try {
-            localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value));
+            try { localStorage.setItem(key, typeof value === 'string' ? value : JSON.stringify(value)); } catch (e) {}
             return true;
         } catch (e) { return false; /* 隐私模式/配额满:交给调用方提示 */ }
     }

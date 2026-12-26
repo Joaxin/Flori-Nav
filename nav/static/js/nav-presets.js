@@ -161,7 +161,7 @@ const PRESETS = {
 // localStorage 读写统一收口:禁用/隐私模式等异常一律静默回落,不抛错、不发请求。
 function _storageGet(key) {
     try {
-        return window.localStorage.getItem(key);
+        return window.navStorageGet(key);
     } catch (e) {
         return null;
     }
@@ -169,7 +169,7 @@ function _storageGet(key) {
 
 function _storageSet(key, value) {
     try {
-        window.localStorage.setItem(key, String(value));
+        try { window.localStorage.setItem(key, String(value)); } catch (e) {}
         return true;
     } catch (e) {
         return false;

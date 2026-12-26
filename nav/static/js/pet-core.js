@@ -8,7 +8,7 @@ window.NavPetBoot = function ($) {
     const navLsGet = window.navLsGet, navLsSet = window.navLsSet;
     const navCardInfo = window.navCardInfo, navTouchRecent = window.navTouchRecent;
     const renderNavStars = window.renderNavStars, petNotify = window.petNotify;
-    const PET_AI_URLS = JSON.parse(document.getElementById('navPetAiUrls').textContent);
+    const PET_AI_URLS = (() => { try { return JSON.parse(document.getElementById('navPetAiUrls').textContent) || {}; } catch (e) { return {}; } })();
     // ===== 实验功能:桌宠物(小鲸鱼)——全部代码仅在 nav 模块内,只随导航页加载 =====
     // 台词只聊导航功能本身(不碰具体业务内容)
     const PET_QUOTES = ['找不到网站?上面大框直接搜', 'Ctrl+K 一秒聚焦搜索框',
@@ -46,7 +46,7 @@ window.NavPetBoot = function ($) {
         return Math.max(1, Math.min(1.6, Math.max(byScreen, byWidth)));
     }
     function petUiScale() {
-        const raw = localStorage.getItem('navPetUiScale') || 'auto';
+        const raw = window.navStorageGet('navPetUiScale') || 'auto';
         if (raw === 'auto') return petAutoUiScale();
         const n = parseFloat(raw);
         return isFinite(n) ? Math.max(0.8, Math.min(2, n)) : 1;
@@ -153,7 +153,7 @@ window.NavPetBoot = function ($) {
        显式存过 '0' / '1' 的一律以用户选择为准。 */
     function petWanted() {
         if (typeof window.navPetWanted === 'function') return window.navPetWanted();
-        const v = localStorage.getItem('navPetOn');
+        const v = window.navStorageGet('navPetOn');
         if (v === '0') return false;
         if (v === '1') return true;
         return !(window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches);
@@ -298,13 +298,13 @@ window.NavPetBoot = function ($) {
                 top: Math.max(52, H - vh - gapBottom)
             };
         }
-        const defSize = parseInt(localStorage.getItem('navPetSize'), 10) || petTier().size;
+        const defSize = parseInt(window.navStorageGet('navPetSize'), 10) || petTier().size;
         const defVh = Math.round(defSize * 0.5625);   // 16:9 素材
         const defHome = petHomeCoords(defSize, defVh);
         const defLeft = defHome.left;
         const defTop = defHome.top;
-        let storedX = parseFloat(localStorage.getItem('navPetX'));
-        let storedY = parseFloat(localStorage.getItem('navPetY'));
+        let storedX = parseFloat(window.navStorageGet('navPetX'));
+        let storedY = parseFloat(window.navStorageGet('navPetY'));
         // 缺值/坏值才回默认。贴边半隐是负坐标、超右是半只在外,都是刻意的吸附姿态,不能清掉
         // (旧代码把「宽屏下 X<200」一律重置,左吸附位存在 -size/2,一刷新就被扔回右下角)。
         if (!isFinite(storedX)) storedX = defLeft;
@@ -315,15 +315,15 @@ window.NavPetBoot = function ($) {
         // 外观:大小/透明度(右键→宠物设置可调,存本机;默认 128,用户实测 96 偏小)
         function petApplyLook() {
             const ui = petApplyUiScale();
-            const size = parseInt(localStorage.getItem('navPetSize'), 10) || petTier().size;
-            const op = parseFloat(localStorage.getItem('navPetOpacity'));
+            const size = parseInt(window.navStorageGet('navPetSize'), 10) || petTier().size;
+            const op = parseFloat(window.navStorageGet('navPetOpacity'));
             video.style.width = size + 'px';
             hit.style.width = size + 'px';
             hit.style.height = Math.round(size * 0.5625) + 'px';
             body.style.fontSize = Math.max(24, Math.round(size * 0.35)) + 'px';
             pet.style.opacity = isNaN(op) ? 1 : op;
-            pet.classList.toggle('nav-pet-calm', localStorage.getItem('navPetCalm') === '1');   // 减少动态
-            const bs = parseFloat(localStorage.getItem('navPetBubbleScale'));
+            pet.classList.toggle('nav-pet-calm', window.navStorageGet('navPetCalm') === '1');   // 减少动态
+            const bs = parseFloat(window.navStorageGet('navPetBubbleScale'));
             bubble.style.fontSize = (0.75 * (isNaN(bs) || bs <= 0 ? 1 : Math.min(1.6, Math.max(0.6, bs))) * ui) + 'rem';   // 气泡缩放 × 界面字号
             petApplyShopLook();   // 金色滤镜 + 帽子(积分商店)
             petClampToView();     // 体型改了也顺手收一次越界(看门狗判据见下)
@@ -338,7 +338,7 @@ window.NavPetBoot = function ($) {
         }
         // 越界回收：只有几乎整只在屏外（换显示器/缩放/改窗口）才回默认右下角；贴边半隐是刻意姿态，不拉回。
         function petClampToView() {
-            const size = parseInt(localStorage.getItem('navPetSize'), 10) || petTier().size;
+            const size = parseInt(window.navStorageGet('navPetSize'), 10) || petTier().size;
             const vh = Math.round(size * 0.5625);
             const W = window.innerWidth, H = window.innerHeight;
             const curX = parseFloat(pet.style.left) || 0;
@@ -397,7 +397,7 @@ window.NavPetBoot = function ($) {
                 next.style.filter = prev.style.filter;
                 next.style.transform = prev.style.transform || '';
             }
-            next.playbackRate = Math.min(2, Math.max(0.5, parseFloat(localStorage.getItem('navPetSpeed')) || 1));   // 播放速度
+            next.playbackRate = Math.min(2, Math.max(0.5, parseFloat(window.navStorageGet('navPetSpeed')) || 1));   // 播放速度
             pet.appendChild(next);
             video = next;
             if (prev) { prev.pause(); prev.remove(); }
@@ -433,8 +433,8 @@ window.NavPetBoot = function ($) {
                 const outY = Math.round(window.innerHeight * 0.55);
                 pet.style.left = outX + 'px';
                 pet.style.top = outY + 'px';
-                localStorage.setItem('navPetX', outX);
-                localStorage.setItem('navPetY', outY);
+                try { localStorage.setItem('navPetX', outX); } catch (e) {}
+                try { localStorage.setItem('navPetY', outY); } catch (e) {}
                 petSyncEdgeClass();
                 petSay('我出来啦~', 1800);
                 petSquash();
@@ -476,8 +476,8 @@ window.NavPetBoot = function ($) {
             const f = petFortuneOfDay();
             if (f.fresh) {   // 每天第一次点:今日运势(在线诗词优先)+ 彩蛋动画
                 try {
-                    const sf = JSON.parse(localStorage.getItem('navPetFortune') || 'null');
-                    if (sf) { sf.fresh = false; localStorage.setItem('navPetFortune', JSON.stringify(sf)); }
+                    const sf = JSON.parse(window.navStorageGet('navPetFortune') || 'null');
+                    if (sf) { sf.fresh = false; try { localStorage.setItem('navPetFortune', JSON.stringify(sf)); } catch (e) {} }
                 } catch (e) {}
                 petSay('🔮 抽签中…', 1500);
                 const showFortune = function(text, tail) {
@@ -537,12 +537,12 @@ window.NavPetBoot = function ($) {
         };
         let petTrail = [], petLastDownAt = 0, petSlingAnchor = null, petTiltG = null;
         function petHaptic(ms) {
-            if (localStorage.getItem('navPetHaptic') === '0' || !navigator.vibrate) return;
+            if (window.navStorageGet('navPetHaptic') === '0' || !navigator.vibrate) return;
             try { navigator.vibrate(ms || 10); } catch (e) {}
         }
         // 设备倾斜当重力:手机才有传感器,桌面保持竖直向下。默认关,localStorage navPetTilt=1 打开
         let petTiltHandler = null;
-        if (localStorage.getItem('navPetTilt') === '1' && window.DeviceOrientationEvent) {
+        if (window.navStorageGet('navPetTilt') === '1' && window.DeviceOrientationEvent) {
             petTiltHandler = function(ev) {
                 if (ev.gamma == null || ev.beta == null) return;
                 const gx = Math.max(-1, Math.min(1, ev.gamma / 45));
@@ -634,8 +634,8 @@ window.NavPetBoot = function ($) {
                     || performance.now() - startT > 12000;   // 兜底:别让极端参数把宠物永远挂在飞行里
                 if (atRest) {
                     delete pet.dataset.flying;
-                    localStorage.setItem('navPetX', Math.round(x));
-                    localStorage.setItem('navPetY', Math.round(y));
+                    try { localStorage.setItem('navPetX', Math.round(x)); } catch (e) {}
+                    try { localStorage.setItem('navPetY', Math.round(y)); } catch (e) {}
                     if (pet._petPlay) pet._petPlay('idle');
                     return;
                 }
@@ -788,8 +788,8 @@ window.NavPetBoot = function ($) {
             // 注意:位置可能恰好是 0(或负的吸附位),不能用 || 默认值
             const px = parseInt(pet.style.left, 10);
             const py = parseInt(pet.style.top, 10);
-            if (!isNaN(px)) localStorage.setItem('navPetX', px);
-            if (!isNaN(py)) localStorage.setItem('navPetY', py);
+            if (!isNaN(px)) try { localStorage.setItem('navPetX', px); } catch (e) {}
+            if (!isNaN(py)) try { localStorage.setItem('navPetY', py); } catch (e) {}
         };
         // 拖出窗口/切后台丢 mouseup、touchend 时兜底收尾,别让 grabbing 光标和跟屁虫监听卡死
         function petAbortDragOnLoss() {
@@ -855,14 +855,14 @@ window.NavPetBoot = function ($) {
     let petAudioCtx = null, petGestured = false;
     document.addEventListener('pointerdown', function() { petGestured = true; }, { once: true, capture: true });
     function petBeep(kind) {
-        if (localStorage.getItem('navPetSound') === '0' || !petGestured) return;   // 浏览器要求手势解锁音频
+        if (window.navStorageGet('navPetSound') === '0' || !petGestured) return;   // 浏览器要求手势解锁音频
         try {
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return;
             if (!petAudioCtx) petAudioCtx = new AC();
             const ctx = petAudioCtx;
             if (ctx.state !== 'running') { ctx.resume(); return; }   // 未解锁不排队,避免迟到爆音
-            const vol = Math.min(1, Math.max(0.05, parseFloat(localStorage.getItem('navPetSoundVol')) || 0.3)) * 0.4;
+            const vol = Math.min(1, Math.max(0.05, parseFloat(window.navStorageGet('navPetSoundVol')) || 0.3)) * 0.4;
             const tones = {
                 click: [[660, 0, .06]],
                 pickup: [[440, 0, .05], [660, .05, .05], [880, .1, .07]],
@@ -897,7 +897,7 @@ window.NavPetBoot = function ($) {
     let petBubbleT = null, petTypeT = null;
     // 开合音效(2026-10-25):弹窗/抽屉/下拉开合时轻微 whoosh;开关 navPetUiSound 默认关
     function petUiSound(kind) {
-        if (localStorage.getItem('navPetUiSound') !== '1' || !petGestured) return;
+        if (window.navStorageGet('navPetUiSound') !== '1' || !petGestured) return;
         try {
             const AC = window.AudioContext || window.webkitAudioContext;
             if (!AC) return;
@@ -913,7 +913,7 @@ window.NavPetBoot = function ($) {
             f.frequency.value = kind === 'open' ? 1400 : 900;   // 开=亮一点,关=闷一点
             f.Q.value = 1.1;
             const g = ctx.createGain();
-            g.gain.value = Math.min(1, Math.max(0.05, parseFloat(localStorage.getItem('navPetSoundVol')) || 0.3)) * 0.12;
+            g.gain.value = Math.min(1, Math.max(0.05, parseFloat(window.navStorageGet('navPetSoundVol')) || 0.3)) * 0.12;
             s.connect(f); f.connect(g); g.connect(ctx.destination);
             s.start();
         } catch (e) {}
@@ -923,7 +923,7 @@ window.NavPetBoot = function ($) {
     window.petLanternApply = petLanternApply;   // 节日灯笼(测试/调试取用)
     // 语音朗读(Web Speech API,免 key):开关 navPetSpeak,默认关;后台页不读;过滤 emoji 免得读出来怪怪的
     function petSpeak(text) {
-        if (localStorage.getItem('navPetSpeak') !== '1' || document.hidden) return;
+        if (window.navStorageGet('navPetSpeak') !== '1' || document.hidden) return;
         if (!('speechSynthesis' in window)) return;
         try {
             window.speechSynthesis.cancel();
@@ -954,7 +954,7 @@ window.NavPetBoot = function ($) {
         petNoiseKind = '';
     }
     function petNoiseStart(kind) {
-        if (localStorage.getItem('navPetSound') === '0') {
+        if (window.navStorageGet('navPetSound') === '0') {
             petSay('8bit 音效已关,去宠物设置里打开再听白噪音~', 3000);
             return false;
         }
@@ -981,7 +981,7 @@ window.NavPetBoot = function ($) {
         srcN.buffer = buf; srcN.loop = true;
         const filt = ctx.createBiquadFilter();
         const gain = ctx.createGain();
-        const base = Math.min(1, Math.max(0.05, parseFloat(localStorage.getItem('navPetSoundVol')) || 0.3)) * 0.12;
+        const base = Math.min(1, Math.max(0.05, parseFloat(window.navStorageGet('navPetSoundVol')) || 0.3)) * 0.12;
         if (kind === 'rain') {
             filt.type = 'bandpass'; filt.frequency.value = 2400; filt.Q.value = 0.6;
             gain.gain.value = base;
@@ -1129,7 +1129,7 @@ window.NavPetBoot = function ($) {
     function petWalk() {
         const pet = document.getElementById('navPet');
         if (!pet) return;
-        const size = parseInt(localStorage.getItem('navPetSize'), 10) || petTier().size;
+        const size = parseInt(window.navStorageGet('navPetSize'), 10) || petTier().size;
         const nx = Math.round(16 + Math.random() * Math.max(60, window.innerWidth - size - 32));
         const ny = Math.round(52 + Math.random() * Math.max(60, window.innerHeight - size - 110));
         petPlayByName(petPickAnim(PET_POOL.walk));
@@ -1144,8 +1144,8 @@ window.NavPetBoot = function ($) {
             const v = document.querySelector('#navPet .nav-pet-video');
             if (v) v.removeAttribute('loop');
             const px = parseInt(pet.style.left, 10), py = parseInt(pet.style.top, 10);
-            if (!isNaN(px)) localStorage.setItem('navPetX', px);
-            if (!isNaN(py)) localStorage.setItem('navPetY', py);
+            if (!isNaN(px)) try { localStorage.setItem('navPetX', px); } catch (e) {}
+            if (!isNaN(py)) try { localStorage.setItem('navPetY', py); } catch (e) {}
             petBeep('ding');
         }, 4600);
     }
@@ -1201,8 +1201,8 @@ window.NavPetBoot = function ($) {
                     petSay('💨 空钩…今天鱼不咬,改天再来', 3200);
                 }
                 const px = parseInt(pet.style.left, 10), py = parseInt(pet.style.top, 10);
-                if (!isNaN(px)) localStorage.setItem('navPetX', px);
-                if (!isNaN(py)) localStorage.setItem('navPetY', py);
+                if (!isNaN(px)) try { localStorage.setItem('navPetX', px); } catch (e) {}
+                if (!isNaN(py)) try { localStorage.setItem('navPetY', py); } catch (e) {}
                 petFishBusy = false;
             }, 2500 + Math.random() * 2500);
         }, 3600);
@@ -1333,7 +1333,7 @@ window.NavPetBoot = function ($) {
         $('#navToc').removeClass('drag-armed');
     }, true);
     // 闲置(默认 5 分钟,可被 navPetIdleSleepMs 覆盖)自动打盹:任何活动或点它即醒
-    function petIdleSleepMs() { return parseInt(localStorage.getItem('navPetIdleSleepMs'), 10) || 300000; }
+    function petIdleSleepMs() { return parseInt(window.navStorageGet('navPetIdleSleepMs'), 10) || 300000; }
     // 问候语:按时间段请安
     function petGreetText() {
         const h = new Date().getHours();
@@ -1351,7 +1351,7 @@ window.NavPetBoot = function ($) {
     }
     function petVitals() {
         let v = null;
-        try { v = JSON.parse(localStorage.getItem('navPetVitals') || 'null'); } catch (e) { v = null; }
+        try { v = JSON.parse(window.navStorageGet('navPetVitals') || 'null'); } catch (e) { v = null; }
         if (!v || typeof v.mood !== 'number') v = { mood: 80, energy: 80, bored: 20, t: Date.now() };
         const mins = Math.min(720, Math.max(0, (Date.now() - (v.t || Date.now())) / 60000));
         const cl = function(x) { return Math.max(0, Math.min(100, x)); };
@@ -1361,12 +1361,12 @@ window.NavPetBoot = function ($) {
         v.t = Date.now();
         return v;
     }
-    function petVitalsSave(v) { v.t = Date.now(); localStorage.setItem('navPetVitals', JSON.stringify(v)); }
+    function petVitalsSave(v) { v.t = Date.now(); try { localStorage.setItem('navPetVitals', JSON.stringify(v)); } catch (e) {} }
     function petBar(p) { const f = Math.round(Math.max(0, Math.min(100, p)) / 20); return '▰'.repeat(f) + '▱'.repeat(5 - f); }
     // ===== 签到与等级:互动攒积分,每 50 分升一级,升级庆祝 =====
     function petSignData() {
         let s = null;
-        try { s = JSON.parse(localStorage.getItem('navPetSign') || 'null'); } catch (e) { s = null; }
+        try { s = JSON.parse(window.navStorageGet('navPetSign') || 'null'); } catch (e) { s = null; }
         const today = navLocalDateStr();
         if (!s || typeof s.score !== 'number') s = { last: '', days: 0, score: 0 };
         if (s.last !== today) {
@@ -1432,7 +1432,7 @@ window.NavPetBoot = function ($) {
     function petFortuneOfDay() {
         const today = navLocalDateStr();
         let f = null;
-        try { f = JSON.parse(localStorage.getItem('navPetFortune') || 'null'); } catch (e) { f = null; }
+        try { f = JSON.parse(window.navStorageGet('navPetFortune') || 'null'); } catch (e) { f = null; }
         if (f && f.date === today) return f;
         const pick = PET_FORTUNES[Math.floor(Math.random() * PET_FORTUNES.length)];
         f = { date: today, text: pick[0], anim: pick[1], fresh: true };
@@ -1526,7 +1526,7 @@ window.NavPetBoot = function ($) {
         });
     }
     // 加载问候(有"欢迎新成员"标记则优先)+ 节日祝福 + 每日一次家底速报与主动推荐
-    if (localStorage.getItem('navPetGreet') !== '0') {
+    if (window.navStorageGet('navPetGreet') !== '0') {
         setTimeout(function() {
             if (!document.getElementById('navPet')) return;
             let welcome = null;
@@ -1559,16 +1559,16 @@ window.NavPetBoot = function ($) {
             const fest = PET_FESTIVALS[key] || petLunarFest(now);
             if (fest) petLanternApply();   // 是节日:分类标题挂灯笼(先挂,祝福一天一次)
             if (!fest) return;
-            if (localStorage.getItem('navPetFestDay') === today2) return;
-            localStorage.setItem('navPetFestDay', today2);
+            if (window.navStorageGet('navPetFestDay') === today2) return;
+            try { localStorage.setItem('navPetFestDay', today2); } catch (e) {}
             petSay('🎉 ' + fest[0], 4000);
             petPlayByName(fest[1]);
             petBeep('greet');
         }, 4500);
         setTimeout(function() {
             const today = navLocalDateStr();
-            if (!document.getElementById('navPet') || localStorage.getItem('navPetDayDone') === today) return;
-            localStorage.setItem('navPetDayDone', today);
+            if (!document.getElementById('navPet') || window.navStorageGet('navPetDayDone') === today) return;
+            try { localStorage.setItem('navPetDayDone', today); } catch (e) {}
             const sites = document.querySelectorAll('.nav-hub [data-site-item]').length;
             const stars = navLsGet('navStars').filter(Boolean).length;
             const clicks = navLsGet('navRecent').reduce(function(a, x) { return a + (x.n || 0); }, 0);
@@ -1699,7 +1699,7 @@ window.NavPetBoot = function ($) {
         petMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
         petMenu.style.top = Math.max(48, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
         const wi = document.getElementById('navPetWhisperItem');
-        if (wi) wi.textContent = localStorage.getItem('navPetWhisper') === '0' ? '💬 碎碎念：已关' : '🔕 碎碎念：开';
+        if (wi) wi.textContent = window.navStorageGet('navPetWhisper') === '0' ? '💬 碎碎念：已关' : '🔕 碎碎念：开';
         const bi = document.getElementById('navPetBalanceItem');
         if (bi) bi.style.display = (window.NavPetAi && window.NavPetAi.isReady && window.NavPetAi.isReady()) ? '' : 'none';   // 未接 AI 直接不显示(用户要求)
         const nw = document.getElementById('navPetNoiseWave'), nr = document.getElementById('navPetNoiseRain');
@@ -1867,13 +1867,13 @@ window.NavPetBoot = function ($) {
             if (pet) {
                 const hy = Math.round(window.innerHeight * 0.72);
                 pet.style.left = '28px'; pet.style.top = hy + 'px';
-                localStorage.setItem('navPetX', 28); localStorage.setItem('navPetY', hy);
+                try { localStorage.setItem('navPetX', 28); } catch (e) {} try { localStorage.setItem('navPetY', hy); } catch (e) {}
                 petSay('回家咯~', 1800);
                 petBeep('ding');
             }
         } else if (action === 'whisper') {
-            const off = localStorage.getItem('navPetWhisper') === '0';
-            localStorage.setItem('navPetWhisper', off ? '1' : '0');
+            const off = window.navStorageGet('navPetWhisper') === '0';
+            try { localStorage.setItem('navPetWhisper', off ? '1' : '0'); } catch (e) {}
             petSay(off ? '好耶,我又可以说话啦' : '好吧,我闭嘴', 2000);
         } else if (action === 'off') {
             const cb = document.getElementById('setPetOn');
@@ -1891,13 +1891,13 @@ window.NavPetBoot = function ($) {
     ];
     function petShopData() {
         let s = null;
-        try { s = JSON.parse(localStorage.getItem('navPetShop') || 'null'); } catch (e) { s = null; }
+        try { s = JSON.parse(window.navStorageGet('navPetShop') || 'null'); } catch (e) { s = null; }
         if (!s || typeof s !== 'object') s = {spent: 0, gold: false, hats: [], rare: false};
         if (typeof s.spent !== 'number') s.spent = 0;
         if (!Array.isArray(s.hats)) s.hats = [];
         return s;
     }
-    function petShopSave(s) { localStorage.setItem('navPetShop', JSON.stringify(s)); }
+    function petShopSave(s) { try { localStorage.setItem('navPetShop', JSON.stringify(s)); } catch (e) {} }
     function petShopAfford() { return Math.max(0, petSignData().score - petShopData().spent); }
     function petShopOwned(s, key) {
         if (key === 'gold') return !!s.gold;
@@ -1911,7 +1911,7 @@ window.NavPetBoot = function ($) {
         const video = pet.querySelector('.nav-pet-video');
         if (video) video.style.filter = petShopData().gold ? 'sepia(.45) saturate(1.55) hue-rotate(-12deg) brightness(1.06)' : '';
         let hat = pet.querySelector('.nav-pet-hat');
-        const emoji = localStorage.getItem('navPetHat') || '';
+        const emoji = window.navStorageGet('navPetHat') || '';
         if (emoji && !hat) {
             hat = document.createElement('span');
             hat.className = 'nav-pet-hat';
@@ -1928,7 +1928,7 @@ window.NavPetBoot = function ($) {
             const owned = petShopOwned(s, it.key);
             let op;
             if (it.kind === 'hat') {
-                const equipped = (localStorage.getItem('navPetHat') || '') === it.key.slice(4);
+                const equipped = (window.navStorageGet('navPetHat') || '') === it.key.slice(4);
                 op = owned
                     ? '<button class="btn btn-sm ' + (equipped ? 'btn-success' : 'btn-outline-success') + ' py-0 px-2" data-shop-equip="' + i + '">' + (equipped ? '戴着' : '戴上') + '</button>'
                     : '<button class="btn btn-sm btn-primary py-0 px-2" data-shop-buy="' + i + '">买 ' + it.price + '</button>';
@@ -1992,9 +1992,9 @@ window.NavPetBoot = function ($) {
         if (!petShopOwned(s, it.key)) return;
         if (it.kind === 'hat') {
             const emoji = it.key.slice(4);
-            localStorage.setItem('navPetHat', (localStorage.getItem('navPetHat') || '') === emoji ? '' : emoji);
+            try { localStorage.setItem('navPetHat', (window.navStorageGet('navPetHat') || '') === emoji ? '' : emoji); } catch (e) {}
             petApplyShopLook();
-            petSay(localStorage.getItem('navPetHat') ? '好看吗?这是我新买的帽子~' : '帽子摘下来了', 2200);
+            petSay(window.navStorageGet('navPetHat') ? '好看吗?这是我新买的帽子~' : '帽子摘下来了', 2200);
         } else {
             s[it.key] = fromBuy ? true : !s[it.key];   // 购买路径:直接启用;点按路径:开关切换
             petShopSave(s);
@@ -2044,6 +2044,8 @@ window.NavPetBoot = function ($) {
     // 兼容层读到这两个标记后:不释放 max-width,拖拽时整窗留在视口内。
     petSetModal.setAttribute('data-keep-max-width', '1');
     petSetModal.setAttribute('data-keep-in-viewport', '1');
+    // 设置窗用自带的 .nav-pet-resize-grip 调宽度；别再让 nav-modal-move 在同一个角叠一个 .nav-resize-corner(2026-12-26)
+    petSetModal.setAttribute('data-no-resize', '1');
     petSetModal.innerHTML =
         '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
         '<div class="modal-header"><h6 class="modal-title">宠物设置</h6>' +
@@ -2231,6 +2233,8 @@ window.NavPetBoot = function ($) {
         grip.title = '拖动调整设置窗口宽度';
         grip.setAttribute('aria-label', '拖动调整设置窗口宽度');
         dialog.appendChild(grip);
+        let gripCleanup = null;
+        petSetModal.addEventListener('hide.bs.modal', function () { if (gripCleanup) gripCleanup(); });
         grip.addEventListener('pointerdown', function(ev) {
             if (ev.pointerType === 'mouse' && ev.button !== 0) return;
             ev.preventDefault();
@@ -2241,12 +2245,13 @@ window.NavPetBoot = function ($) {
             const cap = dialogCap();
             let done = false;
             function move(e) {
-                if (pid != null && e.pointerId !== pid) return;
+                if (done || (pid != null && e.pointerId !== pid)) return;
                 dialog.style.width = Math.min(cap.w, Math.max(320, rect.width + e.clientX - sx)) + 'px';
             }
             function cleanup() {
                 if (done) return;
                 done = true;
+                if (gripCleanup === cleanup) gripCleanup = null;
                 document.removeEventListener('pointermove', move);
                 document.removeEventListener('pointerup', up);
                 document.removeEventListener('pointercancel', up);
@@ -2259,9 +2264,11 @@ window.NavPetBoot = function ($) {
                 cleanup();
             }
             function onVisibility() { if (document.hidden) cleanup(); }
+            gripCleanup = cleanup;
             document.addEventListener('pointermove', move);
             document.addEventListener('pointerup', up);
             document.addEventListener('pointercancel', up);
+            grip.addEventListener('lostpointercapture', up);
             window.addEventListener('blur', cleanup);
             document.addEventListener('visibilitychange', onVisibility);
             if (grip.setPointerCapture) {
@@ -2272,7 +2279,7 @@ window.NavPetBoot = function ($) {
     // 页签记忆：恢复到上次所在页；用 dispatch click 走垫片切换逻辑，并补 aria-selected。
     function petSetTabRestore() {
         let want = '';
-        try { want = localStorage.getItem('navPetSetTab') || ''; } catch (e) { want = ''; }
+        try { want = window.navStorageGet('navPetSetTab') || ''; } catch (e) { want = ''; }
         const btn = want ? petSetModal.querySelector('[data-bs-target="' + want + '"]') : null;
         if (btn && !btn.classList.contains('active')) btn.dispatchEvent(new MouseEvent('click', { bubbles: true }));
     }
@@ -2312,13 +2319,13 @@ window.NavPetBoot = function ($) {
     const petChatCopyCk = petSetModal.querySelector('#navPetChatCopyCk');
     const petUiScaleV = petSetModal.querySelector('#navPetUiScaleV');
     function petUiScaleSync() {
-        const cur = localStorage.getItem('navPetUiScale') || 'auto';
+        const cur = window.navStorageGet('navPetUiScale') || 'auto';
         petUiScaleSel.value = cur;
         const eff = Math.round(petUiScale() * 100);
         petUiScaleV.textContent = cur === 'auto' ? ('自动 · ' + eff + '%') : (eff + '%');
     }
     petUiScaleSel.addEventListener('change', function() {
-        localStorage.setItem('navPetUiScale', petUiScaleSel.value);
+        try { localStorage.setItem('navPetUiScale', petUiScaleSel.value); } catch (e) {}
         petUiScaleSync();
         petApplyUiScale();   // 没挂载也要把 CSS 变量对齐(下次挂载直接用)
         const petNow = document.getElementById('navPet');
@@ -2331,7 +2338,7 @@ window.NavPetBoot = function ($) {
     // 省市两连选(数据来自 china-cities.js):选中即存 城市+经纬度,天气直接连线不查地名
     function petCitySelSync() {
         const provs = window.PET_CN_CITIES || {};
-        const curCity = (localStorage.getItem('navPetCity') || '广州').trim() || '广州';
+        const curCity = (window.navStorageGet('navPetCity') || '广州').trim() || '广州';
         let curProv = '';
         Object.keys(provs).forEach(function(pname) {
             if (provs[pname].some(function(c) { return c[0] === curCity; })) curProv = pname;
@@ -2356,11 +2363,11 @@ window.NavPetBoot = function ($) {
     petCitySel.addEventListener('change', function() {
         const parts = (petCitySel.value || '').split('|');
         if (parts.length < 3) return;   // (列表外城市) 占位,不动
-        localStorage.setItem('navPetCity', parts[0]);
-        localStorage.setItem('navPetCityLat', parts[1]);
-        localStorage.setItem('navPetCityLon', parts[2]);
-        localStorage.setItem('navPetCitySrc', 'picker');
-        localStorage.setItem('navPetGeoAt', String(Date.now()));
+        try { localStorage.setItem('navPetCity', parts[0]); } catch (e) {}
+        try { localStorage.setItem('navPetCityLat', parts[1]); } catch (e) {}
+        try { localStorage.setItem('navPetCityLon', parts[2]); } catch (e) {}
+        try { localStorage.setItem('navPetCitySrc', 'picker'); } catch (e) {}
+        try { localStorage.setItem('navPetGeoAt', String(Date.now())); } catch (e) {}
         petCityIn.value = parts[0];
     });
     const petSpeedR = petSetModal.querySelector('#navPetSpeedR');
@@ -2394,92 +2401,92 @@ window.NavPetBoot = function ($) {
         if (e.target && e.target.matches && e.target.matches('input[type="range"]')) petRangeFill(e.target);
     });
     function petSettingsSync() {
-        const size = parseInt(localStorage.getItem('navPetSize'), 10) || petTier().size;
-        const op = parseFloat(localStorage.getItem('navPetOpacity'));
+        const size = parseInt(window.navStorageGet('navPetSize'), 10) || petTier().size;
+        const op = parseFloat(window.navStorageGet('navPetOpacity'));
         const opPct = Math.round((isNaN(op) ? 1 : op) * 100);
-        const bs = Math.round((parseFloat(localStorage.getItem('navPetBubbleScale')) || 1) * 100);
+        const bs = Math.round((parseFloat(window.navStorageGet('navPetBubbleScale')) || 1) * 100);
         petSizeR.value = size; petSizeV.textContent = size + 'px';
         petOpR.value = opPct; petOpV.textContent = opPct + '%';
         petBubbleR.value = bs; petBubbleV.textContent = bs + '%';
-        const mins = parseInt(localStorage.getItem('navPetWhisperMin'), 10);
+        const mins = parseInt(window.navStorageGet('navPetWhisperMin'), 10);
         petWsSel.value = String(isNaN(mins) ? 5 : mins);
-        petSoundCk.checked = localStorage.getItem('navPetSound') !== '0';
-        const vol = Math.round(Math.min(1, Math.max(0.05, parseFloat(localStorage.getItem('navPetSoundVol')) || 0.3)) * 100);
+        petSoundCk.checked = window.navStorageGet('navPetSound') !== '0';
+        const vol = Math.round(Math.min(1, Math.max(0.05, parseFloat(window.navStorageGet('navPetSoundVol')) || 0.3)) * 100);
         petVolR.value = vol; petVolV.textContent = vol + '%';
-        petGreetCk.checked = localStorage.getItem('navPetGreet') !== '0';
-        petChimeCk.checked = localStorage.getItem('navPetChime') !== '0';
-        petNotifyCk.checked = localStorage.getItem('navPetNotify') === '1';
-        petSpeakCk.checked = localStorage.getItem('navPetSpeak') === '1';
-        petUiSoundCk.checked = localStorage.getItem('navPetUiSound') === '1';
+        petGreetCk.checked = window.navStorageGet('navPetGreet') !== '0';
+        petChimeCk.checked = window.navStorageGet('navPetChime') !== '0';
+        petNotifyCk.checked = window.navStorageGet('navPetNotify') === '1';
+        petSpeakCk.checked = window.navStorageGet('navPetSpeak') === '1';
+        petUiSoundCk.checked = window.navStorageGet('navPetUiSound') === '1';
         // 聊天窗口的两个渲染开关:思考详情默认显示,复制按钮默认不显示(2026-11-19)
-        petChatReasoningCk.checked = localStorage.getItem('navPetChatReasoning') !== '0';
-        petChatCopyCk.checked = localStorage.getItem('navPetChatCopy') === '1';
+        petChatReasoningCk.checked = window.navStorageGet('navPetChatReasoning') !== '0';
+        petChatCopyCk.checked = window.navStorageGet('navPetChatCopy') === '1';
         // 碎碎念走 AI 是本机开关,跟着 localStorage 回填(2026-11-19 从 AI 接口弹窗搬来)
         const petWhisperOn = petSetModal.querySelector('#petAiWhisperOn');
-        if (petWhisperOn) petWhisperOn.checked = localStorage.getItem('navPetAiWhisper') === '1';
-        petCityIn.value = localStorage.getItem('navPetCity') || '广州';
+        if (petWhisperOn) petWhisperOn.checked = window.navStorageGet('navPetAiWhisper') === '1';
+        petCityIn.value = window.navStorageGet('navPetCity') || '广州';
         if (window.PET_CN_CITIES) petCitySelSync();
         petUiScaleSync();
-        const spd = Math.round((parseFloat(localStorage.getItem('navPetSpeed')) || 1) * 100);
+        const spd = Math.round((parseFloat(window.navStorageGet('navPetSpeed')) || 1) * 100);
         petSpeedR.value = spd; petSpeedV.textContent = (spd / 100).toFixed(1) + 'x';
-        petToneSel.value = localStorage.getItem('navPetTone') || 'std';
-        petCalmCk.checked = localStorage.getItem('navPetCalm') === '1';
-        petWalkSel.value = localStorage.getItem('navPetAutoWalk') || '0';
-        petIdleSel.value = localStorage.getItem('navPetIdleMin') || '3';
+        petToneSel.value = window.navStorageGet('navPetTone') || 'std';
+        petCalmCk.checked = window.navStorageGet('navPetCalm') === '1';
+        petWalkSel.value = window.navStorageGet('navPetAutoWalk') || '0';
+        petIdleSel.value = window.navStorageGet('navPetIdleMin') || '3';
         let ip = null;
-        try { ip = JSON.parse(localStorage.getItem('navPetIdlePools') || 'null'); } catch (e) { ip = null; }
+        try { ip = JSON.parse(window.navStorageGet('navPetIdlePools') || 'null'); } catch (e) { ip = null; }
         if (!Array.isArray(ip)) ip = ['idle', 'play'];
         Object.keys(petIpCks).forEach(function(k) { petIpCks[k].checked = ip.indexOf(k) >= 0; });
         petRangeFills();
     }
     petSizeR.addEventListener('input', function() {
         petSizeV.textContent = petSizeR.value + 'px';
-        localStorage.setItem('navPetSize', petSizeR.value);
+        try { localStorage.setItem('navPetSize', petSizeR.value); } catch (e) {}
         const pet = document.getElementById('navPet');
         if (pet && pet._petApplyLook) pet._petApplyLook();   // 实时预览
     });
     petOpR.addEventListener('input', function() {
         petOpV.textContent = petOpR.value + '%';
-        localStorage.setItem('navPetOpacity', String(petOpR.value / 100));
+        try { localStorage.setItem('navPetOpacity', String(petOpR.value / 100)); } catch (e) {}
         const pet = document.getElementById('navPet');
         if (pet && pet._petApplyLook) pet._petApplyLook();
     });
     petWsSel.addEventListener('change', function() {
-        localStorage.setItem('navPetWhisperMin', petWsSel.value);
+        try { localStorage.setItem('navPetWhisperMin', petWsSel.value); } catch (e) {}
     });
     petSoundCk.addEventListener('change', function() {
-        localStorage.setItem('navPetSound', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetSound', this.checked ? '1' : '0'); } catch (e) {}
         if (this.checked) petBeep('click');   // 开启即试听
     });
     petVolR.addEventListener('input', function() {
         petVolV.textContent = petVolR.value + '%';
-        localStorage.setItem('navPetSoundVol', String(petVolR.value / 100));
+        try { localStorage.setItem('navPetSoundVol', String(petVolR.value / 100)); } catch (e) {}
     });
     petVolR.addEventListener('change', function() { petBeep('pop'); });   // 松手试听
     petGreetCk.addEventListener('change', function() {
-        localStorage.setItem('navPetGreet', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetGreet', this.checked ? '1' : '0'); } catch (e) {}
     });
     petChimeCk.addEventListener('change', function() {
-        localStorage.setItem('navPetChime', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetChime', this.checked ? '1' : '0'); } catch (e) {}
     });
     petNotifyCk.addEventListener('change', function() {
-        localStorage.setItem('navPetNotify', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetNotify', this.checked ? '1' : '0'); } catch (e) {}
         if (this.checked && window.Notification && Notification.permission === 'default') Notification.requestPermission();
     });
     petSpeakCk.addEventListener('change', function() {
-        localStorage.setItem('navPetSpeak', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetSpeak', this.checked ? '1' : '0'); } catch (e) {}
         if (!this.checked && 'speechSynthesis' in window) window.speechSynthesis.cancel();
     });
     petUiSoundCk.addEventListener('change', function() {
-        localStorage.setItem('navPetUiSound', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetUiSound', this.checked ? '1' : '0'); } catch (e) {}
     });
     // 聊天窗口:两个开关都是即时生效的,改完重绘一次消息列表(窗口没建时 petChatRender 直接 return)
     petChatReasoningCk.addEventListener('change', function() {
-        localStorage.setItem('navPetChatReasoning', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetChatReasoning', this.checked ? '1' : '0'); } catch (e) {}
         navPetAiCall('petChatRender');
     });
     petChatCopyCk.addEventListener('change', function() {
-        localStorage.setItem('navPetChatCopy', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetChatCopy', this.checked ? '1' : '0'); } catch (e) {}
         navPetAiCall('petChatRender');
     });
     // 人设/记忆/桌宠模型搬到本页签(2026-11-19 用户要求):打开设置时从服务端回填,
@@ -2496,7 +2503,7 @@ window.NavPetBoot = function ($) {
             if (mp && document.activeElement !== mp) mp.value = gc.modelPet || '';
             return;
         }
-        fetch(PET_AI_URLS.config, {headers: {'Accept': 'application/json'}})
+        window.navFetchTimeout(PET_AI_URLS.config, {headers: {'Accept': 'application/json'}}, 15000)
             .then(function(res) { return res.json(); })
             .then(function(d) {
                 if (!d || d.status !== 'ok') return;
@@ -2586,50 +2593,50 @@ window.NavPetBoot = function ($) {
     });
     petBubbleR.addEventListener('input', function() {
         petBubbleV.textContent = petBubbleR.value + '%';
-        localStorage.setItem('navPetBubbleScale', String(petBubbleR.value / 100));
+        try { localStorage.setItem('navPetBubbleScale', String(petBubbleR.value / 100)); } catch (e) {}
         const pet = document.getElementById('navPet');
         if (pet && pet._petApplyLook) pet._petApplyLook();   // 实时预览
     });
     petCityIn.addEventListener('change', function() {
         const v = this.value.trim();
-        if (v) localStorage.setItem('navPetCity', v);
-        else localStorage.removeItem('navPetCity');
-        localStorage.removeItem('navPetCityLat');   // 手动输入走地名解析,别让旧经纬度抢线
-        localStorage.removeItem('navPetCityLon');
-        localStorage.removeItem('navPetCitySrc');
-        localStorage.removeItem('navPetGeoAt');
+        if (v) try { localStorage.setItem('navPetCity', v); } catch (e) {}
+        else { try { localStorage.removeItem('navPetCity'); } catch (e) {} }
+        try { localStorage.removeItem('navPetCityLat'); } catch (e) {}   // 手动输入走地名解析,别让旧经纬度抢线
+        try { localStorage.removeItem('navPetCityLon'); } catch (e) {}
+        try { localStorage.removeItem('navPetCitySrc'); } catch (e) {}
+        try { localStorage.removeItem('navPetGeoAt'); } catch (e) {}
     });
     petSpeedR.addEventListener('input', function() {
         petSpeedV.textContent = (petSpeedR.value / 100).toFixed(1) + 'x';
-        localStorage.setItem('navPetSpeed', String(petSpeedR.value / 100));
+        try { localStorage.setItem('navPetSpeed', String(petSpeedR.value / 100)); } catch (e) {}
         const video = document.querySelector('#navPet .nav-pet-video');   // 当前动画立即生效
         if (video) video.playbackRate = petSpeedR.value / 100;
     });
     petToneSel.addEventListener('change', function() {
-        localStorage.setItem('navPetTone', petToneSel.value);
+        try { localStorage.setItem('navPetTone', petToneSel.value); } catch (e) {}
     });
     petCalmCk.addEventListener('change', function() {
-        localStorage.setItem('navPetCalm', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetCalm', this.checked ? '1' : '0'); } catch (e) {}
         const pet = document.getElementById('navPet');
         if (pet && pet._petApplyLook) pet._petApplyLook();
     });
     petWalkSel.addEventListener('change', function() {
-        localStorage.setItem('navPetAutoWalk', petWalkSel.value);
+        try { localStorage.setItem('navPetAutoWalk', petWalkSel.value); } catch (e) {}
     });
     petIdleSel.addEventListener('change', function() {
-        localStorage.setItem('navPetIdleMin', petIdleSel.value);
+        try { localStorage.setItem('navPetIdleMin', petIdleSel.value); } catch (e) {}
     });
     Object.keys(petIpCks).forEach(function(k) {
         petIpCks[k].addEventListener('change', function() {
             const keys = Object.keys(petIpCks).filter(function(x) { return petIpCks[x].checked; });
-            localStorage.setItem('navPetIdlePools', JSON.stringify(keys));
+            try { localStorage.setItem('navPetIdlePools', JSON.stringify(keys)); } catch (e) {}
         });
     });
     petSetModal.querySelector('#navPetLookReset').addEventListener('click', function() {
         ['navPetSize', 'navPetOpacity', 'navPetBubbleScale', 'navPetSound', 'navPetSoundVol', 'navPetGreet', 'navPetCity', 'navPetSuggestDay',
          'navPetSpeed', 'navPetTone', 'navPetCalm', 'navPetAutoWalk', 'navPetIdleMin', 'navPetIdlePools', 'navPetVitals', 'navPetFestDay', 'navPetChime', 'navPetNotify', 'navPetSpeak', 'navPetHat', 'navPetShop', 'navPetUiSound', 'navPetCityLat', 'navPetCityLon', 'navPetChatReasoning', 'navPetChatCopy',
          'navPetUiScale', 'navPetWhisper', 'navPetWhisperMin', 'navPetIdleSleepMs', 'navPetHaptic', 'navPetTilt', 'navPetAiWhisper', 'navPetCitySrc', 'navPetGeoAt'].forEach(function(k) {
-            localStorage.removeItem(k);
+            try { localStorage.removeItem(k); } catch (e) {}
         });
         petApplyUiScale();
         const pet = document.getElementById('navPet');
@@ -2667,12 +2674,12 @@ window.NavPetBoot = function ($) {
     // 60 秒心跳:闲置换动作(间隔/来源/语气可配)、自动散步、碎碎念、饿了讨食
     let petTickMins = 0, petLastHour = new Date().getHours();
     function petToneMult() {
-        const t = localStorage.getItem('navPetTone');
+        const t = window.navStorageGet('navPetTone');
         return t === 'quiet' ? 2 : (t === 'lively' ? 0.5 : 1);
     }
     function petIdlePoolNames() {
         let keys = null;
-        try { keys = JSON.parse(localStorage.getItem('navPetIdlePools') || 'null'); } catch (e) { keys = null; }
+        try { keys = JSON.parse(window.navStorageGet('navPetIdlePools') || 'null'); } catch (e) { keys = null; }
         if (!Array.isArray(keys) || !keys.length) keys = ['idle', 'play'];
         const unlocked = petIdleUnlocked();
         keys = keys.filter(function(k) { return unlocked.indexOf(k) !== -1; });   // 未进化的池不参与闲置轮换(点播仍可)
@@ -2694,7 +2701,7 @@ window.NavPetBoot = function ($) {
         if (nowH !== petLastHour) {
             petLastHour = nowH;
             const idlePet0 = document.getElementById('navPet');
-            if (localStorage.getItem('navPetChime') !== '0' && localStorage.getItem('navPetTone') !== 'quiet'
+            if (window.navStorageGet('navPetChime') !== '0' && window.navStorageGet('navPetTone') !== 'quiet'
                 && idlePet0 && !idlePet0.dataset.manualSleep) {
                 petSay('⏰ 现在 ' + nowH + ' 点啦', 2600);
                 petBeep('greet');
@@ -2706,21 +2713,21 @@ window.NavPetBoot = function ($) {
             petSleep(true);   // 自动打盹也走三段(睡下 → 循环),不动手动标记,一动就醒
             return;           // 本分钟到此为止:后面的闲置点播/散步会立刻把它叫醒,打盹白打
         }
-        const idleGap = Math.max(1, Math.round((parseInt(localStorage.getItem('navPetIdleMin'), 10) || 3) * petToneMult()));
+        const idleGap = Math.max(1, Math.round((parseInt(window.navStorageGet('navPetIdleMin'), 10) || 3) * petToneMult()));
         if (petTickMins % idleGap === 0) {
             const names = petIdlePoolNames();
             petPlayByName(names[Math.floor(Math.random() * names.length)]);
         }
-        const walkGap = parseInt(localStorage.getItem('navPetAutoWalk'), 10) || 0;
+        const walkGap = parseInt(window.navStorageGet('navPetAutoWalk'), 10) || 0;
         if (walkGap > 0 && petTickMins % walkGap === 0) petWalk();   // 自动散步(允许行走)
-        if (localStorage.getItem('navPetWhisper') !== '0') {
-            const mins = parseInt(localStorage.getItem('navPetWhisperMin'), 10);
+        if (window.navStorageGet('navPetWhisper') !== '0') {
+            const mins = parseInt(window.navStorageGet('navPetWhisperMin'), 10);
             const v = petVitals();
             if (v.energy < 15 && Math.random() < 0.4) petSay('肚子空空…喂喂我吧~', 2600);   // 饿了讨食
             else if (mins !== 0) {   // 宠物设置里选了「关闭」(0)就彻底不念;旧代码 max(1,0)=1 反而每分钟念
                 const freq = Math.max(1, Math.round((isNaN(mins) ? 5 : mins) * petToneMult()));
                 if (petTickMins % freq === 0) {
-                    if (localStorage.getItem('navPetAiWhisper') === '1') navPetAiCall('petAiWhisper');   // AI 碎碎念(失败静默回落本地)
+                    if (window.navStorageGet('navPetAiWhisper') === '1') navPetAiCall('petAiWhisper');   // AI 碎碎念(失败静默回落本地)
                     else petSay();
                 }
             }
@@ -2730,7 +2737,7 @@ window.NavPetBoot = function ($) {
         if (!ev.persisted) clearInterval(petMainTimer);
     });
     $('#setPetOn').on('change', function() {
-        localStorage.setItem('navPetOn', this.checked ? '1' : '0');
+        try { localStorage.setItem('navPetOn', this.checked ? '1' : '0'); } catch (e) {}
         navPetMount();
         navPetSyncToggle();
         showToast(this.checked ? '桌宠回来啦' : '桌宠已收起(设置里随时叫回来)');

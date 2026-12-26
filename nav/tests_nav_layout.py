@@ -622,7 +622,7 @@ class NavNoNativeDialogsTests(SimpleTestCase):
         self.assertGreaterEqual(len(JS_FILES), 8)
 
     def test_nav_confirm_layer_defined_and_public(self):
-        """页内确认层:自制 fixed 遮罩(压过弹窗 1055 与 toast 1090)、默认焦点在「取消」、
+        """页内确认层:自制 fixed 遮罩(z-index 2300,压过弹窗叠层、toast 2050 与 tooltip 2200)、默认焦点在「取消」、
         Esc 与点遮罩都算取消、文案走 textContent、减少动效下不做动画。"""
         page = _page()
         for marker in ('function navConfirm(',
@@ -636,7 +636,7 @@ class NavNoNativeDialogsTests(SimpleTestCase):
                        'if (event.target === back) finish(false)',  # 点遮罩 = 取消
                        'previous.focus();',                         # 关闭后焦点还给触发它的按钮
                        'nav-confirm-back',
-                       'z-index: 1100',
+                       'z-index: 2300',
                        'prefers-reduced-motion'):
             self.assertIn(marker, page, 'navConfirm 层少了这一块:' + marker)
         self.assertNotIn('innerHTML', slice_between(page, 'function navConfirm(', 'window.navConfirm = navConfirm;'))

@@ -547,8 +547,8 @@ class PetChatThinkTests(SimpleTestCase):
         for frag in (
                 '#petPaneChat', '💬 聊天',
                 'id="navPetChatReasoningCk"', 'id="navPetChatCopyCk"',
-                "localStorage.getItem('navPetChatReasoning') !== '0'",
-                "localStorage.getItem('navPetChatCopy') === '1'",
+                "window.navStorageGet('navPetChatReasoning') !== '0'",
+                "window.navStorageGet('navPetChatCopy') === '1'",
                 'const showReasoning', 'const showCopy',
                 "localStorage.setItem('navPetChatReasoning'",
                 "localStorage.setItem('navPetChatCopy'",
@@ -1572,7 +1572,7 @@ class NavPetWeatherSourceTests(SimpleTestCase):
                      'const PET_WX_STALE_MS = 12 * 3600000;',
                      'const PET_WX_CACHE_MAX = 6;',
                      'let petWxInflight = {};',
-                     'localStorage.getItem(PET_WX_LS)',
+                     'window.navStorageGet(PET_WX_LS)',
                      'localStorage.setItem(PET_WX_LS, JSON.stringify(m))',
                      'for (let i = PET_WX_CACHE_MAX; i < keys.length; i++) delete m[keys[i]];'):
             self.assertIn(frag, block)
@@ -1757,7 +1757,7 @@ class PetHiddenBugRegressionTests(SimpleTestCase):
     def test_heartbeat_auto_sleep_returns_and_manual_city_wins_over_ip(self):
         self.assertIn('petSleep(true);   // 自动打盹也走三段(睡下 → 循环),不动手动标记,一动就醒\n            return;', self.js)
         w = self._slice('function petWeather() {', '// ===== 页面状态联动')
-        self.assertIn("const namedCity = (localStorage.getItem('navPetCity') || '').trim();", w)
+        self.assertIn("const namedCity = (window.navStorageGet('navPetCity') || '').trim();", w)
         self.assertLess(w.index('petWeatherByCity(namedCity)'), w.index('petLocateByIp()'))
 
     def test_chat_inputs_ignore_ime_and_quick_search_state_resets(self):
@@ -2046,7 +2046,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn('function petWxCardSetView(v)', b)
         self.assertIn("if (['daily', 'hourly', 'sun'].indexOf(v) < 0) v = 'daily';", b)
         self.assertIn('localStorage.setItem(PET_WX_VIEW_LS, v);', b)
-        self.assertIn("const lastView = localStorage.getItem(PET_WX_VIEW_LS);", b)
+        self.assertIn("const lastView = window.navStorageGet(PET_WX_VIEW_LS);", b)
         self.assertIn("petWxCardSetView(b.getAttribute('data-wx-view'))", b)
         self.assertIn('petWxCardSetView(order[i]);', b)
         self.assertNotIn('petWxCardView = b.getAttribute', b)
@@ -2065,7 +2065,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn("id: 'pet-weather'", cmd)
         self.assertIn("icon: 'fa-cloud-sun'", cmd)
         self.assertIn("title: '查看天气'", cmd)
-        self.assertIn("when: function () { return window.navPetWanted ? window.navPetWanted() : localStorage.getItem('navPetOn') !== '0'; }", cmd)
+        self.assertIn("when: function () { return window.navPetWanted ? window.navPetWanted() : window.navStorageGet('navPetOn') !== '0'; }", cmd)
         self.assertIn('run: function () { petWeather(); petWeatherCardOpen(); }', cmd)
         self.assertIn('if (petCmdTries++ < 12) setTimeout(petRegisterCommands, 400);', cmd)
         self.assertIn('petRegisterCommands();', cmd)
@@ -2103,7 +2103,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn('b.tabIndex = on ? 0 : -1;', b)
         self.assertIn("let petWxCardErr = '';", b)
         self.assertIn("petWxCardErr = '天气暂时取不到，检查网络后点右上角 ↻ 再试一次。';", b)
-        self.assertIn('petWxCardErr || (ctx.saved || localStorage.getItem(\'navPetCity\')', b)
+        self.assertIn('petWxCardErr || (ctx.saved || window.navStorageGet(\'navPetCity\')', b)
         # 声明 + 打开卡片 + 每次发起拉取:三处把旧错误清掉
         self.assertEqual(3, b.count("petWxCardErr = '';"))
         # 模块说明跟上现状(不再写“只暴露四个函数”,列出 forecast_cached / sun_times)
@@ -2155,7 +2155,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         w = slice_between(js, '// ===== 气象预警主动播报(2026-12-18 P14)=====', '// 每日英语:服务端接口')
         for frag in ('function petWxAlarmMapRead()', 'function petWxAlarmRead(key)', 'function petWxAlarmWrite(key, ids)',
                      'function petWxAlarmId(a)', 'function petWxAlarmTag(a)', 'function petWxAlarmSay(fresh)',
-                     "if (petWxAlarmBusy || (window.navPetWanted ? !window.navPetWanted() : localStorage.getItem('navPetOn') === '0') || !PET_AI_URLS.brief) return;",
+                     "if (petWxAlarmBusy || (window.navPetWanted ? !window.navPetWanted() : window.navStorageGet('navPetOn') === '0') || !PET_AI_URLS.brief) return;",
                      "if (petEl && petEl.dataset.sleeping === '1') return;",
                      'if (now - petWxAlarmAt < PET_WX_ALARM_GAP) return;',
                      'if (!p || !petGeoValid(p)) return;',
@@ -2234,8 +2234,8 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertNotIn('fetch(', chip)
         self.assertNotIn('PET_AI_URLS.weather', chip)
         # 开关:navShowWeather=0 或搜索框隐藏时不显示;空间不足 is-tight 收起
-        self.assertIn("localStorage.getItem('navShowWeather') !== '0'", chip)
-        self.assertIn("localStorage.getItem('navShowSearch') !== '0'", chip)
+        self.assertIn("window.navStorageGet('navShowWeather') !== '0'", chip)
+        self.assertIn("window.navStorageGet('navShowSearch') !== '0'", chip)
         self.assertIn("btn.classList.add('is-tight');", chip)
         self.assertIn('petWxChipFit();', chip)
         # 静默刷新:geo.quiet 让 petWeatherFromServer 跳过气泡;成功落盘后重画胶囊

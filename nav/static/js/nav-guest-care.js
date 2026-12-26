@@ -149,7 +149,7 @@
     var CARE_FOLD_KEY = 'navGuestCareCollapsed';
     function careFoldRead() {
         try {
-            var o = JSON.parse(localStorage.getItem(CARE_FOLD_KEY) || '{}');
+            var o = JSON.parse(window.navStorageGet(CARE_FOLD_KEY) || '{}');
             return (o && typeof o === 'object') ? o : {};
         } catch (e) { return {}; }
     }
