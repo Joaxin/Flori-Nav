@@ -84,6 +84,7 @@ urlpatterns = [
 
     # --- AI 分类 + 标签(给已有站点重判大类/小分类并补标签;未配置 AI 时走提示词手动模式) ---
     path('api/nav/ai/suggest/', views.api_nav_ai_suggest, name='api_nav_ai_suggest'),
+    path('api/nav/ai/search/', views.api_nav_ai_search, name='api_nav_ai_search'),
     path('api/nav/ai/classify-items/', views.api_nav_ai_classify_items, name='api_nav_ai_classify_items'),
     path('api/nav/ai/classify-batch/', views.api_nav_ai_classify_batch, name='api_nav_ai_classify_batch'),
     path('api/nav/ai/classify-prompt/', views.api_nav_ai_classify_prompt, name='api_nav_ai_classify_prompt'),

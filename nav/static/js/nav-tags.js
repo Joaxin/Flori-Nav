@@ -1,4 +1,4 @@
-/* R-23 标签前端词表 + 稳定哈希配色：从卡片收集标签生成 datalist 建议；同名标签按稳定哈希映射固定色（data-nav-tag-color / --nav-tag-c）。
+/* R-23 标签前端词表 + 稳定哈希配色：从卡片收集标签生成 datalist 建议；同名标签按稳定哈希映射到主题强调色的同族档位（data-nav-tag-color / --nav-tag-c）。
    零网络、零存储、不改后端；经 NavWidgets 注册表挂载（或 __navWidgetQueue 兜底）。 */
 (function () {
     'use strict';
@@ -12,13 +12,17 @@
     // 上限封顶避免 datalist 过长影响建议下拉体验(60 条足够覆盖常用标签)。
     var MAX_SUGGEST_WORDS = 60;
 
-    // 固定调色板:12 个色相(HSL hue)。哈希只决定下标,色相表本身不变,
-    // 保证同一标签在主人页 / 访客页、不同会话里恒等同一色。
-    var PALETTE_HUES = [265, 210, 176, 152, 96, 46, 16, 346, 318, 288, 204, 24];
+    // 标签色只取主题强调色的同族三档:同一标签恒定一档,换主题整行一起走,不再出现彩色噪点。
+    var TAG_VARIANTS = [
+        {dh: 0, s: 1},
+        {dh: 16, s: .8},
+        {dh: -16, s: .64}
+    ];
 
     var root = null;
     var mounted = false;
     var observer = null;
+    var themeObserver = null;
     var datalist = null;
     var raf = 0;
 
@@ -34,14 +38,44 @@
         return hash >>> 0;
     }
 
-    // 标签名 → 调色板下标;同一字符串恒等同一下标。
-    function colorKeyFor(name) {
-        var idx = hashTag(name) % PALETTE_HUES.length;
-        return PALETTE_HUES[idx];
+    /* ---------- 配色:读主题强调色,按变体档位派生 ---------- */
+
+    function rgbToHsl(r, g, b) {
+        r /= 255; g /= 255; b /= 255;
+        var max = Math.max(r, g, b), min = Math.min(r, g, b);
+        var l = (max + min) / 2, d = max - min, h = 0, s = 0;
+        if (d) {
+            s = d / (1 - Math.abs(2 * l - 1));
+            if (max === r) h = ((g - b) / d) % 6;
+            else if (max === g) h = (b - r) / d + 2;
+            else h = (r - g) / d + 4;
+            h *= 60;
+            if (h < 0) h += 360;
+        }
+        return {h: h, s: s, l: l};
     }
 
-    function colorHsl(hue) {
-        return 'hsl(' + hue + ' 70% 45%)';
+    // 探针读 --nav-accent 的计算色,兼容 #hex / rgb() / 自定义皮肤。
+    function accentHsl() {
+        var probe = document.createElement('span');
+        probe.style.cssText = 'position:absolute;left:-9999px;width:0;height:0;color:var(--nav-accent,#B23A2B)';
+        document.body.appendChild(probe);
+        var rgb = '';
+        try { rgb = window.getComputedStyle(probe).color; } catch (e) { rgb = ''; }
+        document.body.removeChild(probe);
+        var m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(rgb);
+        if (!m) return {h: 8, s: .6, l: .43};
+        return rgbToHsl(+m[1], +m[2], +m[3]);
+    }
+
+    // 标签名 → 同族档位;同一字符串恒等同档,色相与饱和度都从强调色派生。
+    function colorFor(name) {
+        var base = accentHsl();
+        var v = TAG_VARIANTS[hashTag(name) % TAG_VARIANTS.length];
+        var h = Math.round((base.h + v.dh + 360) % 360);
+        var sat = Math.round(Math.min(Math.max(base.s * v.s, .18), .62) * 100);
+        var lig = Math.round(Math.min(Math.max(base.l, .36), .5) * 100);
+        return {hue: h, css: 'hsl(' + h + ' ' + sat + '% ' + lig + '%)'};
     }
 
     /* ---------- 词表收集:扫描卡片 data-tags JSON,兜底扫 chip 文本 ---------- */
@@ -88,16 +122,15 @@
     function paintChip(chip) {
         var name = String(chip.getAttribute('data-tag') || '').trim();
         if (!name) return;
-        var hue = colorKeyFor(name);
-        var hueText = String(hue);
-        var color = colorHsl(hue);
+        var c = colorFor(name);
+        var hueText = String(c.hue);
         // 值未变时不写:本文件在 body 上挂了 childList/attribute 观察器,
         // 重复写同一属性会制造无意义的 mutation,极端时形成每帧自激。
         if (chip.getAttribute('data-nav-tag-color') !== hueText) {
             chip.setAttribute('data-nav-tag-color', hueText);
         }
-        if (chip.style.getPropertyValue('--nav-tag-c') !== color) {
-            chip.style.setProperty('--nav-tag-c', color);
+        if (chip.style.getPropertyValue('--nav-tag-c') !== c.css) {
+            chip.style.setProperty('--nav-tag-c', c.css);
         }
     }
 
@@ -176,10 +209,17 @@
             attributes: true,
             attributeFilter: ['data-tag', 'data-tags']
         });
+        // 换肤 / 换暗色 / 自定义皮肤改主色时整行重刷,标签色跟着强调色走。
+        themeObserver = new MutationObserver(function () {
+            scheduleRefresh();
+        });
+        themeObserver.observe(document.body, {attributes: true, attributeFilter: ['data-nav-theme', 'data-bs-theme']});
+        themeObserver.observe(document.documentElement, {attributes: true, attributeFilter: ['data-bs-theme', 'style']});
     }
 
     function stopObserver() {
         if (observer) { observer.disconnect(); observer = null; }
+        if (themeObserver) { themeObserver.disconnect(); themeObserver = null; }
         if (raf) { window.cancelAnimationFrame(raf); raf = 0; }
     }
 

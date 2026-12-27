@@ -1632,3 +1632,219 @@ class AiEntryVisibilityTests(TestCase):
         pet_js = static_text('js/pet.js')
         self.assertIn("[data-ai-badge]", pet_js)
 
+
+
+class AssistDescriptionTests(SimpleTestCase):
+    """2026-12-26：录入助手顺带给一句浓缩中文简介。"""
+
+    def test_prompt_asks_for_concise_description(self):
+        system, user = build_site_assist_prompts(
+            {'name': '豆包', 'url': 'https://www.doubao.com'}, ['AI 工具'])
+        self.assertIn('description', user)
+        self.assertIn('20 字', system)
+        self.assertIn('简介', user)
+        self.assertIn('需要你给:分类(大类/二级/三级),标签,图标文字,简介', user)
+
+    def test_parse_description_cleans_and_truncates(self):
+        d = parse_site_assist('[{"category":"AI 工具","description":"  字节的 AI 助手\\n 支持写作与对话  "}]')
+        self.assertEqual('字节的 AI 助手 支持写作与对话', d['description'])
+        long = parse_site_assist('[{"category":"AI 工具","description":"' + '长' * 120 + '"}]')
+        self.assertEqual(80, len(long['description']))
+
+    def test_parse_missing_description_defaults_empty(self):
+        d = parse_site_assist('[{"category":"AI 工具"}]')
+        self.assertEqual('', d['description'])
+
+
+class SearchSitesPromptParseTests(SimpleTestCase):
+    """2026-12-26：站内语义捞站的提示词与解析。"""
+
+    def test_prompt_lists_catalog_and_forbids_fabrication(self):
+        from .ai import build_search_sites_prompts
+        system, user = build_search_sites_prompts('抠图', [
+            {'id': 12, 'name': 'Remove.bg', 'url': 'https://remove.bg', 'category': '设计',
+             'subcat': '图片', 'tags': ['抠图'], 'description': '在线去背景'},
+        ])
+        self.assertIn('抠图', user)
+        self.assertIn('[12] Remove.bg', user)
+        self.assertIn('在线去背景', user)
+        self.assertIn('绝不编造', system)
+        self.assertIn('最多选 8 个', system)
+
+    def test_parse_empty_valid_ids_rejects_all(self):
+        from .ai import parse_search_sites
+        raw = '[{"id": 1, "reason": "ok"}]'
+        self.assertEqual([], parse_search_sites(raw, valid_ids=set()))
+        self.assertEqual([], parse_search_sites(raw, valid_ids=[]))
+        self.assertEqual([{'id': 1, 'reason': 'ok'}], parse_search_sites(raw))
+
+    def test_parse_filters_unknown_dedupes_and_caps(self):
+        from .ai import parse_search_sites
+        raw = json.dumps(
+            [{'id': 2, 'reason': ' 用途匹配 '}, {'id': 99, 'reason': '不在清单'}, {'id': 2, 'reason': '重复'}]
+            + [{'id': i, 'reason': 'r%d' % i} for i in range(10, 30)])
+        out = parse_search_sites(raw, valid_ids=[2] + list(range(10, 30)))
+        self.assertEqual(8, len(out))
+        self.assertEqual(2, out[0]['id'])
+        self.assertEqual('用途匹配', out[0]['reason'])
+        self.assertEqual([2] + list(range(10, 17)), [x['id'] for x in out])
+
+    def test_parse_ignores_garbage_items(self):
+        from .ai import parse_search_sites
+        out = parse_search_sites('[{"id":"x"}, null, {"id": 3, "reason": "ok"}]', valid_ids=[3])
+        self.assertEqual([{'id': 3, 'reason': 'ok'}], out)
+
+
+class AiSearchApiTests(TestCase):
+    """POST /api/nav/ai/search/：字面 0 命中时从自己的库里按意图挑站。"""
+
+    def setUp(self):
+        self.site1 = NavSite.objects.create(name='Remove.bg', url='https://remove.bg',
+                                            category='设计', subcat='图片',
+                                            description='在线抠图去背景', tags=['抠图'])
+        self.site2 = NavSite.objects.create(name='相册', url='https://photos.example',
+                                            category='生活', description='存照片')
+        self.archived = NavSite.objects.create(name='已休眠', url='https://sleep.example',
+                                               category='设计', archived_at=__import__('django.utils.timezone', fromlist=['now']).now())
+
+    def _post(self, payload):
+        return self.client.post(reverse('api_nav_ai_search'), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def test_requires_post(self):
+        self.assertEqual(405, self.client.get(reverse('api_nav_ai_search')).status_code)
+
+    def test_unconfigured_returns_code(self):
+        NavAiConfig.objects.all().delete()
+        r = self._post({'query': '抠图'})
+        self.assertEqual(400, r.status_code)
+        self.assertEqual('ai_not_configured', r.json()['code'])
+
+    def test_blank_query_rejected(self):
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.model = 'http://127.0.0.1:9999/v1', 'test-model'
+        cfg.save()
+        self.assertEqual(400, self._post({'query': '  '}).status_code)
+
+    def test_returns_matched_sites_and_drops_archived_or_unknown(self):
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.model = 'http://127.0.0.1:9999/v1', 'test-model'
+        cfg.save()
+        picks = [{'id': self.site1.id, 'reason': '在线去背景工具'},
+                 {'id': self.site2.id, 'reason': '虽然无关也被模型选了'},
+                 {'id': self.archived.id, 'reason': '休眠不在候选里'}]
+        with patch('nav.views_nav_ai.ai_pipeline.search_sites', return_value=picks) as m:
+            r = self._post({'query': '抠图'})
+        self.assertEqual(200, r.status_code)
+        body = r.json()
+        self.assertEqual('ok', body['status'])
+        self.assertEqual('抠图', body['query'])
+        self.assertEqual([self.site1.id, self.site2.id], [x['id'] for x in body['results']])
+        self.assertEqual('在线去背景工具', body['results'][0]['reason'])
+        self.assertEqual('https://remove.bg', body['results'][0]['url'])
+        self.assertEqual('在线抠图去背景', body['results'][0]['description'])
+        # 传给 AI 的候选清单不含休眠站
+        passed = m.call_args[0][1]
+        passed_ids = {row['id'] for row in passed}
+        self.assertIn(self.site1.id, passed_ids)
+        self.assertNotIn(self.archived.id, passed_ids)
+        self.assertEqual('抠图', m.call_args[0][0])
+
+    def test_upstream_failure_returns_human_502(self):
+        cfg = NavAiConfig.get_solo()
+        cfg.base_url, cfg.model = 'http://127.0.0.1:9999/v1', 'test-model'
+        cfg.save()
+        with patch('nav.views_nav_ai.ai_pipeline.search_sites', side_effect=RuntimeError('timeout')):
+            r = self._post({'query': '抠图'})
+        self.assertEqual(502, r.status_code)
+        self.assertIn('AI 这次没能完成站内查找', r.json()['message'])
+
+
+class SmartSearchAndAssistUiContractTests(SimpleTestCase):
+    """2026-12-26：站内语义搜索入口、AI 自动推荐、紧凑头部、智能折叠、桌宠 AI 按需加载。"""
+
+    def test_ai_search_frontend_entry(self):
+        js = nav_text('static/js/nav-search.js')
+        for frag in ('aiLibraryAvailable', 'NAV_SITE_URLS.aiSearch', 'data-ai-library-search',
+                     'data-ai-result', 'renderAiLibraryResults', 'X-CSRFToken'):
+            self.assertIn(frag, js, frag)
+
+    def test_ai_assist_description_and_auto_trigger(self):
+        js = nav_text('static/js/nav-sites.js')
+        for frag in ('function applyAiSuggestion', 'function maybeAutoAiSuggest',
+                     'aiAutoUrl', 'metaDesc', 'sug.description', 'AI 自动推荐中'):
+            self.assertIn(frag, js, frag)
+        # 只有新建（editingId 为空）才自动推荐，编辑已有站点不能自动改分类
+        self.assertIn('if (window.NAV_GUEST_MODE || editingId) return;', js)
+        # 自动推荐不覆盖用户已填的分类
+        self.assertIn("(!auto || !($cat.val() || '').trim())", js)
+
+    def test_guest_ai_assist_description_and_auto_trigger(self):
+        # 访客本机 AI 的录入建议与主人端同口径：也推一句浓缩简介，抓取后自动触发一次且不覆盖手填
+        gai = nav_text('static/js/nav-guest-ai.js')
+        self.assertIn('description(一句 ≤20 字精炼中文简介)', gai)
+        self.assertIn('description: String(d.description || \'\')', gai)
+        gm = nav_text('static/js/nav-guest-manage.js')
+        self.assertIn('data-row', nav_text('static/js/nav-search.js'))
+        self.assertIn('navRefreshSiteStats', nav_text('static/js/stars-filter.js'))
+        self.assertIn('navRefreshSiteStats(wrap)', nav_text('static/js/find-ai.js'))
+        ns = nav_text('static/js/nav-sites.js')
+        self.assertIn('hasPrefIcon', ns)
+        self.assertIn('if (!auto || !cur.length)', ns)
+        gm = nav_text('static/js/nav-guest-manage.js')
+        self.assertIn('var hasIcon', gm)
+        self.assertIn('if (!auto || !cur.length)', gm)
+        for frag in ('function maybeAutoAiSuggest', 'pane.dataset.aiAutoUrl', 'pane.dataset.metaDesc',
+                     'sug.description', "(!auto || !(catEl.value || '').trim())",
+                     'AI 自动推荐中'):
+            self.assertIn(frag, gm, frag)
+        self.assertIn('maybeAutoAiSuggest(pane);', gm)
+
+    def test_compact_header_switch_and_css(self):
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertIn('id="setCompactHeader"', html)
+        self.assertIn('紧凑头部', html)
+        theme = nav_text('static/js/theme.js')
+        self.assertIn('navCompactHeader', theme)
+        self.assertIn("classList.toggle('nav-compact-head'", theme)
+        css = nav_text('static/css/nav-sites.css')
+        for frag in ('body.nav-compact-head .nav-greet', 'body.nav-compact-head .nav-greet__time',
+                     'body.nav-compact-head #navQuickRow.mb-4'):
+            self.assertIn(frag, css, frag)
+
+    def test_smart_fold_switches_and_js(self):
+        gear = nav_text('templates/nav/partials/toc_gear.html')
+        self.assertIn('id="tocGearAutoCold"', gear)
+        self.assertIn('id="tocGearAccordion"', gear)
+        sf = nav_text('static/js/stars-filter.js')
+        for frag in ('navAutoCollapseCold', 'navAccordionMode', 'navColdExpanded',
+                     'function catIsCold', 'function navApplySearchFold',
+                     'search-hit-folded', 'nav-search-fold-tip', 'data-last-click'):
+            self.assertIn(frag, sf, frag)
+        css = nav_text('static/css/nav-sites.css')
+        self.assertIn('.nav-hub.searching .nav-cat.search-hit-folded:not(.search-force-open) > .cat-body', css)
+        self.assertIn('.nav-hub.searching .nav-search-fold-tip', css)
+
+    def test_frecency_consumed_by_frontend_sort(self):
+        sf = nav_text('static/js/stars-filter.js')
+        self.assertIn('Number(this.getAttribute(\'data-usage\'))', sf)
+        self.assertIn('b.usage - a.usage', sf)
+        self.assertIn('(ib.usage - ia.usage)', sf)
+        find_ai = nav_text('static/js/find-ai.js')
+        self.assertIn('wrap.dataset.usage', find_ai)
+        self.assertIn('wrap.dataset.lastClick', find_ai)
+
+    def test_pet_ai_lazy_loaded_not_in_initial_chain(self):
+        html = nav_text('templates/nav/nav_sites.html')
+        self.assertIn("['calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet']", html)
+        self.assertIn('window.navLoadPetAi', html)
+        self.assertIn('window.navPetAiReady', html)
+        self.assertIn("base + 'pet-ai.js' + v", html)
+        core = nav_text('static/js/pet-core.js')
+        for frag in ('window.navPetBootModules', 'function navPetAiOpen', 'petBootedModules',
+                     "navLoadPetAi(function() { petPersonaLoad(); })"):
+            self.assertIn(frag, core, frag)
+        self.assertNotIn("if (window.petAiChatOpen) window.petAiChatOpen();", core)
+        ns = nav_text('static/js/nav-sites.js')
+        self.assertIn("act === 'petAiOpen'", ns)
+        self.assertIn('window.navLoadPetAi(function()', ns)

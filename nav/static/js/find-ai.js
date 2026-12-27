@@ -263,8 +263,21 @@ jQuery(function ($) {
         if (!wrap) return;
         const sid = Number(wrap.getAttribute('data-id'));
         if (!sid) return;                    // HTML 工具卡无 data-id,不计数
-        wrap.dataset.clicks = (Number(wrap.dataset.clicks) || 0) + 1;
-        post(AI_URLS.click, {id: sid});
+        const prevClicks = Number(wrap.dataset.clicks) || 0;
+        const prevUsage = Number(wrap.dataset.usage) || 0;
+        wrap.dataset.clicks = prevClicks + 1;
+        // 先本地立即更新 Frecency 分（老数据 usage=0 时按 click_count 为基数），后端返回后再校准
+        wrap.dataset.usage = (prevUsage > 0 ? prevUsage : prevClicks) + 1;
+        wrap.dataset.lastClick = String(Math.floor(Date.now() / 1000));
+        if (window.navRefreshSiteStats) window.navRefreshSiteStats(wrap);
+        post(AI_URLS.click, {id: sid}).then(r => r.json()).then(d => {
+            if (d && d.status === 'ok') {
+                if (d.usage_score != null) wrap.dataset.usage = String(d.usage_score);
+                if (d.last_click_at) wrap.dataset.lastClick = String(d.last_click_at);
+                if (window.navRefreshSiteStats) window.navRefreshSiteStats(wrap);
+                if (window.navStorageGet('navSortMode') === 'usage') navApplyUsageSort();
+            }
+        }).catch(() => {});
         if (window.navApplyClickHeat) navApplyClickHeat();   // 点击热力跟着点亮
         if (window.navStorageGet('navSortMode') === 'usage') navApplyUsageSort();
     }, true);

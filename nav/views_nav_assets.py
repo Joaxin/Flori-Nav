@@ -121,6 +121,9 @@ def api_nav_favicon_localize(request):
                 by_path.setdefault(local_path, []).extend(ids)
     for path, ids in by_path.items():
         NavSite.objects.filter(id__in=ids).update(favicon=path)
+    if by_path:
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()   # .update() 不发 post_save,但 favicon 在公开快照里
     return JsonResponse({'status': 'ok', 'done': done, 'failed': failed, 'skipped': skipped,
                          'remaining': NavSite.objects.exclude(favicon__startswith='/nav-fav/')
                          .exclude(favicon__startswith='data:').count()})

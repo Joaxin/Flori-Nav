@@ -1,5 +1,5 @@
 /* 桌宠（小鲸鱼）核心：动画池/互动/右键菜单/设置弹窗/养成/状态联动（core）。
-   拆分：pet-core.js（本文件）/ pet-weather.js（天气+搜索天气胶囊+命令注册）/ pet-ai.js（AI 聊天/碎碎念/吃白饭）；
+   拆分：pet-core.js（本文件）/ pet-wxchip.js（天气数据底座 + 搜索框天气胶囊，随链加载）/ pet-weather.js（天气气泡/卡片/预警/命令，按需加载）/ pet-ai.js（AI 聊天/碎碎念/吃白饭，按需加载）；
    入口 pet.js 只负责 jQuery ready 后调用 window.NavPetBoot($)。 */
 window.NavPetBoot = function ($) {
     'use strict';
@@ -471,7 +471,7 @@ window.NavPetBoot = function ($) {
                 pet._aiOpenTimer = null;
                 // 访客态没配本机 Key:回落本地语录;配了就和主人一样走对话入口
                 if (window.NAV_GUEST_MODE && !(window.navGuestAi && window.navGuestAi.configured())) { petSay(); return; }
-                if (window.petAiChatOpen) window.petAiChatOpen();
+                navPetAiOpen('petAiChatOpen');
             }, 220);
             const f = petFortuneOfDay();
             if (f.fresh) {   // 每天第一次点:今日运势(在线诗词优先)+ 彩蛋动画
@@ -1852,13 +1852,13 @@ window.NavPetBoot = function ($) {
         } else if (action === 'cmdhelp') {
             petCommand('/help');
         } else if (action === 'aichat') {
-            setTimeout(window.petAiQuickOpen, 0);   // 避开本次 click 冒泡:点外关闭监听会把刚开的气泡立刻关掉
+            setTimeout(function() { navPetAiOpen('petAiQuickOpen'); }, 0);   // 避开本次 click 冒泡:点外关闭监听会把刚开的气泡立刻关掉
         } else if (action === 'chatwin') {
-            setTimeout(function() { window.petAiChatOpen('window'); }, 0);
+            setTimeout(function() { navPetAiOpen('petAiChatOpen', 'window'); }, 0);
         } else if (action === 'localai') {
             if (window.openGuestLocalAiPanel) window.openGuestLocalAiPanel();
         } else if (action === 'balance') {
-            petAiBalance();
+            navPetAiOpen('petAiBalance');
         } else if (action === 'stats') {
             if (window.NAV_GUEST_MODE && window.navGuestStatsOpen) window.navGuestStatsOpen();
             else petStats();
@@ -2291,7 +2291,12 @@ window.NavPetBoot = function ($) {
         });
     });
     // 每次打开都回填一遍:从聊天齿轮/设置抽屉「宠物设置…」进来时也能看到真实的开关状态(2026-11-19)
-    petSetModal.addEventListener('show.bs.modal', function() { petSettingsSync(); petPersonaLoad(); });
+    // 桌宠 AI 拆出后按需加载：打开宠物设置（含人设/桌宠模型页签）时才拉 pet-ai.js
+    petSetModal.addEventListener('show.bs.modal', function() {
+        petSettingsSync();
+        if (window.NavPetAi || typeof window.navLoadPetAi !== 'function') { petPersonaLoad(); return; }
+        window.navLoadPetAi(function() { petPersonaLoad(); });
+    });
     // 公开入口:设置抽屉「动效与桌宠 → 宠物设置…」及桌宠菜单共用
     window.petOpenSettings = function() {
         if (!document.body.contains(petSetModal)) document.body.appendChild(petSetModal);
@@ -2753,24 +2758,50 @@ window.NavPetBoot = function ($) {
     navPetSyncToggle();
 
     // ===== 拆分模块委托（pet-weather.js / pet-ai.js 通过 window.NavPetModules 注册；2026-12-19）=====
+    // pet-ai.js 改为按需加载（2026-12-26）：调用 AI 入口时先拉脚本，初始化后再执行回调
     function navPetAiCall(name) {
         const m = window.NavPetAi;
         if (!m || typeof m[name] !== 'function') return undefined;
         return m[name].apply(null, Array.prototype.slice.call(arguments, 1));
     }
+    function navPetAiOpen(name) {
+        const args = Array.prototype.slice.call(arguments, 1);
+        const run = function() {
+            if (typeof window[name] === 'function') return window[name].apply(null, args);
+            return undefined;
+        };
+        if (typeof window[name] === 'function') return run();
+        if (typeof window.navLoadPetAi === 'function') {
+            window.navLoadPetAi(function() {
+                const m = window.NavPetAi;
+                if (m && typeof m[name] === 'function') { m[name].apply(null, args); return; }
+                run();
+            });
+        }
+        return undefined;
+    }
+    window.navPetAiOpen = navPetAiOpen;
     function petExtCall(name) {
         const e = window.NavPetWeather;
         if (!e || typeof e[name] !== 'function') return undefined;
         return e[name].apply(null, Array.prototype.slice.call(arguments, 1));
     }
-    const petSuggest = function () { return petExtCall.apply(null, ['petSuggest'].concat(Array.prototype.slice.call(arguments))); };
-    const petOpenUrl = function () { return petExtCall.apply(null, ['petOpenUrl'].concat(Array.prototype.slice.call(arguments))); };
-    const petWeather = function () { return petExtCall('petWeather'); };
-    const petWeatherCardOpen = function () { return petExtCall('petWeatherCardOpen'); };
-    const petDailyEn = function () { return petExtCall('petDailyEn'); };
+    // pet-weather.js 按需加载（2026-12-26）：用户点到天气/推荐/每日英语时先拉脚本，模块初始化后再执行回调
+    function petExtOpen(name, args) {
+        const run = function () { return petExtCall.apply(null, [name].concat(args)); };
+        if (window.NavPetWeather) return run();
+        if (typeof window.navLoadPetWeather === 'function') window.navLoadPetWeather(run);
+        return undefined;
+    }
+    const petSuggest = function () { return petExtOpen('petSuggest', Array.prototype.slice.call(arguments)); };
+    const petOpenUrl = function () { return petExtOpen('petOpenUrl', Array.prototype.slice.call(arguments)); };
+    const petWeather = function () { return petExtOpen('petWeather', []); };
+    const petWeatherCardOpen = function () { return petExtOpen('petWeatherCardOpen', []); };
+    const petDailyEn = function () { return petExtOpen('petDailyEn', []); };
+    // 预警巡检挂在心跳/切回标签页上：模块没加载就跳过，不为巡检单独拉脚本（用过天气后自然生效）
     const petWxAlarmWatch = function () { return petExtCall('petWxAlarmWatch'); };
 
-    window.NavPetBridge = {
+    const petBridge = {
         csrf: csrf, showToast: showToast,
         navLsGet: navLsGet, navLsSet: navLsSet,
         navCardInfo: navCardInfo, navTouchRecent: navTouchRecent, renderNavStars: renderNavStars, petNotify: petNotify,
@@ -2784,8 +2815,20 @@ window.NavPetBoot = function ($) {
         bubbleSetTimeout: function (fn, ms) { petBubbleT = setTimeout(fn, ms); },
         petPlaceBubble: petPlaceBubble
     };
-    (window.NavPetModules || []).forEach(function (fn) {
-        try { fn(window.NavPetBridge); } catch (err) { console.error('[pet] module init failed', err); }
-    });
-    if (window.NavPetWeather && typeof window.NavPetWeather.init === 'function') window.NavPetWeather.init();
+    const petBootedModules = new Set();
+    let petWeatherInited = false;
+    function navPetBootModules() {
+        (window.NavPetModules || []).forEach(function (fn) {
+            if (petBootedModules.has(fn)) return;
+            petBootedModules.add(fn);
+            try { fn(petBridge); } catch (err) { console.error('[pet] module init failed', err); }
+        });
+        if (!petWeatherInited && window.NavPetWeather && typeof window.NavPetWeather.init === 'function') {
+            petWeatherInited = true;
+            try { window.NavPetWeather.init(); } catch (err) { console.error('[pet] weather init failed', err); }
+        }
+    }
+    window.navPetBootModules = navPetBootModules;
+    navPetBootModules();
+    if (typeof window.navPetAiReady === 'function') window.navPetAiReady();
 };

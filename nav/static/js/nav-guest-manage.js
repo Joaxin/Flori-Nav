@@ -249,7 +249,7 @@
             img.classList.remove('d-none');
         } else if (text) {
             letter.textContent = text;
-            letter.style.background = paneField(pane, 'nge-iconcolor').value.trim() || '#5850ec';
+            letter.style.background = paneField(pane, 'nge-iconcolor').value.trim() || '#B23A2B';
             letter.style.setProperty('--fav-fs', '10px');
             letter.classList.remove('d-none');
         }
@@ -294,51 +294,94 @@
             var favEl = paneField(pane, 'nge-favicon');
             var titleEl = paneField(pane, 'nge-title');
             if (mode === 'desc') {
-                if (res.d.description) descEl.value = res.d.description.slice(0, 200);
+                if (res.d.description) {
+                    descEl.value = res.d.description.slice(0, 200);
+                    pane.dataset.metaDesc = descEl.value;
+                }
                 status.textContent = res.d.description ? '简介已抓取，可修改' : '没解析到简介，可手动填写';
             } else {
                 if (res.d.title && !nameEl.value.trim()) nameEl.value = res.d.title.slice(0, 80);
                 if (res.d.title && !titleEl.value.trim()) titleEl.value = res.d.title.slice(0, 80);
-                if (res.d.description && !descEl.value.trim()) descEl.value = res.d.description.slice(0, 200);
+                if (res.d.description && !descEl.value.trim()) {
+                    descEl.value = res.d.description.slice(0, 200);
+                    pane.dataset.metaDesc = descEl.value;
+                }
                 if (res.d.favicon && !favEl.value.trim()) favEl.value = res.d.favicon;
                 paintFav(pane);
                 status.textContent = (res.d.title || res.d.favicon || res.d.description)
                     ? '已识别，可修改' : '没解析到标题 / 图标 / 简介，可手动填写';
             }
+            maybeAutoAiSuggest(pane);
         }).catch(function (err) {
             if (err && err.name === 'AbortError') status.textContent = '抓取超时，可手动填写';
             else status.textContent = (err && err.message) || '识别失败，可手动填写';
+            maybeAutoAiSuggest(pane);
         }).then(function () {
             if (timer) clearTimeout(timer);
             if (btn) { btn.disabled = false; btn.dataset.busy = ''; if (mode === 'desc') btn.textContent = '抓取'; }
         });
     }
 
-    function aiSuggest(pane) {
+    // 访客本机 AI 自动推荐（2026-12-26）：抓完标题/图标/简介后补分类与浓缩简介，只填空白字段
+    function maybeAutoAiSuggest(pane) {
+        if (!window.navGuestAi || !window.navGuestAi.configured || !window.navGuestAi.configured()) return;
+        var url = (paneField(pane, 'nge-url').value || '').trim();
+        if (!url) return;
+        if (pane.dataset.aiAutoUrl === url) return;
+        pane.dataset.aiAutoUrl = url;
+        aiSuggest(pane, { auto: true });
+    }
+
+    function aiSuggest(pane, opts) {
+        var auto = !!(opts && opts.auto);
         var st = paneField(pane, 'nge-status');
         var name = paneField(pane, 'nge-name').value;
         var url = paneField(pane, 'nge-url').value;
         var desc = paneField(pane, 'nge-desc').value;
-        var wantLinks = !!pane.querySelector('.nge-ai-links').checked;
-        if (!window.navGuestAi || !window.navGuestAi.suggest) { st.textContent = 'AI 模块还没加载'; return; }
-        if (!(name || url).trim()) { st.textContent = '先填名称或网址'; return; }
+        var wantLinks = !auto && !!pane.querySelector('.nge-ai-links').checked;
+        if (!window.navGuestAi || !window.navGuestAi.suggest) {
+            if (!auto) st.textContent = 'AI 模块还没加载';
+            return;
+        }
+        if (!(name || url).trim()) {
+            if (!auto) st.textContent = '先填名称或网址';
+            return;
+        }
         var btn = pane.querySelector('.nge-ai');
         btn.disabled = true;
-        st.textContent = 'AI 推荐中…';
+        st.textContent = auto ? 'AI 自动推荐中…' : 'AI 推荐中…';
         window.navGuestAi.suggest({ name: name, url: url, description: desc, links: wantLinks }).then(function (sug) {
             var notes = [];
-            if (sug.category) { paneField(pane, 'nge-cat').value = sug.category; notes.push('分类'); }
+            var catEl = paneField(pane, 'nge-cat');
+            if (sug.category && (!auto || !(catEl.value || '').trim())) { catEl.value = sug.category; notes.push('分类'); }
             var parts = splitSubParts(sug.subcat || '');
-            if (parts[0]) { paneField(pane, 'nge-sub').value = parts[0]; notes.push('小分类'); }
-            if (parts[1]) paneField(pane, 'nge-sub2').value = parts[1];
+            var subEl = paneField(pane, 'nge-sub');
+            if (parts[0] && (!auto || !(subEl.value || '').trim())) { subEl.value = parts[0]; notes.push('小分类'); }
+            var sub2El = paneField(pane, 'nge-sub2');
+            if (parts[1] && (!auto || !(sub2El.value || '').trim())) sub2El.value = parts[1];
+            if (sug.description) {
+                var descEl = paneField(pane, 'nge-desc');
+                var curDesc = (descEl.value || '').trim();
+                // 只写空简介，或替换刚抓取、用户没动过的 meta 原文
+                if (!curDesc || curDesc === (pane.dataset.metaDesc || '')) {
+                    descEl.value = String(sug.description).slice(0, 200);
+                    pane.dataset.metaDesc = descEl.value;
+                    notes.push('简介');
+                }
+            }
             if (sug.tags && sug.tags.length) {
                 var tagsEl = paneField(pane, 'nge-tags');
                 var cur = (tagsEl.value || '').split(/[,，]/).map(function (x) { return x.trim(); }).filter(Boolean);
-                var merged = cur.concat(sug.tags.filter(function (t) { return cur.indexOf(t) < 0; })).slice(0, 8);
-                tagsEl.value = merged.join(',');
-                notes.push('标签');
+                // 自动模式只补空标签；手动点 AI 推荐仍合并已有标签
+                if (!auto || !cur.length) {
+                    var merged = cur.concat(sug.tags.filter(function (t) { return cur.indexOf(t) < 0; })).slice(0, 8);
+                    tagsEl.value = merged.join(',');
+                    notes.push('标签');
+                }
             }
-            if (sug.icon_text) {
+            var hasIcon = !!(paneField(pane, 'nge-icontext').value || '').trim()
+                || !!(paneField(pane, 'nge-favicon').value || '').trim();
+            if (sug.icon_text && (!auto || !hasIcon)) {
                 paneField(pane, 'nge-icontext').value = sug.icon_text;
                 paneField(pane, 'nge-favicon').value = '';
                 paintFav(pane);
@@ -362,8 +405,12 @@
             if (wantLinks && ((sug.children && sug.children.length) || addedAlts)) {
                 setAdv(pane, true);
             }
-            st.textContent = notes.length ? 'AI 已填：' + notes.join(' / ') : 'AI 没给出建议';
+            st.textContent = notes.length ? 'AI 已填：' + notes.join(' / ') : (auto ? '' : 'AI 没给出建议');
         }).catch(function (err) {
+            if (auto) {
+                if (st.textContent.indexOf('AI 自动推荐中') === 0) st.textContent = '';
+                return;
+            }
             var msg = (err && err.message) || 'AI 推荐失败';
             if (err && err.kind === 'config') msg = '还没填 AI 接口：菜单 → AI 接口，填好地址和模型';
             st.textContent = '✗ ' + msg;
@@ -380,7 +427,7 @@
         var fav = paneField(pane, 'nge-favicon').value.trim();
         window.navIconPickerOpen({
             text: textVal,
-            color: /^#[0-9a-fA-F]{6}$/.test(colorVal) ? colorVal : '#5850ec',
+            color: /^#[0-9a-fA-F]{6}$/.test(colorVal) ? colorVal : '#B23A2B',
             size: (sizeVal >= 8 && sizeVal <= 48) ? sizeVal : 34,
             url: /^https?:\/\//i.test(fav) ? fav : '',
             fallbackName: name || url

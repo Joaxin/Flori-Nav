@@ -5,13 +5,13 @@
                             <button type="button" class="btn btn-outline-secondary" data-toc-mode="drawer" title="收进抽屉，点左侧边缘把手才滑出">抽屉</button>
                         </div>
                         <div class="d-flex gap-1 mb-2">
-                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocGearExpand" title="展开目录里所有下级分类"><i class="fas fa-angles-down me-1"></i>展开全部</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocGearCollapse" title="折叠目录里所有下级分类"><i class="fas fa-angles-up me-1"></i>折叠全部</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocGearExpand" title="展开目录里所有下级分类"><i class="fas fa-chevron-down me-1"></i>展开全部</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocGearCollapse" title="折叠目录里所有下级分类"><i class="fas fa-chevron-up me-1"></i>折叠全部</button>
                         </div>
                         <div class="form-text small mb-1">页面分类</div>
                         <div class="d-flex gap-1 mb-2">
-                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="navExpandAll" title="展开页面里所有大类和小分类"><i class="fas fa-angles-down me-1"></i>全部展开</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="navCollapseAll" title="折叠页面里所有大类和小分类"><i class="fas fa-angles-up me-1"></i>全部折叠</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="navExpandAll" title="展开页面里所有大类和小分类"><i class="fas fa-chevron-down me-1"></i>全部展开</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="navCollapseAll" title="折叠页面里所有大类和小分类"><i class="fas fa-chevron-up me-1"></i>全部折叠</button>
                         </div>
                         <div class="form-text small mb-1">目录层级</div>
                         <div class="form-check form-switch mb-1">
@@ -21,6 +21,15 @@
                         <div class="form-check form-switch mb-2">
                             <input class="form-check-input" type="checkbox" id="tocGearShowSub3">
                             <label class="form-check-label small" for="tocGearShowSub3">显示三级分类</label>
+                        </div>
+                        <div class="form-text small mb-1">智能折叠</div>
+                        <div class="form-check form-switch mb-1">
+                            <input class="form-check-input" type="checkbox" id="tocGearAutoCold">
+                            <label class="form-check-label small" for="tocGearAutoCold" title="30 天内没有任何点击的大类自动收起，点开一次即记住展开">自动收起冷门分类</label>
+                        </div>
+                        <div class="form-check form-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="tocGearAccordion">
+                            <label class="form-check-label small" for="tocGearAccordion" title="点开一个大类时自动收起其它大类，一次只看一组">手风琴模式（一次开一组）</label>
                         </div>
                         <hr class="my-2">
                         <button type="button" class="btn btn-sm btn-outline-primary w-100" id="tocGearMore">更多目录设置<i class="fas fa-arrow-right ms-1" style="font-size:.8em"></i></button>

@@ -17,7 +17,7 @@
     <title>{% block title %}{{ nav_brand_name }} · {{ nav_brand_tagline }}{% endblock %}</title>
     <!-- PWA(独立运行) -->
     <link rel="manifest" href="{% url 'nav_manifest' %}">
-    <link rel="icon" href="{% url 'nav_pwa_icon' %}" type="image/svg+xml">
+    <link rel="icon" href="{% url 'nav_pwa_icon' %}?s=1" type="image/svg+xml">
     <script>
         // 站点图标失败兜底(2026-12-11):卡片图片不再各写一段 onerror,
         // 这里在解析前统一捕获;navFavFail 尚未加载时先入队,由 stars-filter 接管。
@@ -194,7 +194,7 @@
     <!-- 独立顶部条：点品牌即返回主页；全部工具控件收在 .nav-bar 里(样式见 nav-sites.css「顶栏」一节) -->
     <header class="nav-topbar" role="banner">
     <a class="nav-brand" href="/" title="返回{{ nav_brand_name }}首页">
-        <span class="nav-brand__mark" aria-hidden="true">{{ nav_brand_mark }}</span>
+        <span class="nav-brand__mark" aria-hidden="true">{{ nav_brand_mark_small }}</span>
         <span class="nav-brand__name">{{ nav_brand_name }}</span>
         </a>
         {% block navbar %}{% endblock %}

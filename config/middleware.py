@@ -124,8 +124,11 @@ NAV_LOGIN_FAIL_MAX = 10
 NAV_GATE_CACHE_SECONDS = 120       # 进程内缓存:后台改完最多 2 分钟在整个实例组里生效
 
 _GATE_CACHE = {'ts': 0.0, 'gate': {}}
-_QUIZ_FAILS = {}
-_LOGIN_FAILS = {}
+# 限流计数主存储在 NavRateLimit（多实例 Serverless 共用）；下面是有界进程内兜底，
+# 仅数据库不可用/未迁移时启用，按 scope:ip 存时间戳并限制键数，避免随机 IP 扫爆内存。
+_RATE_MEMORY = {}
+_RATE_MEMORY_MAX = 1024
+_RATE_LAST_DB_PRUNE = [0.0]
 
 
 def reset_gate_cache():
@@ -183,40 +186,154 @@ def _client_ip(request):
     return forwarded or remote
 
 
+def _rate_key(scope, ip):
+    return (str(scope) + ':' + str(ip or ''))[:120]
+
+
+def _mem_rate_limited(key, window, max_n):
+    now = time.time()
+    hist = [t for t in _RATE_MEMORY.get(key, []) if now - t < window]
+    if hist:
+        _RATE_MEMORY[key] = hist
+    else:
+        _RATE_MEMORY.pop(key, None)
+    if len(_RATE_MEMORY) > _RATE_MEMORY_MAX:
+        for k in list(_RATE_MEMORY)[:_RATE_MEMORY_MAX // 4]:
+            _RATE_MEMORY.pop(k, None)
+    return len(hist) >= max_n
+
+
+def _mem_record_fail(key, window):
+    now = time.time()
+    hist = [t for t in _RATE_MEMORY.get(key, []) if now - t < window]
+    hist.append(now)
+    _RATE_MEMORY[key] = hist
+    if len(_RATE_MEMORY) > _RATE_MEMORY_MAX:
+        for k in list(_RATE_MEMORY)[:_RATE_MEMORY_MAX // 4]:
+            _RATE_MEMORY.pop(k, None)
+
+
+def _prune_rate_limit_rows():
+    """删掉过期限流行；最多每 30 秒清理一次，避免每次失败都扫表。"""
+    now = time.time()
+    if now - _RATE_LAST_DB_PRUNE[0] < 30:
+        return
+    _RATE_LAST_DB_PRUNE[0] = now
+    try:
+        from datetime import timedelta
+        from django.utils import timezone
+        from nav.models import NavRateLimit
+        cutoff = timezone.now() - timedelta(
+            seconds=max(NAV_QUIZ_FAIL_WINDOW, NAV_LOGIN_FAIL_WINDOW) * 2)
+        NavRateLimit.objects.filter(updated_at__lt=cutoff).delete()
+    except Exception:
+        pass
+
+
+def _db_rate_limited(key, window, max_n):
+    from nav.models import NavRateLimit
+    row = NavRateLimit.objects.filter(key=key).only('key', 'hits').first()
+    if not row:
+        return False
+    now = time.time()
+    raw = row.hits if isinstance(row.hits, list) else []
+    hist = []
+    for x in raw:
+        try:
+            ts = float(x)
+        except (TypeError, ValueError):
+            continue
+        if now - ts < window:
+            hist.append(ts)
+    if len(hist) != len(raw):
+        if hist:
+            NavRateLimit.objects.filter(key=key).update(hits=hist)
+        else:
+            NavRateLimit.objects.filter(key=key).delete()
+    return len(hist) >= max_n
+
+
+def _rate_limited(scope, ip, window, max_n):
+    key = _rate_key(scope, ip)
+    try:
+        return _db_rate_limited(key, window, max_n)
+    except Exception:
+        return _mem_rate_limited(key, window, max_n)
+
+
+def _record_rate_fail(scope, ip, window):
+    key = _rate_key(scope, ip)
+    now = time.time()
+    try:
+        from django.db import transaction
+        from nav.models import NavRateLimit
+        with transaction.atomic():
+            # 先 get_or_create 再锁行更新：并发首次失败时不会因唯一键冲突丢失计数
+            NavRateLimit.objects.get_or_create(key=key, defaults={'hits': []})
+            row = NavRateLimit.objects.select_for_update().get(key=key)
+            raw = row.hits if isinstance(row.hits, list) else []
+            hist = []
+            for x in raw:
+                try:
+                    ts = float(x)
+                except (TypeError, ValueError):
+                    continue
+                if now - ts < window:
+                    hist.append(ts)
+            hist.append(now)
+            row.hits = hist
+            row.save(update_fields=['hits', 'updated_at'])
+        _prune_rate_limit_rows()
+    except Exception:
+        _mem_record_fail(key, window)
+
+
 def quiz_rate_limited(ip):
-    now = time.monotonic()
-    hist = [t for t in _QUIZ_FAILS.get(ip, []) if now - t < NAV_QUIZ_FAIL_WINDOW]
-    _QUIZ_FAILS[ip] = hist
-    return len(hist) >= NAV_QUIZ_FAIL_MAX
+    return _rate_limited('quiz', ip, NAV_QUIZ_FAIL_WINDOW, NAV_QUIZ_FAIL_MAX)
 
 
 def record_quiz_fail(ip):
-    _QUIZ_FAILS.setdefault(ip, []).append(time.monotonic())
+    _record_rate_fail('quiz', ip, NAV_QUIZ_FAIL_WINDOW)
 
 
 def reset_quiz_rate_limit():
-    """测试用:清空限流计数。"""
-    _QUIZ_FAILS.clear()
+    """测试/后台用:清空答题限流计数。"""
+    for k in [k for k in list(_RATE_MEMORY) if k.startswith('quiz:')]:
+        _RATE_MEMORY.pop(k, None)
+    try:
+        from nav.models import NavRateLimit
+        NavRateLimit.objects.filter(key__startswith='quiz:').delete()
+    except Exception:
+        pass
 
 
 def login_rate_limited(ip):
-    now = time.monotonic()
-    hist = [t for t in _LOGIN_FAILS.get(ip, []) if now - t < NAV_LOGIN_FAIL_WINDOW]
-    _LOGIN_FAILS[ip] = hist
-    return len(hist) >= NAV_LOGIN_FAIL_MAX
+    return _rate_limited('login', ip, NAV_LOGIN_FAIL_WINDOW, NAV_LOGIN_FAIL_MAX)
 
 
 def record_login_fail(ip):
-    _LOGIN_FAILS.setdefault(ip, []).append(time.monotonic())
+    _record_rate_fail('login', ip, NAV_LOGIN_FAIL_WINDOW)
 
 
 def clear_login_fails(ip):
-    _LOGIN_FAILS.pop(ip, None)
+    key = _rate_key('login', ip)
+    _RATE_MEMORY.pop(key, None)
+    try:
+        from nav.models import NavRateLimit
+        NavRateLimit.objects.filter(key=key).delete()
+    except Exception:
+        pass
 
 
 def reset_login_rate_limit():
-    """测试用:清空登录失败计数。"""
-    _LOGIN_FAILS.clear()
+    """测试/后台用:清空登录失败计数。"""
+    for k in [k for k in list(_RATE_MEMORY) if k.startswith('login:')]:
+        _RATE_MEMORY.pop(k, None)
+    try:
+        from nav.models import NavRateLimit
+        NavRateLimit.objects.filter(key__startswith='login:').delete()
+    except Exception:
+        pass
 
 
 class QuizGateMiddleware:

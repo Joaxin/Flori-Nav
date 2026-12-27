@@ -805,10 +805,12 @@
         var name = document.createElement('div'); name.className = 'site-title';
         var tfav = document.createElement('span'); tfav.className = 'site-favwrap';
         if (tl.iconText) {
-            var tf = document.createElement('span'); tf.className = 'site-fav fav-letter';
-            tf.style.background = tl.iconColor || '#5850ec';
+            var tText = String(tl.iconText).toUpperCase().slice(0, 2);
+            var tf = document.createElement('span');
+            tf.className = 'site-fav fav-letter' + (window.navLetterIsCjk && window.navLetterIsCjk(tText) ? ' is-cjk' : '');
+            tf.style.background = tl.iconColor || (window.navLetterColor ? window.navLetterColor(tl.name || tText) : '#b23a2b');
             tf.style.setProperty('--fav-fs', '10px');
-            tf.textContent = String(tl.iconText).toUpperCase().slice(0, 2);
+            tf.textContent = tText;
             tfav.appendChild(tf);
         } else {
             var tic = document.createElement('i'); tic.className = 'fas fa-wrench me-1 acc-ico';
@@ -1381,10 +1383,11 @@
     }
     function setFavLetter(favwrap, name, color, size) {
         var f = document.createElement('span');
-        f.className = 'site-fav fav-letter';
-        f.style.background = color || '#5850ec';
+        var fText = String(name || '?').replace(/^https?:\/\//, '').charAt(0).toUpperCase().slice(0, 2);
+        f.className = 'site-fav fav-letter' + (window.navLetterIsCjk && window.navLetterIsCjk(fText) ? ' is-cjk' : '');
+        f.style.background = color || (window.navLetterColor ? window.navLetterColor(name || fText) : '#b23a2b');
         f.style.setProperty('--fav-fs', (size || 10) + 'px');
-        f.textContent = String(name || '?').replace(/^https?:\/\//, '').charAt(0).toUpperCase().slice(0, 2);
+        f.textContent = fText;
         if (favwrap.firstChild) favwrap.replaceChild(f, favwrap.firstChild);
         else favwrap.appendChild(f);
     }

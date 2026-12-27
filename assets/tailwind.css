@@ -7,7 +7,7 @@
 @custom-variant dark (&:where([data-bs-theme="dark"], [data-bs-theme="dark"] *));
         @layer base {
             :root {
-                --app-primary: #635bff;
+                --app-primary: #B23A2B;
                 --bs-body-bg: #f8f9fa; --bs-body-color: #212529;
                 --bs-border-color: #dee2e6; --bs-secondary-color: #6c757d;
                 --bs-tertiary-bg: #f8f9fa; --bs-danger: #dc3545; --bs-success: #198754;
@@ -233,13 +233,13 @@
             .form-range::-webkit-slider-thumb {
                 -webkit-appearance: none; margin-top: -4px; border: 0;
                 width: 14px; height: 14px; border-radius: 9999px;
-                background: var(--nav-accent, #5850ec); cursor: pointer;
+                background: var(--nav-accent, #B23A2B); cursor: pointer;
             }
             .form-range::-moz-range-track {
                 height: 6px; border-radius: 9999px; background: var(--bs-tertiary-bg);
             }
             .form-range::-moz-range-thumb {
                 width: 14px; height: 14px; border: 0; border-radius: 9999px;
-                background: var(--nav-accent, #5850ec); cursor: pointer;
+                background: var(--nav-accent, #B23A2B); cursor: pointer;
             }
         }

@@ -6,6 +6,21 @@
 (function () {
     'use strict';
 
+    // 字母兜底色块:低饱和同族色板,同名恒定一色,不随主题跳色。
+    var LETTER_COLORS = ['#b23a2b', '#a35a34', '#8a6a3c', '#6b7a45', '#3f7a68', '#3f6a8a', '#5f5a8c', '#8a4a66'];
+    function letterColor(name) {
+        var str = String(name == null ? '' : name);
+        var h = 0x811c9dc5;
+        for (var i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 0x01000193); }
+        return LETTER_COLORS[(h >>> 0) % LETTER_COLORS.length];
+    }
+    // 中文单字在小瓦片里会顶到边,加类去掉左右内边距。
+    function letterIsCjk(text) {
+        return /[\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(String(text || '').charAt(0));
+    }
+    window.navLetterColor = letterColor;
+    window.navLetterIsCjk = letterIsCjk;
+
     function isEn() {
         return document.documentElement.getAttribute('data-nav-lang') === 'en';
     }
@@ -172,10 +187,11 @@
         favwrap.className = 'site-favwrap';
         function letterFav() {
             var f = document.createElement('span');
-            f.className = 'site-fav fav-letter';
-            f.style.background = it.iconColor || '#5850ec';
+            var text = String(it.iconText || (it.name || it.url).replace(/^https?:\/\//, '').charAt(0)).toUpperCase().slice(0, 2);
+            f.className = 'site-fav fav-letter' + (letterIsCjk(text) ? ' is-cjk' : '');
+            f.style.background = it.iconColor || letterColor(it.name || it.url || text);
             f.style.setProperty('--fav-fs', (it.iconSize || 10) + 'px');
-            f.textContent = String(it.iconText || (it.name || it.url).replace(/^https?:\/\//, '').charAt(0)).toUpperCase().slice(0, 2);
+            f.textContent = text;
             return f;
         }
         // 多源兜底链：本机缓存 → 书签 favicon → favicon.im → Google s2 → 字母块。
@@ -274,6 +290,8 @@
     }
 
     window.NavCardRender = {
+        letterColor: letterColor,
+        letterIsCjk: letterIsCjk,
         isEn: isEn,
         subTitle: subTitle,
         subLabel: subLabel,

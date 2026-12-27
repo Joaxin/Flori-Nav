@@ -605,7 +605,8 @@ ASSIST_SYSTEM_PROMPT = (
     '优先在备用网址 alts 里各给一条,name 分别写「国内版」「国外版」(官方有固定地区名时用官方名);'
     '主站网址若是其中一个版本,另一个版本也要放进 alts;不要拿第三方镜像冒充官方入口;'
     '子网页最多 5 条,备用最多 3 条,url 用 https:// 开头的绝对地址;\n'
-    '6. 只输出 JSON 数组,数组里只有一个对象,不要任何解释文字。'
+    '6. description 给一句精炼中文简介(≤20 字),说清它是干什么的;不要抄长段元描述;\n'
+    '7. 只输出 JSON 数组,数组里只有一个对象,不要任何解释文字。'
 )
 
 
@@ -637,13 +638,14 @@ def build_site_assist_prompts(site, categories, subs_map=None, tags=None, icon_u
     name = str(site.get('name') or '').strip()[:60] or '(未填)'
     url = str(site.get('url') or '').strip()[:120] or '(未填)'
     desc = str(site.get('description') or '').strip()[:90] or '(未填)'
-    asks = ['分类(大类/二级/三级)', '标签', '图标文字']
+    asks = ['分类(大类/二级/三级)', '标签', '图标文字', '简介']
     if want_subs:
         asks.append('子网页')
     if want_alts:
         asks.append('备用网址')
     keys = ['"category": "大类"', '"subcat": "二级,可为空字符串"', '"subcat2": "三级,可为空字符串"',
             '"new_category": false', '"reason": "新建或改动的一句话理由,复用现有可留空"',
+            '"description": "≤20字精炼中文简介"',
             '"tags": ["标签1", "标签2"]', '"icon_text": "1~2 个字符"']
     if want_subs:
         keys.append('"subs": [{"name": "子页名称", "url": "https://…", "tag": "自定义标签(可空)"}]')
@@ -701,12 +703,14 @@ def parse_site_assist(raw):
     cat = str(d.get('category') or '').strip()[:50]
     if not cat:
         raise ValueError('回复里没有分类(category)')
+    description = re.sub(r'\s+', ' ', str(d.get('description') or '')).strip()[:80]
     return {
         'category': cat,
         'subcat': str(d.get('subcat') or '').strip()[:50],
         'subcat2': str(d.get('subcat2') or '').strip()[:50],
         'new_category': bool(d.get('new_category')),
         'reason': str(d.get('reason') or '').strip()[:100],
+        'description': description,
         'tags': _clean_classify_tags(d.get('tags')),
         'icon_text': str(d.get('icon_text') or '').strip()[:2].upper(),
         'subs': _clean_assist_links(d.get('subs'), 5),
@@ -722,6 +726,77 @@ def assist_site(site, categories, subs_map=None, tags=None, icon_used=None,
     return chat_json([{'role': 'system', 'content': system_prompt},
                       {'role': 'user', 'content': user_prompt}],
                      parse_site_assist, task='classify')
+
+
+# ===== 站内语义捞站(2026-12-26):字面搜索 0 命中时,让 AI 从自己库里按意图挑站 =====
+SEARCH_SITES_SYSTEM_PROMPT = (
+    '你是导航站的站内搜索助手。用户给一个搜索词,以及自己收藏的站点清单(每行带 id)。'
+    '请从清单里按「意图/用途」挑出最匹配的站点,即使站名、简介里没有出现搜索词。\n'
+    '硬性要求:\n'
+    '1. 只能从用户给出的清单里选,id 必须原样来自清单,绝不编造新站点;\n'
+    '2. 最多选 8 个,按相关度从高到低排列;没有真正匹配的就输出空数组;\n'
+    '3. 每个结果给一句 ≤30 字的中文 reason,说明为什么符合搜索词;\n'
+    '4. 只输出 JSON 数组,元素形如 {"id": 12, "reason": "..."},不要任何解释文字。'
+)
+
+
+def build_search_sites_prompts(query, sites):
+    q = re.sub(r'\s+', ' ', str(query or '')).strip()[:100]
+    lines = []
+    for s in (sites or [])[:400]:
+        if not isinstance(s, dict):
+            continue
+        sid = s.get('id')
+        if sid is None:
+            continue
+        name = str(s.get('name') or '').strip()[:60]
+        url = str(s.get('url') or '').strip()[:120]
+        cat = str(s.get('category') or '').strip()[:40]
+        sub = str(s.get('subcat') or '').strip()[:40]
+        tags = s.get('tags') if isinstance(s.get('tags'), list) else []
+        tag_text = '、'.join(str(t).strip()[:20] for t in tags[:8] if str(t).strip())
+        desc = re.sub(r'\s+', ' ', str(s.get('description') or '')).strip()[:100]
+        parts = [f'[{sid}] {name} | {url} | {cat}' + (f' / {sub}' if sub else '')]
+        if tag_text:
+            parts.append('标签:' + tag_text)
+        if desc:
+            parts.append('简介:' + desc)
+        lines.append(' | '.join(parts))
+    user_prompt = f'搜索词:{q}\n\n我的站点清单:\n' + ('\n'.join(lines) or '(空)')
+    return SEARCH_SITES_SYSTEM_PROMPT, user_prompt
+
+
+def parse_search_sites(raw, valid_ids=None):
+    valid = None
+    if valid_ids is not None:
+        valid = {int(x) for x in valid_ids if str(x).strip().lstrip('-').isdigit()}
+    data = extract_json_array(raw)
+    out, seen = [], set()
+    for item in data or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            sid = int(item.get('id'))
+        except (TypeError, ValueError):
+            continue
+        # valid_ids 传入空集合时也必须全部过滤掉（不能当成「不限制」）
+        if sid in seen or (valid is not None and sid not in valid):
+            continue
+        seen.add(sid)
+        out.append({'id': sid,
+                    'reason': re.sub(r'\s+', ' ', str(item.get('reason') or '')).strip()[:80]})
+        if len(out) >= 8:
+            break
+    return out
+
+
+def search_sites(query, sites):
+    valid_ids = {int(s['id']) for s in (sites or [])
+                 if isinstance(s, dict) and str(s.get('id', '')).lstrip('-').isdigit()}
+    system_prompt, user_prompt = build_search_sites_prompts(query, sites)
+    return chat_json([{'role': 'system', 'content': system_prompt},
+                      {'role': 'user', 'content': user_prompt}],
+                     lambda raw: parse_search_sites(raw, valid_ids), task='classify')
 
 
 # ===== 桌宠 AI(移植 dsh-pet:人设 + 时间上下文 + 记忆轮数 + 表情包配图协议) =====

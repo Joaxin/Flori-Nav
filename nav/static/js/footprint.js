@@ -9,6 +9,7 @@
     var data = null;         // {v:1, days:{...}, sites:{...}, total, updated}
     var loading = null;
     var saveTimer = null;
+    var pending = null;      // 还没落盘的增量:写回时叠到最新存档上,两个标签各记各的也不会互相覆盖(2026-12-27)
 
     function todayStr(d) {
         d = d || new Date();
@@ -46,6 +47,41 @@
         if (!loading) loading = storeGet().then(function (d) { data = d; return d; });
         return loading;
     }
+    function addDelta(url, name, day) {
+        var d = pending || (pending = {days: {}, sites: {}, total: 0});
+        var bucket = d.days[day] || (d.days[day] = {});
+        bucket[url] = (Number(bucket[url]) || 0) + 1;
+        var site = d.sites[url] || (d.sites[url] = {name: '', n: 0, last: 0});
+        site.name = String(name || site.name || url).slice(0, 80);
+        site.n += 1;
+        site.last = Date.now();
+        d.total += 1;
+    }
+    // 把 delta(只含增量)叠进 base(已 normalize,原地改),顺手裁掉过期数据
+    function mergeDelta(base, delta) {
+        Object.keys(delta.days).forEach(function (day) {
+            var b = base.days[day] || (base.days[day] = {});
+            var src = delta.days[day];
+            Object.keys(src).forEach(function (u) { b[u] = (Number(b[u]) || 0) + src[u]; });
+        });
+        Object.keys(delta.sites).forEach(function (u) {
+            var s = base.sites[u] || (base.sites[u] = {name: '', n: 0, last: 0});
+            var ds = delta.sites[u];
+            s.n = (Number(s.n) || 0) + ds.n;
+            if (ds.last >= (Number(s.last) || 0)) { s.last = ds.last; if (ds.name) s.name = ds.name; }
+            else if (!s.name && ds.name) s.name = ds.name;
+        });
+        base.total = (Number(base.total) || 0) + delta.total;
+        prune(base);
+        return base;
+    }
+    // 打开面板/写回前重读最新存档:别的标签写进去的记录也能看到,内存里没落盘的增量照旧叠在上面
+    function refresh() {
+        return storeGet().then(function (d) {
+            data = pending ? mergeDelta(d, pending) : d;
+            return data;
+        });
+    }
     function prune(d) {
         var limit = new Date();
         limit.setDate(limit.getDate() - KEEP_DAYS);
@@ -60,26 +96,50 @@
     function persist() {
         if (!data) return;
         clearTimeout(saveTimer);
-        saveTimer = setTimeout(function () {
-            data.updated = Date.now();
-            prune(data);
-            storeSet(data);
-        }, 900);
+        saveTimer = setTimeout(flush, 900);
+    }
+    // 落盘:不整包覆写,而是在 navStore.update 的单个事务里读最新存档→叠增量→写回
+    function flush() {
+        saveTimer = 0;
+        var delta = pending;
+        pending = null;
+        if (!delta) return;
+        var ns = window.navStore;
+        function apply(cur) {
+            var merged = mergeDelta(normalize(cur), delta);
+            merged.updated = Date.now();
+            return merged;
+        }
+        var p = (ns && ns.update)
+            ? ns.update(KEY, emptyData(), apply)
+            : storeGet().then(function (cur) {
+                var merged = apply(cur);
+                return storeSet(merged).then(function () { return merged; });
+            });
+        Promise.resolve(p).then(function (merged) {
+            merged = normalize(merged);
+            if (pending) data = mergeDelta(merged, pending);   // 写回期间又有新点击:内存视图补上
+            else data = merged;
+            if (panel && panel.classList.contains('show')) render();
+        }).catch(function () {});
     }
 
     // 记一次打开:成功/失败都不影响点站本身,所有异常就地吞掉
     function record(url, name) {
         url = String(url || '').trim();
         if (!url) return;
-        Promise.resolve(load()).then(function (d) {
+        Promise.resolve(load()).then(function () {
+            if (!data) data = emptyData();
             var day = todayStr();
-            var bucket = d.days[day] || (d.days[day] = {});
-            bucket[dayKeyOf(url, name)] = (Number(bucket[dayKeyOf(url, name)]) || 0) + 1;
-            var site = d.sites[url] || (d.sites[url] = {name: '', n: 0, last: 0});
+            var bucket = data.days[day] || (data.days[day] = {});
+            var key = dayKeyOf(url, name);
+            bucket[key] = (Number(bucket[key]) || 0) + 1;
+            var site = data.sites[url] || (data.sites[url] = {name: '', n: 0, last: 0});
             site.name = String(name || site.name || url).slice(0, 80);
             site.n = (Number(site.n) || 0) + 1;
             site.last = Date.now();
-            d.total = (Number(d.total) || 0) + 1;
+            data.total = (Number(data.total) || 0) + 1;
+            addDelta(url, name, day);
             persist();
         }).catch(function () { /* 本机存储坏了不影响上网 */ });
     }
@@ -237,7 +297,7 @@
         panel.setAttribute('aria-hidden', 'false');
         document.body.classList.add('nav-foot-open');
         document.dispatchEvent(new CustomEvent('nav:overlay-open'));   // 让站内悬停提示收起,别压在面板上
-        load().then(render);
+        refresh().then(render);
     }
     function closePanel() {
         if (!panel) return;
@@ -248,6 +308,7 @@
     function clearAll() {
         var done = function () {
             clearTimeout(saveTimer);   // 清空前还没落盘的写入不能再把旧数据写回去
+            pending = null;
             data = emptyData();
             storeSet(data);
             loading = Promise.resolve(data);

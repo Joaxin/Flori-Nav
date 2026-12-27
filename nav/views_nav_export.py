@@ -360,14 +360,14 @@ def nav_import(request):
 
 @require_POST
 def nav_reset(request):
-    # 「恢复内置站点」= 清掉全部删除墓碑,重新播种所有内置站
-    NavTombstone.objects.all().delete()
-    count = _seed_nav_sites()
-    # 「恢复内置站点」的语义是让它们重新可见:若这个分类之前被设为隐藏,
-    # 只补数据会让页面继续空白,用户会以为恢复失败。
-    NavCategory.objects.filter(name=NAV_BUILTIN_CATEGORY, hidden=True).update(hidden=False)
     from .signals import schedule_snapshot_refresh
-    # _seed_nav_sites 内部吞过异常(给 GET 兜底);恢复内置是写接口,失败必须抛出来报错
-    schedule_snapshot_refresh()
+    # 「恢复内置站点」= 清掉全部删除墓碑,重新播种所有内置站；整体事务提交后只刷一次快照
+    with transaction.atomic():
+        NavTombstone.objects.all().delete()
+        count = _seed_nav_sites()
+        # 「恢复内置站点」的语义是让它们重新可见:若这个分类之前被设为隐藏,
+        # 只补数据会让页面继续空白,用户会以为恢复失败。
+        NavCategory.objects.filter(name=NAV_BUILTIN_CATEGORY, hidden=True).update(hidden=False)
+        schedule_snapshot_refresh()
     return JsonResponse({'status': 'ok', 'seeded': count, 'total': NavSite.objects.count()})
 

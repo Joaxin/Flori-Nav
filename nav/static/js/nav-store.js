@@ -1,6 +1,6 @@
 /* 本机持久化薄封装：大对象/长列表走 IndexedDB，小偏好仍用 localStorage；主客共用、不经服务端。
    IDB 不可用时自动回落 localStorage；支持字符串/对象/Blob/File。
-   对外：window.navStore.get(key, fallback) / set(key, value) / remove(key)（读为 Promise）。 */
+   对外：window.navStore.get(key, fallback) / set(key, value) / remove(key) / update(key, fallback, fn)（读为 Promise）。 */
 (function () {
     'use strict';
 
@@ -87,6 +87,39 @@
         }).catch(function () { return lsSet(key, value); });
     }
 
+    // 原子读-改-写:同一个 readwrite 事务里读旧值→fn(旧值)→写回。多标签同时写同一键时各自叠加,不互相覆盖。
+    // fn 抛错就原样写回;IDB 不可用/失败时退回「先读快照再写」的 localStorage 镜像。
+    function update(key, fallback, fn) {
+        function lsUpdate() {
+            var cur = lsGet(key, fallback);
+            var next;
+            try { next = fn(cur); } catch (e) { next = cur; }
+            lsSet(key, next);
+            return next;
+        }
+        if (!idbAvailable()) return Promise.resolve(lsUpdate());
+        return openDb().then(function (db) {
+            return new Promise(function (resolve, reject) {
+                var tx = db.transaction(STORE, 'readwrite');
+                var store = tx.objectStore(STORE);
+                var out;
+                var req = store.get(key);
+                req.onsuccess = function () {
+                    var cur = req.result;
+                    if (cur === undefined || cur === null) cur = lsGet(key, fallback);
+                    try { out = fn(cur); } catch (e) { out = cur; }
+                    store.put(out, key);
+                };
+                tx.oncomplete = function () { resolve(out); };
+                tx.onerror = function () { reject(tx.error || new Error('idb-tx-error')); };
+                tx.onabort = function () { reject(tx.error || new Error('idb-tx-abort')); };
+            });
+        }).then(function (val) {
+            try { localStorage.removeItem(key); } catch (e) {}
+            return val;
+        }).catch(function () { return lsUpdate(); });
+    }
+
     // 删:IDB 与 localStorage 镜像一起清。
     function remove(key) {
         function lsClear() { try { localStorage.removeItem(key); } catch (e) {} }
@@ -115,5 +148,5 @@
         }).catch(function () { return []; });
     }
 
-    window.navStore = { get: get, set: set, remove: remove, keys: keys };
+    window.navStore = { get: get, set: set, remove: remove, keys: keys, update: update };
 })();

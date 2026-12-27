@@ -575,6 +575,7 @@
         return {
             category: cat,
             subcat: String(d.subcat || '').trim().slice(0, 50),
+            description: String(d.description || '').replace(/\s+/g, ' ').trim().slice(0, 80),
             tags: tags,
             icon_text: String(d.icon_text || '').trim().slice(0, 2),
             children: links(d.children, true),
@@ -592,13 +593,14 @@
         var vocab = localTagVocab().slice(0, 80);
         var wantLinks = !!info.links;
         var system = '你是网址导航站的书签归类助手。只输出一个 JSON 数组,数组里只有一个对象,'
-            + '字段: category(大类,必须从给定清单里选), subcat(小分类,可空), tags(字符串数组,最多 5 个),'
+            + '字段: category(大类,必须从给定清单里选), subcat(小分类,可空),'
+            + 'description(一句 ≤20 字精炼中文简介), tags(字符串数组,最多 5 个),'
             + 'icon_text(1-2 个字的图标文字)'
             + (wantLinks ? ', children(子网页数组,可空), alternates(备用网址数组,可空)' : '')
             + '。不要解释,不要代码围栏。';
         var user = '现有大类:' + cats.join('、') + '\n'
             + (vocab.length ? '现有标签词表(优先复用):' + vocab.join('、') + '\n' : '')
-            + '约束: category 必须是现有大类之一;tags 优先用词表里的词;icon_text 中文取前两字、英文取首字母。\n'
+            + '约束: category 必须是现有大类之一;tags 优先用词表里的词;description 说清它是干什么的,不要抄长段元描述;icon_text 中文取前两字、英文取首字母。\n'
             + '站点: 名称「' + name + '」 网址 ' + url + (desc ? ' 简介「' + desc + '」' : '') + '\n'
             + (wantLinks
                 ? 'children/alternates 里每项 {"name":"名称","url":"https://...","description":"一句话","tag":"自定义标签(可空)"};'
@@ -609,7 +611,7 @@
                     + '主站网址若是其中一个版本,另一个版本也要放进 alternates;不要拿第三方镜像冒充官方入口。'
                     + '子页/备用若有明确分组可填简短自定义 tag(如「文档」「工具」),拿不准就留空。'
                 : '不要输出 children 或 alternates 字段。');
-        return chatJson(system, user, parseSuggest, { task: 'suggest', temperature: 0.2, timeout: wantLinks ? 60 : 45, maxTokens: wantLinks ? 600 : 200 })
+        return chatJson(system, user, parseSuggest, { task: 'suggest', temperature: 0.2, timeout: wantLinks ? 60 : 45, maxTokens: wantLinks ? 600 : 220 })
             .then(function (r) { return r.value; });
     }
 

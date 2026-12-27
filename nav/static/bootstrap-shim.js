@@ -180,6 +180,60 @@
         cb();
     }, true);
 
+    // 焦点管理(2026-12-27):弹窗/抽屉打开时把焦点收进去并在内部循环 Tab,关闭后还给触发元素。
+    // 不往背景加 inert(页面里有 fixed 的桌宠/提示层),靠 Tab 循环把焦点关在浮层内。
+    const focusTraps = [];
+    function focusablesIn(root) {
+        return Array.prototype.slice.call(root.querySelectorAll(
+            'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        )).filter(function (el) { return !!(el.offsetWidth || el.offsetHeight || el.getClientRects().length); });
+    }
+    function topOverlayOwnsFocus() {
+        // 确认层/命令面板/足迹面板自己管焦点(Tab 陷阱或按键),弹窗陷阱别抢
+        return !!(document.querySelector('.nav-confirm-back')
+            || document.body.classList.contains('nav-cmd-open')
+            || document.body.classList.contains('nav-foot-open'));
+    }
+    function pushFocusTrap(el, target) {
+        if (focusTraps.some(function (t) { return t.el === el; })) return;
+        const prev = document.activeElement;
+        if (target && !target.hasAttribute('tabindex')) target.setAttribute('tabindex', '-1');
+        focusTraps.push({ el: el, root: target || el, prev: prev });
+        if (target) {
+            target.style.outline = 'none';
+            try { target.focus({ preventScroll: true }); } catch (e) { try { target.focus(); } catch (e2) {} }
+        }
+    }
+    function popFocusTrap(el) {
+        for (let i = focusTraps.length - 1; i >= 0; i--) {
+            if (focusTraps[i].el !== el) continue;
+            const t = focusTraps.splice(i, 1)[0];
+            if (t.prev && t.prev.isConnected && !t.el.contains(t.prev) && typeof t.prev.focus === 'function') {
+                try { t.prev.focus({ preventScroll: true }); } catch (e) { try { t.prev.focus(); } catch (e2) {} }
+            }
+            break;
+        }
+    }
+    document.addEventListener('keydown', function (e) {
+        if (e.key !== 'Tab' || !focusTraps.length || topOverlayOwnsFocus()) return;
+        const t = focusTraps[focusTraps.length - 1];
+        const items = focusablesIn(t.root);
+        if (!items.length) {
+            e.preventDefault();
+            try { t.root.focus({ preventScroll: true }); } catch (err) {}
+            return;
+        }
+        const idx = items.indexOf(document.activeElement);
+        if (idx < 0) {
+            e.preventDefault();
+            (e.shiftKey ? items[items.length - 1] : items[0]).focus();
+        } else if (!e.shiftKey && idx === items.length - 1) {
+            e.preventDefault(); items[0].focus();
+        } else if (e.shiftKey && idx === 0) {
+            e.preventDefault(); items[items.length - 1].focus();
+        }
+    }, true);
+
     // 弹窗进出场动画(animate skill 规范:occasional 档,200ms 强 ease-out,只动 transform+opacity;
     // 动画挂 .modal-content——拖拽用的 transform 在 .modal-dialog 上,互不打架;减少动态时退化为纯淡入)
     (function () {
@@ -322,6 +376,7 @@
         if (!this._static) showBackdrop();
         const self = this;
         this._escCb = onEsc(function () { if (!self._static) self.hide(); });
+        pushFocusTrap(el, el.querySelector('.modal-content') || el);
         uiFire(el, 'shown.bs.modal');
     };
     Modal.prototype.hide = function () {
@@ -335,6 +390,7 @@
         if (modalOpenCount === 0) document.body.classList.remove('ui-modal-open');
         if (!this._static) hideBackdrop();
         offEsc(this._escCb);
+        popFocusTrap(el);
         const finishHide = function () {
             if (el._uiHideTimer) { clearTimeout(el._uiHideTimer); el._uiHideTimer = 0; }
             el.classList.remove('closing');
@@ -497,6 +553,7 @@
         showBackdrop();
         const self = this;
         this._escCb = onEsc(function () { self.hide(); });
+        pushFocusTrap(el, el);
         uiFire(el, 'shown.bs.offcanvas');
     };
     Offcanvas.prototype.hide = function () {
@@ -508,6 +565,7 @@
         el.classList.remove('show');
         hideBackdrop();
         offEsc(this._escCb);
+        popFocusTrap(el);
         uiFire(el, 'hidden.bs.offcanvas');
     };
     Offcanvas.getInstance = function (el) {

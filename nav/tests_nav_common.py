@@ -119,7 +119,7 @@ def _find_static_file(rel_path):
 
 # 2026-12-19 前端拆分：入口 JS 实际按序加载多个片段，测试读入口时应看到完整内容。
 _JS_BUNDLES = {
-    'js/pet.js': ('js/pet-core.js', 'js/pet-weather.js', 'js/pet-ai.js', 'js/pet.js'),
+    'js/pet.js': ('js/pet-core.js', 'js/pet-wxchip.js', 'js/pet-weather.js', 'js/pet-ai.js', 'js/pet.js'),
     'js/nav-sites.js': ('js/nav-sites.js', 'js/nav-sites-search.js', 'js/nav-sites-nav.js'),
 }
 
@@ -146,7 +146,7 @@ def static_text(rel_path):
 
 
 def _pet_js():
-    """桌宠 JS(pet-core + pet-weather + pet-ai + pet 入口)完整内容。"""
+    """桌宠 JS(pet-core + pet-wxchip + pet-weather + pet-ai + pet 入口)完整内容。"""
     return static_text('js/pet.js')
 
 

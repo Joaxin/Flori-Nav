@@ -1623,7 +1623,7 @@ class NavTagCloudTests(TestCase):
     def test_tag_cloud_css_and_toggle_binding(self):
         js = self._js()
         css = static_text('css/nav-sites.css')
-        self.assertIn('.tagcloud-item.on { background: var(--nav-accent, #5850ec);', css)
+        self.assertIn('.tagcloud-item.on { background: var(--nav-accent, #B23A2B);', css)
         self.assertIn("$('#navTagFilterMenu').on('show.bs.dropdown', navTagCloudRender);", js)
         self.assertIn("$('#navTagClearBtn').on('click', function(e) { e.stopPropagation(); navTagClear(); });", js)
         # 顶栏按钮有选中时亮起:关掉面板也看得见过滤生效中
@@ -3230,3 +3230,92 @@ class NavSubLinkTagTests(TestCase):
         item = next(x for x in payload['sites'] if x['url'] == 'https://acme.example')
         self.assertEqual('国内', item['children'][0]['tag'])
         self.assertEqual('国外' * 10, item['alternates'][0]['tag'])
+
+
+class NavFrecencyTests(TestCase):
+    """2026-12-26：常用度 Frecency（14 天半衰期），老数据回退 click_count。"""
+
+    def _click(self, site):
+        return self.client.post(reverse('api_nav_click'), data=json.dumps({'id': site.pk}),
+                                content_type='application/json')
+
+    def test_first_click_migrates_legacy_click_count(self):
+        site = NavSite.objects.create(name='老站', url='https://legacy.example', category='F',
+                                      click_count=5, usage_score=0, last_click_at=None)
+        resp = self._click(site)
+        self.assertEqual(200, resp.status_code)
+        data = resp.json()
+        self.assertEqual('ok', data['status'])
+        site.refresh_from_db()
+        self.assertEqual(6, site.click_count)
+        self.assertAlmostEqual(6.0, site.usage_score, places=5)
+        self.assertIsNotNone(site.last_click_at)
+        self.assertAlmostEqual(site.usage_score, data['usage_score'], places=5)
+        self.assertEqual(int(site.last_click_at.timestamp()), data['last_click_at'])
+
+    def test_usage_score_decays_with_half_life(self):
+        from datetime import timedelta
+        site = NavSite.objects.create(name='衰减', url='https://decay.example', category='F',
+                                      click_count=10, usage_score=10.0,
+                                      last_click_at=timezone.now() - timedelta(days=14))
+        self.assertEqual(200, self._click(site).status_code)
+        site.refresh_from_db()
+        self.assertAlmostEqual(6.0, site.usage_score, places=3)   # 10 * 0.5 + 1
+        self.assertEqual(11, site.click_count)
+
+    def test_usage_sort_prefers_decayed_score_over_raw_clicks(self):
+        old = NavSite.objects.create(name='Old', url='https://old.example', category='Frec',
+                                     click_count=100, usage_score=1.2,
+                                     last_click_at=timezone.now() - timezone.timedelta(days=60))
+        hot = NavSite.objects.create(name='Hot', url='https://hot.example', category='Frec',
+                                     click_count=2, usage_score=8.5, last_click_at=timezone.now())
+        resp = self.client.post(reverse('nav_site_order_usage'), data='{}',
+                                content_type='application/json')
+        self.assertEqual(200, resp.status_code)
+        old.refresh_from_db(); hot.refresh_from_db()
+        self.assertEqual([2, 1], [old.order, hot.order])
+
+    def test_missing_site_returns_404(self):
+        resp = self.client.post(reverse('api_nav_click'), data=json.dumps({'id': 999999}),
+                                content_type='application/json')
+        self.assertEqual(404, resp.status_code)
+
+    def test_card_exposes_usage_and_last_click_attrs(self):
+        NavSite.objects.create(name='带衰减', url='https://u.example', category='F',
+                               click_count=3, usage_score=4.25, last_click_at=timezone.now())
+        page = self.client.get(reverse('nav_sites'))
+        self.assertContains(page, 'data-usage="4.25"')
+        self.assertContains(page, 'data-last-click="')
+
+
+class SharedRateLimitTests(TestCase):
+    """2026-12-26：登录/答题失败计数落库（多实例共享），不再只存进程字典。"""
+
+    def tearDown(self):
+        from config.middleware import reset_login_rate_limit, reset_quiz_rate_limit
+        reset_login_rate_limit()
+        reset_quiz_rate_limit()
+        super().tearDown()
+
+    def test_login_fail_persisted_and_shared_through_db(self):
+        from config.middleware import record_login_fail, login_rate_limited, _RATE_MEMORY
+        from nav.models import NavRateLimit
+        _RATE_MEMORY.clear()
+        record_login_fail('203.0.113.9')
+        row = NavRateLimit.objects.get(key='login:203.0.113.9')
+        self.assertEqual(1, len(row.hits))
+        # 模拟另一个 Serverless 实例：清空进程内备用字典后仍能从数据库读到限流
+        _RATE_MEMORY.clear()
+        self.assertFalse(login_rate_limited('203.0.113.9'))
+        for _ in range(30):
+            record_login_fail('203.0.113.9')
+        _RATE_MEMORY.clear()
+        self.assertTrue(login_rate_limited('203.0.113.9'))
+
+    def test_reset_clears_db_rows(self):
+        from config.middleware import record_quiz_fail, reset_quiz_rate_limit
+        from nav.models import NavRateLimit
+        record_quiz_fail('198.51.100.7')
+        self.assertTrue(NavRateLimit.objects.filter(key='quiz:198.51.100.7').exists())
+        reset_quiz_rate_limit()
+        self.assertFalse(NavRateLimit.objects.filter(key='quiz:198.51.100.7').exists())

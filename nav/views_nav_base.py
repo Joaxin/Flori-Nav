@@ -445,8 +445,9 @@ def _save_category_order(pairs):
         NavCategory.objects.bulk_create(
             [NavCategory(name=n[:50], order=i, hidden=bool(h)) for i, (n, h) in enumerate(pairs)])
         _prune_orphan_subcategories()
-    from .signals import schedule_snapshot_refresh
-    schedule_snapshot_refresh()   # bulk_create 不发 post_save;事务提交后再刷访客快照
+        # bulk_create 不发 post_save；放在事务内登记，与 delete 触发的信号合并成一次提交后刷新
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()
 
 
 def _prune_orphan_subcategories():

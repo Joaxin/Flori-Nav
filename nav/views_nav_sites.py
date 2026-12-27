@@ -302,8 +302,8 @@ def nav_sites(request):
     (见 NAV_SUBCAT_SEPS / _nav_split_subcat),不改模型,存量两级数据零影响。
 
     2026-11-21 单入口:同一个 `/nav/`,令牌命中渲染本页(主人),否则渲染访客只读页
-    (`nav/nav_sites.html` 的访客态,网址不变、0 查询)。判定必须在 `NavSite.objects.exists()`
-    之前,否则访客请求会先把库查一遍。"""
+    (`nav/nav_sites.html` 的访客态,网址不变,只读一条公开快照、不查站点/分类表)。
+    判定必须在 `NavSite.objects.exists()` 之前,否则访客请求会先把站点库查一遍。"""
     if not nav_is_owner(request):
         return nav_render_guest(request)
     # 一次 count 兼做「要不要播种」与页面总数,不再 exists + count 各查一遍
@@ -442,6 +442,7 @@ def nav_sites(request):
         # 前端增强触点是否启用(与 petAiMarkStatus 同步,配置后无需刷新即可生效):
         # 未配置或最近一次探活失败时都静默隐藏,主入口仍保留并标注状态
         'aiConfigured': bool(ai_configured and not ai_check_failed),
+        'aiSearch': reverse('api_nav_ai_search'),
     }
     return render_nav_page(request, 'nav/nav_sites.html', context)
 
@@ -598,8 +599,8 @@ def api_nav_site_tree(request):
 def api_nav_guest_scope(request):
     """主人后台切换游客页范围：public（全部未隐藏站点）/ builtin（仅内置站点）。
 
-    保存后立即重生成 `nav-public.json`。任一范围在库里没有可公开站点时直接 400，
-    绝不用旧文件或空快照覆盖访客页。
+    保存后立即重生成数据库公开快照（本地静态文件作为可选镜像）。任一范围在库里
+    没有可公开站点时直接 400，绝不用旧快照覆盖访客页。
     """
     if not nav_is_owner(request):
         return JsonResponse({'status': 'error', 'message': '未授权'}, status=403)
@@ -635,9 +636,8 @@ def api_nav_guest_scope(request):
 
     snapshot_stale = False
     try:
-        from .signals import write_public_snapshot
-        if not write_public_snapshot(force=True):
-            snapshot_stale = True
+        from .signals import refresh_public_snapshot_now
+        refresh_public_snapshot_now()
     except Exception as exc:
         logger.warning('切换游客页范围后生成快照失败:%s', exc)
         snapshot_stale = True
@@ -650,7 +650,7 @@ def api_nav_guest_scope(request):
     }
     if snapshot_stale:
         body['snapshot_stale'] = True
-        body['message'] = '已保存，但当前部署为只读文件系统，访客快照未能刷新'
+        body['message'] = '已保存，但公开快照刷新失败，请检查数据库连接后重试'
     return JsonResponse(body)
 
 
@@ -1115,25 +1115,25 @@ def nav_site_order(request):
 
 @require_POST
 def nav_site_order_usage(request):
-    """把「按常用度」的当前顺序固化为默认顺序(2026-12-22)。
+    """把「按常用度」的当前顺序固化为默认顺序(2026-12-26 升级为衰减分)。
 
-    前端「按常用度」只是本机视图(stars-filter.js 按 click_count 降序重排 DOM,不写库);
+    前端「按常用度」只是本机视图(stars-filter.js 按 data-usage 降序重排 DOM,不写库);
     本端点只由设置里的「写入默认顺序」按钮在用户二次确认后调用,把结果落进 NavSite.order。
 
     口径与前端视图一致:同一个显示分组(category + subcat,与 `/site-order/` 的组作用域
-    同口径)内按 click_count 降序编号 1..N;点击数并列时沿用原显示顺序(现有 order 升序、
-    空 order 排最后,再按名称、id)兜底。只处理未休眠站点;休眠站不参与、也不清空其
-    order(与 `/site-order/` 同一条规矩)。只写 `order` 一列,不碰 click_count 等其它字段。
+    同口径)内按 usage_score 降序编号 1..N;老数据 usage_score=0 时回退 click_count,
+    并列时沿用原显示顺序(现有 order 升序、空 order 排最后,再按名称、id)兜底。
+    只处理未休眠站点;休眠站不参与、也不清空其 order。只写 `order` 一列。
     """
     sites = list(NavSite.objects.filter(archived_at__isnull=True).only(
-        'id', 'name', 'category', 'subcat', 'click_count', 'order'))
+        'id', 'name', 'category', 'subcat', 'click_count', 'usage_score', 'order'))
     groups = {}
     for site in sites:
         groups.setdefault((site.category or '', site.subcat or ''), []).append(site)
     pending = []
     for rows in groups.values():
         rows.sort(key=lambda s: (
-            -(s.click_count or 0),
+            -(s.usage_score if (s.usage_score or 0) > 0 else (s.click_count or 0)),
             s.order is None,
             s.order if s.order is not None else 0,
             s.name or '',
@@ -1504,6 +1504,8 @@ def api_nav_batch(request):
             s.subcat = subcat
         with transaction.atomic():
             NavSite.objects.bulk_update(sites, ['category', 'subcat'])
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()   # bulk_update 不发 post_save
         return JsonResponse({'status': 'ok', 'updated': len(sites)})
     if action == 'tags':
         tags = data.get('tags')
@@ -1517,6 +1519,8 @@ def api_nav_batch(request):
             s.tags = sorted(_clean_nav_tags(list(s.tags or []) + clean))
         with transaction.atomic():
             NavSite.objects.bulk_update(sites, ['tags'])
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()   # bulk_update 不发 post_save
         return JsonResponse({'status': 'ok', 'updated': len(sites)})
     if action in ('archive', 'unarchive'):
         on = (action == 'archive')
@@ -1725,9 +1729,15 @@ def api_nav_duplicates(request):
     return JsonResponse({'status': 'ok', 'kept': keep, 'archived': archived})
 
 
+NAV_USAGE_HALF_LIFE_DAYS = 14.0   # 最近点击权重:14 天衰减一半
+
+
 @require_POST
 def api_nav_click(request):
-    """点击埋点:卡片被点开一次,click_count + 1(「按常用度排序」的数据来源)。"""
+    """点击埋点:click_count + 1，同时按 14 天半衰期累积 usage_score（Frecency）。
+
+    usage_score=0 的历史数据先以 click_count 为基数再叠本次点击，避免升级后老站归零。
+    """
     data, err = _json_body(request)
     if err:
         return err
@@ -1735,10 +1745,22 @@ def api_nav_click(request):
         pk = int(data.get('id'))
     except (TypeError, ValueError):
         return JsonResponse({'status': 'error', 'message': '无效 id'}, status=400)
-    updated = NavSite.objects.filter(id=pk).update(click_count=F('click_count') + 1)
-    if not updated:
+    now = timezone.now()
+    try:
+        with transaction.atomic():
+            site = NavSite.objects.select_for_update().only(
+                'id', 'click_count', 'usage_score', 'last_click_at').get(pk=pk)
+            score = site.usage_score if (site.usage_score or 0) > 0 else float(site.click_count or 0)
+            if site.last_click_at:
+                elapsed_days = max(0.0, (now - site.last_click_at).total_seconds() / 86400.0)
+                score *= 0.5 ** (elapsed_days / NAV_USAGE_HALF_LIFE_DAYS)
+            score += 1.0
+            NavSite.objects.filter(pk=pk).update(
+                click_count=F('click_count') + 1, usage_score=score, last_click_at=now)
+    except NavSite.DoesNotExist:
         return JsonResponse({'status': 'error', 'message': '条目未找到'}, status=404)
-    return JsonResponse({'status': 'ok'})
+    return JsonResponse({'status': 'ok', 'usage_score': round(score, 6),
+                         'last_click_at': int(now.timestamp())})
 
 
 def _nav_order_scope(site):
@@ -1790,6 +1812,8 @@ def nav_site_pin(request):
                 [NavSite(pk=pk, order=(i + 1) * NAV_ORDER_STEP) for i, pk in enumerate(seq)],
                 ['order'])
         site.order = (1 if where == 'top' else len(seq)) * NAV_ORDER_STEP
+        from .signals import schedule_snapshot_refresh
+        schedule_snapshot_refresh()   # bulk_update 不发 post_save
         return JsonResponse({'status': 'ok', 'order': site.order, 'renumbered': True})
 
     site.save(update_fields=['order'])

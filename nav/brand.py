@@ -2,7 +2,8 @@
 """品牌标识(2026-11-14；2026-12-21 换新版枝梢五瓣花图标)：寻花集 —— 砖红印章上折枝与三朵五瓣花。
 
 同一个图形要出现在三处(顶栏 mark、favicon / PWA 图标、manifest 名称)，
-放在一个常量里才不会只改一半。
+放在一个常量里才不会只改一半。大尺寸用 512 版；顶栏与 favicon 用小尺寸版
+(三朵花缩到 20px 会糊成白团，见 BRAND_MARK_SMALL_SVG)。
 """
 
 from django.utils.safestring import mark_safe
@@ -67,4 +68,30 @@ BRAND_MARK_SVG = mark_safe("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0
   <use href="#flower" transform="translate(150 252) rotate(22) scale(0.88)"/>
   <!-- 右侧小花 -->
   <use href="#flower" transform="translate(364 220) rotate(35) scale(0.76)"/>
+</svg>""")
+
+# 小尺寸版(顶栏 20px / favicon 16px)：三朵五瓣花在 20px 下糊成白团，只留一朵大花 + 一个花苞 + 加粗枝干。
+# 与 512 版同一枚印章底与同一根枝干走向，缩到 16px 仍能认出「砖红底上一枝花」。
+BRAND_MARK_SMALL_SVG = mark_safe("""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="寻花集">
+  <rect width="512" height="512" rx="112" fill="#B23A2B"/>
+
+  <!-- 加粗主枝干 -->
+  <path d="M 180 430 C 200 340, 250 250, 322 160"
+        fill="none" stroke="#FFFFFF" stroke-width="40" stroke-linecap="round"/>
+
+  <!-- 左侧花苞枝 -->
+  <path d="M 240 292 C 214 280, 196 268, 176 254"
+        fill="none" stroke="#FFFFFF" stroke-width="26" stroke-linecap="round"/>
+  <circle cx="166" cy="248" r="34" fill="#FFFFFF"/>
+
+  <!-- 单朵大五瓣花 -->
+  <g fill="#FFFFFF">
+    <circle cx="330" cy="92" r="54"/>
+    <circle cx="385.2" cy="132.1" r="54"/>
+    <circle cx="364.1" cy="196.9" r="54"/>
+    <circle cx="295.9" cy="196.9" r="54"/>
+    <circle cx="274.8" cy="132.1" r="54"/>
+    <circle cx="330" cy="150" r="48"/>
+  </g>
+  <circle cx="330" cy="150" r="30" fill="#B23A2B"/>
 </svg>""")

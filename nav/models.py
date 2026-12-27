@@ -25,6 +25,11 @@ class NavSite(models.Model):
     order = models.IntegerField(null=True, blank=True, default=None, verbose_name=_("拖拽排序"))
     is_builtin = models.BooleanField(default=False, verbose_name=_("内置站点"))
     click_count = models.PositiveIntegerField(default=0, verbose_name=_("点击次数"))
+    # Frecency（2026-12-26）：点击时按 14 天半衰期衰减累积，last_click_at 记录最近一次点击。
+    # usage_score=0 的老数据回退按 click_count 排序，避免升级后常用度突然归零。
+    usage_score = models.FloatField(default=0, verbose_name=_("常用度衰减分"))
+    last_click_at = models.DateTimeField(null=True, blank=True, default=None,
+                                          verbose_name=_("最近点击时间"))
     last_check_at = models.DateTimeField(null=True, blank=True, default=None,
                                          verbose_name=_("上次体检时间"))
     last_check_ok = models.BooleanField(null=True, blank=True, default=None,
@@ -238,6 +243,10 @@ class NavPublicConfig(models.Model):
     quiz_question = models.CharField('题目', max_length=200, blank=True)
     quiz_answers = models.TextField('可接受答案(每行一个,忽略大小写与首尾空白)', blank=True)
     quiz_hint = models.CharField('提示(可空)', max_length=200, blank=True)
+    # 公开快照主存储（2026-12-26）：Vercel 等 Serverless 部署目录只读，快照写数据库；
+    # 本地/自托管环境再镜像一份静态 JSON 供旧调用方兜底，文件写失败不再阻断写接口。
+    snapshot_json = models.TextField('公开快照 JSON', blank=True, default='')
+    snapshot_at = models.DateTimeField('快照生成时间', null=True, blank=True, default=None)
     updated_at = models.DateTimeField('更新时间', auto_now=True)
 
     class Meta:
@@ -398,3 +407,16 @@ class NavAiCallLog(models.Model):
 
     def __str__(self):
         return f"{self.task} · {self.model} · {'ok' if self.ok else 'fail'}"
+
+
+class NavRateLimit(models.Model):
+    """共享限流计数（2026-12-26）：按 scope:ip 记失败时间戳，多实例 Serverless 共用。
+
+    hits 为 Unix 秒时间戳列表，读取时按窗口过滤并顺手裁剪；过期行由周期性清理删除。
+    """
+    key = models.CharField(max_length=120, primary_key=True)
+    hits = models.JSONField(default=list)
+    updated_at = models.DateTimeField(auto_now=True, db_index=True)
+
+    class Meta:
+        verbose_name_plural = _("导航限流计数")

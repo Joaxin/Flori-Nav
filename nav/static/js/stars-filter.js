@@ -73,6 +73,11 @@ jQuery(function ($) {
     window.navCardInfo = navCardInfo; window.renderNavStars = renderNavStars; window.navTouchRecent = navTouchRecent;   // pet.js 取用
     window.syncStarButtons = syncStarButtons;   // 批量收藏后刷新星标状态(函数声明已提升,此处赋值即可)
     window.navSyncStarButtons = syncStarButtons;   // 懒加载插入卡片后补星标状态
+    // 多标签同步(2026-12-27):别的标签改了星标/最近使用,这边收到 storage 立刻重绘,别拿旧状态再写回把对方改动盖掉
+    window.addEventListener('storage', function(e) {
+        if (e.key === 'navStars') { syncStarButtons(); renderNavStars(); }
+        else if (e.key === 'navRecent') { renderNavRecent(); }
+    });
     $(window).on('resize', function() {
         $('.nav-mini-row').each(function() { navMarkMiniOverflow($(this)); });
     });
@@ -424,11 +429,16 @@ jQuery(function ($) {
             try { tags = JSON.parse(this.getAttribute('data-tags') || '[]'); } catch (e) { tags = []; }
             if (!Array.isArray(tags)) tags = [];
             const name = String(this.getAttribute('data-name') || '');
+            const clicks = Number(this.getAttribute('data-clicks')) || 0;
+            let usage = Number(this.getAttribute('data-usage')) || 0;
+            if (!usage) usage = clicks;   // 老数据无衰减分时回退点击数
             const item = {el: this, hay: String(this.getAttribute('data-search') || '').toLowerCase(),
                         tags: tags.map(t => String(t)),
                         name: name,
                         initial: String(this.getAttribute('data-initial') || '').toLowerCase(),
-                        clicks: Number(this.getAttribute('data-clicks')) || 0,
+                        clicks: clicks,
+                        usage: usage,
+                        lastClick: Number(this.getAttribute('data-last-click')) || 0,
                         created: Number(this.getAttribute('data-created')) || 0,
                         originalIndex: items.length,
                         parent: this.parentElement};
@@ -467,6 +477,18 @@ jQuery(function ($) {
     // 给 nav-search.js 的搜索建议面板复用(2026-11-14):
     // 不然它每次按键都要自己全量扫一遍 [data-site-item] + getAttribute。
     window.navFilterIndex = navFilterIndex;
+    // 点击后 data-usage / data-clicks 变了：同步刷新缓存条目，避免随后按常用度排序仍用旧值
+    window.navRefreshSiteStats = function(el) {
+        if (!el) return;
+        const idx = navFilterIndex();
+        const it = idx.elItem.get(el);
+        if (!it) return;
+        it.clicks = Number(el.getAttribute('data-clicks')) || 0;
+        let usage = Number(el.getAttribute('data-usage')) || 0;
+        if (!usage) usage = it.clicks;
+        it.usage = usage;
+        it.lastClick = Number(el.getAttribute('data-last-click')) || 0;
+    };
     window.navPinyinSearchEnabled = navPinyinEnabled;
     window.navPinyinInitialEligible = navPinyinEligible;
 
@@ -479,13 +501,13 @@ jQuery(function ($) {
     }
     /* 排序性能：排序键一次性建表，比较只读缓存字段；顺序未变不动 DOM，变化用 DocumentFragment 整批替换 */
     const NAV_SORT_COLLATOR = new Intl.Collator('zh-Hans-CN');
-    const NAV_SORT_EMPTY = {name: '', clicks: 0, created: 0, originalIndex: 0};
+    const NAV_SORT_EMPTY = {name: '', clicks: 0, usage: 0, lastClick: 0, created: 0, originalIndex: 0};
     function navSortKeyMap() {
         return navFilterIndex().elItem;   // 索引本身就是 元素→条目 的 Map,直接复用
     }
     function navSortCards(a, b, mode, map) {
         const ia = map.get(a) || NAV_SORT_EMPTY, ib = map.get(b) || NAV_SORT_EMPTY;
-        if (mode === 'usage') return (ib.clicks - ia.clicks) || ia.originalIndex - ib.originalIndex;
+        if (mode === 'usage') return (ib.usage - ia.usage) || ia.originalIndex - ib.originalIndex;
         if (mode === 'created') return (ib.created - ia.created) || ia.originalIndex - ib.originalIndex;
         if (mode === 'name') return NAV_SORT_COLLATOR.compare(ia.name, ib.name) || ia.originalIndex - ib.originalIndex;
         return ia.originalIndex - ib.originalIndex;
@@ -640,7 +662,7 @@ jQuery(function ($) {
             if (url && byUrl.has(url)) push(byUrl.get(url));
         });
         navLsGet('navStars').slice(0, 8).forEach(url => { if (byUrl.has(url)) push(byUrl.get(url)); });
-        idx.items.slice().sort((a, b) => b.clicks - a.clicks || b.created - a.created)
+        idx.items.slice().sort((a, b) => b.usage - a.usage || b.created - a.created)
             .slice(0, 6).forEach(push);
         return out.slice(0, 6);
     }
@@ -712,6 +734,42 @@ jQuery(function ($) {
     }
     window.navFlushFilter = navFlushFilter;
     window.navApplyFilter = navApplyFilter;
+    // 搜索命中过多时按相关度折叠：仅展开命中数最多的前 3 个分类，其余显示「命中 N 项」折叠条。
+    // 不改 localStorage 的 navCollapsed 记忆，清空搜索后 CSS 层退出 search-hit-folded 即还原。
+    function navApplySearchFold(on) {
+        const hub = document.querySelector('.nav-hub');
+        if (!hub) return;
+        $('.nav-hub .nav-search-fold-tip').remove();
+        $('.nav-hub .nav-cat').removeClass('search-hit-folded search-force-open');
+        if (!on) return;
+        const cats = Array.prototype.slice.call(document.querySelectorAll('.nav-hub .nav-cat'));
+        const ranked = [];
+        cats.forEach(function(cat) {
+            let n = 0;
+            cat.querySelectorAll('[data-site-item]').forEach(function(el) {
+                if (el.style.display !== 'none') n++;
+            });
+            if (n > 0) ranked.push({cat: cat, n: n});
+        });
+        if (ranked.length <= 3) return;   // 命中分类不多时全部展开
+        ranked.sort(function(a, b) { return b.n - a.n; });
+        ranked.slice(3).forEach(function(row) {
+            row.cat.classList.add('search-hit-folded');
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'nav-search-fold-tip';
+            btn.textContent = '命中 ' + row.n + ' 项 · 点击展开';
+            btn.addEventListener('click', function(e) {
+                e.stopPropagation();
+                row.cat.classList.add('search-force-open');
+                row.cat.classList.remove('search-hit-folded');
+                btn.remove();
+            });
+            const body = row.cat.querySelector(':scope > .cat-body');
+            if (body) row.cat.insertBefore(btn, body); else row.cat.appendChild(btn);
+        });
+    }
+    window.navApplySearchFold = navApplySearchFold;
     function navApplyFilter() {
         // 大页面分类体还没拉完时先补齐；否则搜索/标签过滤只覆盖已加载的卡片。
         // ensureAll 内部把失败分类标记为 error，不会在这里反复重试。
@@ -783,14 +841,22 @@ jQuery(function ($) {
             }
             applyGroup(idx.subs);
             applyGroup(idx.cats);
-        } else if (navApplyFilter.snap) {
-            navApplyFilter.snap.forEach(function(val, el) { el.style.display = val; });
-            navApplyFilter.snap = null;
-            navClearAllHighlights();
+            navApplySearchFold(true);
+        } else {
+            navApplySearchFold(false);
+            if (navApplyFilter.snap) {
+                navApplyFilter.snap.forEach(function(val, el) { el.style.display = val; });
+                navApplyFilter.snap = null;
+                navClearAllHighlights();
+            }
         }
         const noHit = filtering && visible === 0;
         $('#navNoResult').toggleClass('d-none', !noHit);
         navRenderEmptyRecs(noHit);
+        // 点标签等非输入方式改筛选后,键盘高亮若落在被隐藏的卡上就清掉,别留视觉残影(2026-12-27)
+        $('.site-card.kb-sel').each(function() {
+            if (!this.offsetParent) { navKbIdx = -1; $(this).removeClass('kb-sel'); }
+        });
     }
     $('#navSearch').on('input', function() {
         navKbIdx = -1; $('.site-card.kb-sel').removeClass('kb-sel');
@@ -908,12 +974,12 @@ jQuery(function ($) {
         if (orig) navFavBad[orig] = 1;
         const name = String($(el).closest('[data-site-item]').data('name')
             || el.getAttribute('data-name') || el.getAttribute('alt') || '?').trim();
-        let h = 0;
-        for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 360;
+        const ch = name.charAt(0).toUpperCase();
         const span = document.createElement('span');
-        span.className = 'site-fav fav-letter';
-        span.style.background = 'hsl(' + h + ',55%,45%)';
-        span.textContent = name.charAt(0).toUpperCase();
+        span.className = 'site-fav fav-letter'
+            + (window.navLetterIsCjk && window.navLetterIsCjk(ch) ? ' is-cjk' : '');
+        span.style.background = window.navLetterColor ? window.navLetterColor(name) : '#b23a2b';
+        span.textContent = ch;
         el.replaceWith(span);
     };
     // base.html 的捕获器在 navFavFail 定义前先入队,这里统一兜底。
@@ -984,39 +1050,140 @@ jQuery(function ($) {
 
     // 折叠/展开(大类与小分类两级,状态存本机 localStorage)
     const collapsedKey = 'navCollapsed';
+    const coldExpandedKey = 'navColdExpanded';
     function collapsedSet() {
         try { return new Set(JSON.parse(window.navStorageGet(collapsedKey) || '[]')); }
         catch (e) { return new Set(); }
     }
+    function coldExpandedSet() {
+        try { return new Set(JSON.parse(window.navStorageGet(coldExpandedKey) || '[]')); }
+        catch (e) { return new Set(); }
+    }
+    function saveCollapsedSet(s) {
+        try { localStorage.setItem(collapsedKey, JSON.stringify([...s])); } catch (e) {}
+    }
+    function saveColdExpandedSet(s) {
+        try { localStorage.setItem(coldExpandedKey, JSON.stringify([...s])); } catch (e) {}
+    }
     function collapsibleHead($w) {
         return $w.children('.collapsible').first();
     }
-    (function applyCollapsed() {
+    function autoCollapseColdOn() {
+        return window.navStorageGet('navAutoCollapseCold') === '1';
+    }
+    function accordionOn() {
+        return window.navStorageGet('navAccordionMode') === '1';
+    }
+    // 冷门分类：没有任何点击记录，或最近一次点击早于 30 天；懒加载未展开的组没有卡片时不判冷。
+    function catIsCold($w) {
+        const cards = $w.find('[data-site-item]');
+        if (!cards.length) return false;
+        const cutoff = Date.now() - 30 * 24 * 3600 * 1000;
+        let hot = false;
+        cards.each(function() {
+            const clicks = Number(this.getAttribute('data-clicks')) || 0;
+            const last = Number(this.getAttribute('data-last-click')) || 0;
+            if (clicks > 0 && (!last || last * 1000 >= cutoff)) hot = true;
+        });
+        return !hot;
+    }
+    function navApplyCollapsed() {
         const s = collapsedSet();
+        const coldExpanded = coldExpandedSet();
+        const autoCold = autoCollapseColdOn();
         $('[data-collapse-id]').each(function() {
+            const $w = $(this);
+            const $head = collapsibleHead($w);
+            const id = String($w.data('collapse-id'));
+            $w.removeClass('is-collapsed is-auto-collapsed');
+            $head.children('.cheve').removeClass('rot');
             // 单二级分类的标题被去重成 d-none(模板注释:节点留给面包屑),折了就没有
             // 可点开的入口 —— 存量 localStorage 里的这类 id 在这里顺手清掉。
-            const $head = collapsibleHead($(this));
-            if ($head.hasClass('d-none')) { $(this).removeClass('is-collapsed'); return; }
-            if (!s.has(String($(this).data('collapse-id')))) return;
-            $(this).addClass('is-collapsed');
-            $head.children('.cheve').addClass('rot');
+            if ($head.hasClass('d-none')) { return; }
+            if (s.has(id)) {
+                $w.addClass('is-collapsed');
+                $head.children('.cheve').addClass('rot');
+                return;
+            }
+            // 长尾自动折叠：只折没有点击热度的大类，用户手动展开过（navColdExpanded）的不折
+            if (autoCold && $w.hasClass('nav-cat') && !coldExpanded.has(id) && catIsCold($w)) {
+                $w.addClass('is-collapsed is-auto-collapsed');
+                $head.children('.cheve').addClass('rot');
+            }
         });
-    })();
+    }
+    navApplyCollapsed();
+    function navAccordionCollapseOthers($keep, s) {
+        $('#navGroups > .nav-cat').each(function() {
+            const $other = $(this);
+            if (this === $keep[0]) return;
+            const $oh = collapsibleHead($other);
+            if ($oh.hasClass('d-none')) return;
+            const oid = String($other.data('collapse-id'));
+            s.add(oid);
+            $other.removeClass('is-auto-collapsed').addClass('is-collapsed');
+            $oh.children('.cheve').addClass('rot');
+        });
+    }
     $('.nav-hub').on('click', '.collapsible', function(e) {
         // 分类头的「···」菜单和一级/二级/三级改名笔都长在折叠标题里,点它们别把分类折起来
         if ($(e.target).closest('.nav-cat-menu, .nav-cat-rename, .nav-sub-rename, #navViewMoreToggle').length) return;
         const $w = $(this).closest('[data-collapse-id]');
         const id = String($w.data('collapse-id'));
         const s = collapsedSet();
+        const coldExpanded = coldExpandedSet();
+        const wasAuto = $w.hasClass('is-auto-collapsed');
+        if (wasAuto) {
+            // 自动折起状态点击 = 展开并记住手动展开覆盖，不写进 navCollapsed（否则点一下反而折上）
+            $w.removeClass('is-collapsed is-auto-collapsed');
+            $(this).children('.cheve').removeClass('rot');
+            coldExpanded.add(id);
+            saveColdExpandedSet(coldExpanded);
+            if (accordionOn() && $w.hasClass('nav-cat')) {
+                navAccordionCollapseOthers($w, s);
+                saveCollapsedSet(s);
+            }
+            return;
+        }
+        const willExpand = s.has(id) ? true : $w.hasClass('is-collapsed');
         if (s.has(id)) s.delete(id); else s.add(id);
-        try { localStorage.setItem(collapsedKey, JSON.stringify([...s])); } catch (e) {}
         $w.toggleClass('is-collapsed');
         $(this).children('.cheve').toggleClass('rot');
+        if ($w.hasClass('nav-cat')) {
+            // 冷门分类被手动展开时记住覆盖自动折叠；收起时清掉覆盖记录
+            if (willExpand && autoCollapseColdOn() && catIsCold($w)) coldExpanded.add(id);
+            else coldExpanded.delete(id);
+            saveColdExpandedSet(coldExpanded);
+        }
+        // 手风琴模式：展开某个大类时自动收起其它大类
+        if (willExpand && accordionOn() && $w.hasClass('nav-cat')) {
+            navAccordionCollapseOthers($w, s);
+        }
+        saveCollapsedSet(s);
     });
+    // 目录齿轮里的智能折叠开关（自动收起冷门分类 / 手风琴模式）
+    const autoColdCk = document.getElementById('tocGearAutoCold');
+    if (autoColdCk) {
+        autoColdCk.checked = autoCollapseColdOn();
+        autoColdCk.addEventListener('change', function() {
+            try { localStorage.setItem('navAutoCollapseCold', this.checked ? '1' : '0'); } catch (e) {}
+            if (!this.checked) {
+                try { localStorage.removeItem(coldExpandedKey); } catch (e) {}
+            }
+            navApplyCollapsed();
+        });
+    }
+    const accordionCk = document.getElementById('tocGearAccordion');
+    if (accordionCk) {
+        accordionCk.checked = accordionOn();
+        accordionCk.addEventListener('change', function() {
+            try { localStorage.setItem('navAccordionMode', this.checked ? '1' : '0'); } catch (e) {}
+        });
+    }
     $('#navExpandAll').on('click', function() {
         try { localStorage.setItem(collapsedKey, '[]'); } catch (e) {}
-        $('[data-collapse-id]').removeClass('is-collapsed');
+        try { localStorage.removeItem(coldExpandedKey); } catch (e) {}
+        $('[data-collapse-id]').removeClass('is-collapsed is-auto-collapsed');
         $('[data-collapse-id] .collapsible .cheve').removeClass('rot');
     });
     $('#navCollapseAll').on('click', function() {
@@ -1027,7 +1194,7 @@ jQuery(function ($) {
         try { localStorage.setItem(collapsedKey, JSON.stringify($w.map(function() {
             return String($(this).data('collapse-id'));
         }).get())); } catch (e) {}
-        $w.addClass('is-collapsed');
+        $w.removeClass('is-auto-collapsed').addClass('is-collapsed');
         $w.children('.collapsible').children('.cheve').addClass('rot');
     });
 
@@ -1048,10 +1215,7 @@ jQuery(function ($) {
         return (m ? m[0] : '?').toUpperCase();
     }
     function subTone(name) {
-        const palette = ['#5850ec', '#0ea5e9', '#0d9488', '#d97706', '#db2777', '#7c3aed'];
-        let h = 0;
-        String(name || '').split('').forEach(function(ch) { h = (h * 31 + ch.charCodeAt(0)) >>> 0; });
-        return palette[h % palette.length];
+        return window.navLetterColor ? window.navLetterColor(name) : '#b23a2b';
     }
     function openSubModal($card) {
         const name = String($card.data('name') || '');

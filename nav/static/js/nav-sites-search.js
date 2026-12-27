@@ -361,7 +361,16 @@ jQuery(function ($) {
         e.preventDefault();
         $('#navEngineQ').trigger('focus');
     });
+    // jQuery 事件不透出 isComposing(只在 originalEvent 上),连同 keyCode 229 一起判输入法组合期
+    function navIsComposingKey(e) {
+        return !!(e.isComposing || e.keyCode === 229 || (e.originalEvent && e.originalEvent.isComposing));
+    }
     $('#navEngineQ').on('keydown', function(e) {
+        // 输入法候选窗开着时,回车是确认候选词:拦掉默认动作,别触发 <form> 隐式提交去搜半截拼音(2026-12-27)
+        if (navIsComposingKey(e)) {
+            if (e.key === 'Enter') e.preventDefault();
+            return;
+        }
         if (e.key === 'Escape') { $(this).val('').trigger('blur'); }
     });
 
@@ -380,6 +389,7 @@ jQuery(function ($) {
     });
     // Shift+回车一键三开前三个可见引擎；必须拦 keydown（submit 事件没有 shiftKey）；开关走 window.navHotkeys。
     $('#navEngineQ').on('keydown', function(e) {
+        if (navIsComposingKey(e)) return;   // 输入法选词回车别触发三开(2026-12-27)
         if (window.navHotkeys) { if (!window.navHotkeys.match('searchTriple', e)) return; }
         else if (e.key !== 'Enter' || !e.shiftKey) return;
         e.preventDefault();

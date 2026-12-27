@@ -123,7 +123,9 @@ class SnapshotHardeningTests(TestCase):
     def test_snapshot_failure_raises_and_middleware_returns_503(self):
         from .signals import SnapshotWriteError, refresh_public_snapshot_now
         from config.middleware import SnapshotErrorMiddleware
-        with mock.patch('nav.signals.write_public_snapshot', return_value=False):
+        # 数据库主快照与本地镜像同时失败才抛错（只有本地文件只读不再把写接口变成 503）
+        with mock.patch('nav.signals._write_snapshot_db', side_effect=RuntimeError('db down')), \
+                mock.patch('nav.signals.write_public_snapshot', return_value=False):
             with self.assertRaises(SnapshotWriteError):
                 refresh_public_snapshot_now()
         mw = SnapshotErrorMiddleware(lambda req: None)
@@ -132,6 +134,16 @@ class SnapshotHardeningTests(TestCase):
         self.assertEqual('error', json.loads(resp.content)['status'])
         self.assertIn('游客公开快照', json.loads(resp.content)['message'])
 
+    def test_snapshot_db_written_even_when_local_file_readonly(self):
+        # Vercel 只读目录：本地镜像写失败不代表刷新失败，数据库快照仍应成功
+        from .models import NavPublicConfig
+        from .signals import refresh_public_snapshot_now
+        with mock.patch('nav.signals.write_public_snapshot', return_value=False):
+            refresh_public_snapshot_now()
+        row = NavPublicConfig.current()
+        self.assertTrue(row.snapshot_json)
+        self.assertIsNotNone(row.snapshot_at)
+
     def test_snapshot_scheduled_on_commit_not_timer(self):
         from . import signals
         src = nav_text('signals.py')
@@ -139,7 +151,27 @@ class SnapshotHardeningTests(TestCase):
         with mock.patch('nav.signals._is_testing', return_value=False), \
                 mock.patch('nav.signals.transaction.on_commit') as on_commit:
             signals.schedule_snapshot_refresh()
-        on_commit.assert_called_once_with(signals.refresh_public_snapshot_now)
+        on_commit.assert_called_once_with(signals._run_snapshot_refresh_once)
+
+    def test_schedule_snapshot_refresh_dedupes_in_same_transaction(self):
+        from . import signals
+        with mock.patch('nav.signals._is_testing', return_value=False):
+            with self.captureOnCommitCallbacks(execute=False) as callbacks:
+                signals.schedule_snapshot_refresh()
+                signals.schedule_snapshot_refresh()
+        self.assertEqual(1, len(callbacks))
+
+    def test_batch_update_schedules_snapshot_refresh(self):
+        # P1：bulk_update / .update() 不触发 post_save，接口需要自己补调度
+        from . import signals
+        site = NavSite.objects.create(name='批量站', url='https://batch.example/',
+                                      category='工具', tags=[])
+        url = reverse('api_nav_batch')
+        payload = {'action': 'tags', 'ids': [site.id], 'tags': ['批量']}
+        with mock.patch('nav.signals.schedule_snapshot_refresh') as sched:
+            resp = self.client.post(url, data=json.dumps(payload), content_type='application/json')
+        self.assertEqual(200, resp.status_code)
+        sched.assert_called_once()
 
 
 class LoginRateLimitAndProxyTests(TestCase):

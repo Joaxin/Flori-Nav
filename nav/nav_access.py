@@ -12,8 +12,9 @@
 一致:请求头 `X-Nav-Write-Token`、cookie `nav_token`、查询串 `?nav_token=`。
 未配置令牌(本地开发 / Vercel 预览)→ 一律视为主人,历史行为不变。
 
-⚠️ 访客分支必须在**任何数据库查询之前**返回:`/nav/` 的访客态要满足 0 查询契约
-(见 tests_nav_guest.test_guest_page_is_readonly_and_zero_queries)。
+⚠️ 访客分支不查询站点/分类等业务表:只读 `NavPublicConfig.snapshot_json`
+(单行极小查询，2026-12-26 起公开快照主存储移到数据库，适配 Vercel 只读文件系统)，
+读取失败时回退本地静态 `nav-public.json`；不会把库内站点暴露给访客。
 """
 
 import hashlib
@@ -75,6 +76,8 @@ def _guest_site_row(site, index):
     row = dict(site)
     row['pk'] = index
     row['click_count'] = 0
+    row['usage_score'] = 0
+    row['last_click_at'] = None
     row['pinyin_initial'] = ''
     row['last_check_at'] = None
     row['last_check_ms'] = None
@@ -189,7 +192,17 @@ def _guest_groups(snapshot):
 
 
 def _raw_public_snapshot():
-    """读快照原始字节;缺失/不可读返回空字节。用于内容摘要缓存键。"""
+    """读快照原始字节;优先数据库快照,缺失/不可读时回退本地静态文件。
+
+    返回空字节表示两处都没有；调用方按空访客页处理。
+    """
+    try:
+        from .models import NavPublicConfig
+        row = NavPublicConfig.objects.filter(pk=1).values_list('snapshot_json', flat=True).first()
+        if row:
+            return row.encode('utf-8')
+    except Exception:
+        pass
     try:
         return _public_snapshot_path().read_bytes()
     except (OSError, ValueError):
@@ -200,7 +213,8 @@ def nav_render_guest(request):
     """访客态:与主人页同一套模板(nav_sites.html),同一套卡片和桌宠。
 
     区别只在数据与权限:
-    - 站点来自公开快照(静态 JSON),不查数据库、不带工具/归档/AI 配置;
+    - 站点来自公开快照(优先 NavPublicConfig.snapshot_json,回退本地静态文件),
+      不查站点/分类表、不带工具/归档/AI 配置;
     - 模板输出 nav_guest_mode,前端据此隐藏所有写入口并拦截 /api/nav/ 请求,
       并显示「主人登录」入口。网址仍然是 /nav/。
     """

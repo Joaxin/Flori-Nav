@@ -836,14 +836,16 @@ class NavTagsModuleTests(SimpleTestCase):
         # 重复注入幂等:datalist 只在不存在时创建。
         self.assertIn('datalistExists', self.src)
 
-    # 7. 稳定配色:哈希函数存在;调色板固定且不少于 10 个色相;同名同色落点齐全。
+    # 7. 稳定配色:哈希函数存在;档位表固定且不少于 3 档;颜色从主题强调色派生;同名同档落点齐全。
     def test_stable_hash_coloring(self):
         self.assertIn('function hashTag', self.src)
-        self.assertIn('PALETTE_HUES', self.src)
-        palette = re.search(r'PALETTE_HUES\s*=\s*\[([^\]]*)\]', self.src)
-        self.assertIsNotNone(palette, '调色板常量缺失')
-        hues = re.findall(r'\d+', palette.group(1))
-        self.assertGreaterEqual(len(hues), 10, '调色板色相不足 10 个')
+        self.assertIn('TAG_VARIANTS', self.src)
+        variants = re.search(r'TAG_VARIANTS\s*=\s*\[(.*?)\]\s*;', self.src, re.S)
+        self.assertIsNotNone(variants, '档位常量缺失')
+        self.assertGreaterEqual(variants.group(1).count('dh:'), 3, '同族档位不足 3 档')
+        # 颜色必须跟主题强调色走,不能回到写死的彩色板。
+        self.assertIn('--nav-accent', self.src)
+        self.assertIn('function accentHsl', self.src)
         self.assertIn('data-nav-tag-color', self.src)
         self.assertIn('--nav-tag-c', self.src)
         # 配色路径不得引入随机数 / 当前时间,保证确定性。
@@ -1330,7 +1332,10 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         self.assertIn('bottom: max(14px, env(safe-area-inset-bottom, 0px));', css)
 
     def test_art_polish_brand_accent_empty_line_icon_and_fav_tray(self):
-        """2026-12-21 美术细节：品牌朱砂红色板、搜索空态细线 SVG、favicon 浅灰描边白底托盘。"""
+        """2026-12-21 美术细节：品牌朱砂红色板、搜索空态线性 SVG、favicon 浅灰描边白底托盘。
+
+        空态与答题页的自绘线性 SVG 统一 2px 线宽(2026-12-26 图标语言统一),不再各写各的。
+        """
         from nav.brand import BRAND_ZHU
 
         html = nav_text('templates/nav/nav_sites.html')
@@ -1338,12 +1343,27 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         self.assertIn('title="朱砂红（品牌色）"', html)
         self.assertNotIn('fa-face-meh', html)
         self.assertIn('class="nav-empty-ico"', html)
-        self.assertIn('stroke-width="1.6"', html)
+        self.assertIn('stroke-width="2"', html)
+        quiz = nav_text('templates/nav/nav_quiz.html')
+        self.assertNotIn('stroke-width="2.1"', quiz)
+        self.assertNotIn('stroke-width="2.2"', quiz)
         css = strip_css_comments(static_text('css/nav-sites.css'))
         self.assertIn('#navNoResult .nav-empty-ico {', css)
         self.assertIn('.nav-hub .site-card img.site-fav {', css)
         self.assertIn('background: #fff;', css)
         self.assertIn('0 0 0 1px rgba(0, 0, 0, .06)', css)
+
+    def test_quiz_page_accent_matches_brand(self):
+        """答题页配色与主站品牌朱砂红同源（浅色 BRAND_ZHU / 暗色 #e0715f）。"""
+        from nav.brand import BRAND_ZHU
+
+        quiz = nav_text('templates/nav/nav_quiz.html')
+        self.assertIn('--accent: %s;' % BRAND_ZHU, quiz)
+        self.assertIn('--accent: #e0715f;', quiz)
+        self.assertNotIn('#3b5bfd', quiz)
+        self.assertNotIn('#8fa0ff', quiz)
+        self.assertNotIn('#8a5cf6', quiz)
+        self.assertNotIn('rgba(59, 91, 253', quiz)
 
     def test_modal_titles_use_subtitle_tag_and_mobile_hides_pet_grip(self):
         """2026-12-21 美术细节：AI 接口标题改双行小标签，手机隐藏桌宠设置拖拽抓手。"""

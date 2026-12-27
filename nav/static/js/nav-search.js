@@ -8,6 +8,7 @@
     var rows = [];         // [{url, name}]
     var rafId = 0;         // 面板重绘的合并帧
     var pendingValue = null;
+    var aiSearchSeq = 0;   // 站内语义找站请求序号，防止旧响应覆盖新输入
 
     var $q = null, $form = null, $panel = null, $mirror = null;
 
@@ -24,6 +25,19 @@
         catch (e) { return false; }
     }
 
+    function csrfToken() {
+        try {
+            var row = document.cookie.split('; ').find(function (r) { return r.indexOf('csrftoken=') === 0; });
+            if (row) return row.split('=')[1];
+        } catch (e) {}
+        var inp = document.querySelector('input[name=csrfmiddlewaretoken]');
+        return inp ? inp.value : '';
+    }
+    function aiLibraryAvailable() {
+        if (window.NAV_GUEST_MODE) return false;
+        try { return !!(NAV_SITE_URLS.aiConfigured && NAV_SITE_URLS.aiSearch); }
+        catch (e) { return false; }
+    }
     function hostOf(url) {
         try { return String(url || '').replace(/^https?:\/\//i, '').replace(/\/.*$/, '').replace(/^www\./i, ''); }
         catch (e) { return ''; }
@@ -86,6 +100,7 @@
     }
 
     function hide() {
+        aiSearchSeq++;
         // 收起时取消还没画的那一帧:否则 blur 之后它会把面板又画出来
         if (rafId) { window.cancelAnimationFrame(rafId); rafId = 0; pendingValue = null; }
         rows = [];
@@ -108,9 +123,17 @@
         list.forEach(function (it, i) {
             rowEl('fas fa-globe', it.name, hostOf(it.url), i).appendTo($frag);
         });
-        // 站内 0 命中 → 直接把关键词带进 AI 找站(2026-12-18):打通「找不到 → 发现并收录」
-        if (!list.length && aiFindAvailable()) {
+        // 站内 0 命中 → ① 让 AI 从自己收藏的库里按意图捞站;② 再找外部候选(2026-12-18)
+        if (!list.length && aiLibraryAvailable()) {
             $('<div class="nav-suggest__sep">').appendTo($frag);
+            $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-library-search="1">')
+                .append($('<i>').addClass('fas fa-magnifying-glass-chart'))
+                .append($('<span class="nav-suggest__t">').text(T('从我的库里智能找「' + q + '」', 'Search my library for “' + q + '” with AI')))
+                .append($('<span class="nav-suggest__u">').text(T('按用途匹配已收藏站点', 'Match by intent')))
+                .appendTo($frag);
+        }
+        if (!list.length && aiFindAvailable()) {
+            if (!aiLibraryAvailable()) $('<div class="nav-suggest__sep">').appendTo($frag);
             $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-find="1">')
                 .append($('<i>').addClass('fas fa-wand-magic-sparkles'))
                 .append($('<span class="nav-suggest__t">').text(T('让 AI 帮我找「' + q + '」', 'Ask AI to find “' + q + '”')))
@@ -225,6 +248,71 @@
                 if (run() || ++tries > 60) clearInterval(timer);
             }, 60);
         }
+        // 站内语义捞站：字面 0 命中时调用 AI 从自己的站点里按用途挑，结果直接点开原卡片
+        function renderAiLibraryResults(q, results) {
+            rows = results.map(function (it) {
+                return {url: it.url || '', name: it.name || hostOf(it.url)};
+            });
+            sel = -1;
+            var $frag = $('<div>');
+            $('<div class="nav-suggest__hint">').text(
+                results.length
+                    ? T('从你的库里找到 ' + results.length + ' 个相关站点', results.length + ' related bookmark(s) in your library')
+                    : T('AI 也没从你的库里找到相关站点', 'AI found no matching bookmark in your library')
+            ).appendTo($frag);
+            results.forEach(function (it, i) {
+                var $row = $('<button type="button" class="nav-suggest__row nav-suggest__row--ai">')
+                    .attr('data-ai-result', '1').attr('data-row', i).attr('data-url', it.url || '');
+                $('<i>').addClass('fas fa-bookmark').appendTo($row);
+                $('<span class="nav-suggest__t">').text(it.name || hostOf(it.url)).appendTo($row);
+                $('<span class="nav-suggest__u">').text(it.reason || it.category || hostOf(it.url)).appendTo($row);
+                $row.appendTo($frag);
+            });
+            if (!results.length) {
+                $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-find="1">')
+                    .append($('<i>').addClass('fas fa-wand-magic-sparkles'))
+                    .append($('<span class="nav-suggest__t">').text(T('让 AI 帮我找「' + q + '」', 'Ask AI to find “' + q + '”')))
+                    .append($('<span class="nav-suggest__u">').text(T('生成候选并测活', 'Generate & verify')))
+                    .appendTo($frag);
+            }
+            $('<div class="nav-suggest__hint">').text(T('点击结果直接打开 · Esc 关闭', 'Click to open · Esc to close')).appendTo($frag);
+            $panel.empty().append($frag.children()).prop('hidden', false);
+            $q.attr('aria-expanded', 'true');
+        }
+        $panel.on('click', '[data-ai-library-search]', function (e) {
+            e.preventDefault();
+            e.stopPropagation();
+            var q = String($q.val() || '').trim();
+            if (!q) return;
+            var url = '';
+            try { url = NAV_SITE_URLS.aiSearch || ''; } catch (err) {}
+            if (!url) return;
+            var seq = ++aiSearchSeq;
+            var $btn = $(this).addClass('is-busy').prop('disabled', true);
+            $btn.find('.nav-suggest__u').text(T('正在翻你的库…', 'Searching your library…'));
+            $.ajax({
+                url: url, type: 'POST', contentType: 'application/json', timeout: 30000,
+                headers: { 'X-CSRFToken': csrfToken() },
+                data: JSON.stringify({ query: q }),
+                success: function(res) {
+                    if (seq !== aiSearchSeq) return;
+                    if (!res || res.status !== 'ok') {
+                        $btn.removeClass('is-busy').prop('disabled', false);
+                        $btn.find('.nav-suggest__u').text((res && res.message) || T('智能找站失败，稍后再试', 'AI search failed'));
+                        return;
+                    }
+                    renderAiLibraryResults(q, Array.isArray(res.results) ? res.results : []);
+                },
+                error: function(xhr) {
+                    if (seq !== aiSearchSeq) return;
+                    var msg = '';
+                    try { msg = JSON.parse(xhr.responseText).message || ''; } catch (err) {}
+                    $btn.removeClass('is-busy').prop('disabled', false);
+                    $btn.find('.nav-suggest__u').text(msg || T('智能找站失败，稍后再试', 'AI search failed'));
+                }
+            });
+        });
+        // AI 库内结果也带 data-row，点击与键盘 ↑↓/Enter 统一走上面 rows 的打开逻辑
         $panel.on('click', '[data-ai-find]', function (e) {
             e.preventDefault();
             e.stopPropagation();

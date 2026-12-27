@@ -71,6 +71,23 @@ class GuestPageTests(TestCase):
         NavSite.objects.all().delete()
         NavCategory.objects.all().delete()
 
+    def test_guest_page_reads_db_snapshot_primary(self):
+        # 2026-12-26：数据库快照优先于本地静态文件；只渲染快照，库内站点不泄露
+        from .models import NavPublicConfig
+        NavSite.objects.create(name='库内私密站', url='https://db-only.example.com/', category='工具')
+        cfg = NavPublicConfig.current()
+        cfg.snapshot_json = json.dumps({
+            'format': 'nav-public', 'version': 1, 'categories': ['工具'],
+            'sites': [{'name': '数据库快照站', 'url': 'https://snapshot.example/',
+                       'category': '工具', 'subcat': '', 'description': '来自数据库'}],
+        }, ensure_ascii=False)
+        cfg.save(update_fields=['snapshot_json'])
+        with patch('config.middleware.public_gate', return_value={'enabled': False}):
+            resp = self.client.get(reverse('nav_guest'))
+        html = guest_runtime_source(resp.content.decode('utf-8'))
+        self.assertIn('数据库快照站', html)
+        self.assertNotIn('库内私密站', html)
+
     def test_guest_page_is_readonly_and_zero_queries(self):
         # 库里有站,访客页却只能拿公开快照:这条站名/网址绝不能出现在 HTML 里
         NavSite.objects.create(name='库内私密站', url='https://db-only.example.com/',
@@ -78,7 +95,8 @@ class GuestPageTests(TestCase):
         # 2026-11-25 访客准入(答题)默认关闭;这里显式钉住「未启用」,
         # 确保这条测试验证的仍是「页面渲染零查询」,不被准入配置的一次读取污染
         with patch('config.middleware.public_gate', return_value={'enabled': False}):
-            with self.assertNumQueries(0):
+            # 2026-12-26：公开快照主存迁到 NavPublicConfig.snapshot_json，访客页只读这一行快照，不查站点/分类表
+            with self.assertNumQueries(1):
                 resp = self.client.get(reverse('nav_guest'))
         self.assertEqual(resp.status_code, 200)
         html = guest_runtime_source(resp.content.decode('utf-8'))
@@ -1184,7 +1202,9 @@ class GuestScopeTests(TestCase):
         self.assertEqual(data['scope'], 'builtin')
         self.assertEqual(data['sites'], 1)
         self.assertEqual(NavPublicConfig.current().scope, 'builtin')
-        write.assert_called_once_with(force=True)
+        write.assert_called_once()
+        self.assertEqual(True, write.call_args.kwargs.get('force'))
+        self.assertIn('payload', write.call_args.kwargs)
 
     def test_api_rejects_invalid_scope(self):
         resp = self.client.post(
@@ -1328,7 +1348,7 @@ class NavIdentityTests(TestCase):
     def test_same_url_falls_back_to_guest_without_token(self):
         self._enable_token()
         with patch('config.middleware.public_gate', return_value={'enabled': False}):
-            with self.assertNumQueries(0):
+            with self.assertNumQueries(1):
                 resp = self.client.get(reverse('nav_sites'))
         self.assertEqual(200, resp.status_code)
         self.assertFalse(self._is_owner_page(resp))
@@ -1375,7 +1395,7 @@ class NavIdentityTests(TestCase):
         self._enable_token()
         self.client.cookies['nav_token'] = TOKEN
         with patch('config.middleware.public_gate', return_value={'enabled': False}):
-            with self.assertNumQueries(0):
+            with self.assertNumQueries(1):
                 resp = self.client.get(reverse('nav_guest'))
         self.assertFalse(self._is_owner_page(resp))
         self.assertIn(b'NAV_GUEST_MODE', resp.content)

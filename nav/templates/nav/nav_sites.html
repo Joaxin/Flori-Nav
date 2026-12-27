@@ -35,8 +35,8 @@ html.nav-guest-mode #navFavLocalBtn {
 .site-card-box:hover .ng-actions, .nav-hub.show-actions .ng-actions { display: flex; }
 .ng-actions button { border: 0; background: transparent; color: var(--bs-secondary-color); padding: 2px 8px; font-size: .8rem; }
 .ng-actions .ng-del:hover { color: var(--bs-danger); }
-.ng-actions .ng-edit:hover { color: var(--accent, #5850ec); }
-.ng-pin.on { color: var(--accent, #5850ec); }
+.ng-actions .ng-edit:hover { color: var(--nav-accent, #B23A2B); }
+.ng-pin.on { color: var(--nav-accent, #B23A2B); }
 .ng-check { position: absolute; top: 8px; left: 8px; z-index: 3; }
 .ng-bulkbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .ng-tool-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
@@ -99,7 +99,7 @@ document.documentElement.classList.add('nav-guest-mode');
     <span class="nav-view-identity nav-identity-chip nav-mobile-collapse" data-tip="{% if nav_lang == 'en' %}Guest mode{% else %}当前为访客态{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Guest{% else %}访客态{% endif %}</span></span>
     {% else %}
     <div class="dropdown nav-identity-drop nav-mobile-collapse">
-        <button type="button" class="nav-identity-chip" id="navIdentityBtn" data-bs-toggle="dropdown" aria-expanded="false" data-tip="{% if nav_lang == 'en' %}Owner mode&#10;Open guest page or exit owner mode{% else %}当前为主人态&#10;可打开游客页或退出主人态{% endif %}" aria-label="{% if nav_lang == 'en' %}Identity and access{% else %}身份与访问{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Owner{% else %}主人态{% endif %}</span><i class="fas fa-angle-down nav-identity-caret"></i></button>
+        <button type="button" class="nav-identity-chip" id="navIdentityBtn" data-bs-toggle="dropdown" aria-expanded="false" data-tip="{% if nav_lang == 'en' %}Owner mode&#10;Open guest page or exit owner mode{% else %}当前为主人态&#10;可打开游客页或退出主人态{% endif %}" aria-label="{% if nav_lang == 'en' %}Identity and access{% else %}身份与访问{% endif %}"><i class="fas fa-user"></i><span>{% if nav_lang == 'en' %}Owner{% else %}主人态{% endif %}</span><i class="fas fa-chevron-down nav-identity-caret"></i></button>
         <ul class="dropdown-menu shadow nav-identity-menu">
             <li><a class="dropdown-item" href="{% url 'nav_guest' %}" target="_blank" rel="noopener" data-tip="只读访客页：默认站点来自公开快照，导入只存对方浏览器"><i class="fas fa-user"></i>游客页（只读）</a></li>
             {% if nav_token_enabled %}<li><button type="button" class="dropdown-item" id="navLogoutBtn" data-tip="清除本机访问令牌：同一个地址切回访客视图，网址不变"><i class="fas fa-right-from-bracket"></i>退出主人态</button></li>{% endif %}
@@ -119,7 +119,7 @@ document.documentElement.classList.add('nav-guest-mode');
         {# AI 三件事收进一个菜单：原来并排三颗绿按钮，同一件事三种长相 #}
         <div class="dropdown nav-mobile-collapse">
             <button class="nav-chip nav-chip--ai" type="button" data-bs-toggle="dropdown" aria-expanded="false" aria-label="AI 工具" data-tip="AI&#10;找网站 / 重新分类 / 配置接口">
-                <i class="fas fa-wand-magic-sparkles"></i><span>AI</span><i class="fas fa-angle-down nav-chip__caret"></i>
+                <i class="fas fa-wand-magic-sparkles"></i><span>AI</span><i class="fas fa-chevron-down nav-chip__caret"></i>
             </button>
             <ul class="dropdown-menu dropdown-menu-end shadow nav-ai-menu">
                 {% comment %} 三个条目同组不插分割线；说明 ≤16 字且不换行。{% endcomment %}
@@ -260,7 +260,7 @@ document.documentElement.classList.add('nav-guest-mode');
                 <button type="button" class="nav-search__eng" id="navEngineToggle" data-bs-toggle="dropdown" aria-expanded="false" title="切换搜索引擎（只记住在本机）">
                     <span class="nav-search__engico eng-chip" id="navEngineIcon" aria-hidden="true">G</span>
                     <span class="nav-search__engname" id="navEngineLabel">Google</span>
-                    <i class="fas fa-angle-down nav-search__engcar" aria-hidden="true"></i>
+                    <i class="fas fa-chevron-down nav-search__engcar" aria-hidden="true"></i>
                 </button>
                 <input type="text" class="nav-search__input" id="navEngineQ" placeholder="{% if nav_lang == 'en' %}Search bookmarks — Enter for web search{% else %}搜索站内书签，回车搜全网{% endif %}" aria-label="{% if nav_lang == 'en' %}Search bookmarks or the web{% else %}搜索站内书签或全网搜索{% endif %}"
                        role="combobox" aria-expanded="false" aria-autocomplete="list" aria-controls="navSuggest">
@@ -292,7 +292,7 @@ document.documentElement.classList.add('nav-guest-mode');
         <div class="toc-title d-flex justify-content-between align-items-center">
             <span class="toc-title-label"><i class="fas fa-list me-1"></i><span class="toc-title-word">目录</span></span>
             <div class="d-flex align-items-center gap-1">
-                <button type="button" class="toc-quick" id="tocQuickToggle" data-tip="全部展开 / 收起页面分类" aria-label="全部收起分类" aria-pressed="false"><i class="fas fa-angles-up"></i></button>
+                <button type="button" class="toc-quick" id="tocQuickToggle" data-tip="全部展开 / 收起页面分类" aria-label="全部收起分类" aria-pressed="false"><i class="fas fa-chevron-up"></i></button>
                 <button type="button" class="toc-pin" id="navTocPin" data-tip="固定到左侧（退出抽屉）" aria-label="固定到左侧"><i class="fas fa-thumbtack"></i></button>
                 <div class="dropdown">
                     {# 2026-11-23:按用户要求把常改的三项放回目录齿轮;详细设置仍在「全部设置 → 布局 → 目录与页面」,这里不重复控件 ID。 #}
@@ -496,7 +496,7 @@ document.documentElement.classList.add('nav-guest-mode');
             <li><button class="dropdown-item" type="button" data-cat-act="down"><i class="fas fa-arrow-down me-2"></i>下移</button></li>
         </ul>
     </template>
-    <div class="text-center text-muted py-4 small d-none" id="navNoResult"><svg class="nav-empty-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.1 4.1"/><path d="M9.4 8.9a2.7 2.7 0 0 1 5.1.8c0 1.5-2.4 1.7-2.4 2.9"/><circle cx="12.1" cy="14.7" r=".6" fill="currentColor" stroke="none"/></svg>无匹配结果，换个关键词试试
+    <div class="text-center text-muted py-4 small d-none" id="navNoResult"><svg class="nav-empty-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.4 15.4 4.1 4.1"/><path d="M9.4 8.9a2.7 2.7 0 0 1 5.1.8c0 1.5-2.4 1.7-2.4 2.9"/><circle cx="12.1" cy="14.7" r=".6" fill="currentColor" stroke="none"/></svg>无匹配结果，换个关键词试试
       <div class="nav-empty-recs d-none" id="navNoResultRecs"></div>
     </div>
     </div><!-- /nav-main -->
@@ -589,7 +589,7 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="ip-color" data-ip-color="#3498db" style="background:#3498db" aria-label="蓝色" title="蓝色"></button>
                         <button type="button" class="ip-color" data-ip-color="#9b59b6" style="background:#9b59b6" aria-label="紫色" title="紫色"></button>
                         <button type="button" class="ip-color" data-ip-color="#e84393" style="background:#e84393" aria-label="粉色" title="粉色"></button>
-                        <input type="color" id="ipColorCustom" value="#5850ec" class="form-control form-control-color form-control-sm py-0" style="height:22px;width:28px" title="自定义颜色">
+                        <input type="color" id="ipColorCustom" value="#B23A2B" class="form-control form-control-color form-control-sm py-0" style="height:22px;width:28px" title="自定义颜色">
                     </div>
                 </div>
                 <div id="ipPaneOnline" style="display:none">
@@ -849,7 +849,7 @@ document.documentElement.classList.add('nav-guest-mode');
     <script>
     (function () {
         var base = '{% static "js/" %}', v = '?v={{ static_version }}';
-        var names = ['calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet'];
+        var names = ['calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet'];
         window.navPetSay = window.navPetSay || function () {};
         window.navPetState = window.navPetState || function () {};
         window.petNotify = window.petNotify || function () {};
@@ -875,6 +875,61 @@ document.documentElement.classList.add('nav-guest-mode');
             if (loaded) return;
             loaded = true;
             inject(0);
+        };
+        /* 桌宠 AI 按需加载（2026-12-26）：日常摆件只跑 core；点 AI 菜单/聊天/设置人设时才拉 pet-ai.js */
+        var petAiLoading = false, petAiWaiters = [];
+        window.navPetAiReady = function () {
+            if (!window.NavPetAi) return;
+            var q = petAiWaiters.slice();
+            petAiWaiters = [];
+            q.forEach(function (fn) { try { fn(); } catch (e) {} });
+        };
+        window.navLoadPetAi = function (cb) {
+            if (typeof cb === 'function') {
+                if (window.NavPetAi) { try { cb(); } catch (e) {} return; }
+                petAiWaiters.push(cb);
+            }
+            if (window.NavPetAi || petAiLoading) return;
+            if (!loaded) window.navLoadPet();
+            petAiLoading = true;
+            var s = document.createElement('script');
+            s.src = base + 'pet-ai.js' + v;
+            s.async = false;
+            s.onload = function () {
+                petAiLoading = false;
+                if (typeof window.navPetBootModules === 'function') window.navPetBootModules();
+                if (typeof window.navPetAiReady === 'function') window.navPetAiReady();
+            };
+            s.onerror = function () { petAiLoading = false; petAiWaiters = []; };
+            document.body.appendChild(s);
+        };
+        /* 桌宠天气按需加载（2026-12-26）：常驻只跑 core + 天气胶囊底座 pet-wxchip.js；
+           点天气胶囊/导航帮手里的天气·推荐·每日英语，或 Ctrl+K 查看天气时才拉 pet-weather.js */
+        var petWeatherLoading = false, petWeatherWaiters = [];
+        window.navPetWeatherReady = function () {
+            if (!window.NavPetWeather) return;
+            var q = petWeatherWaiters.slice();
+            petWeatherWaiters = [];
+            q.forEach(function (fn) { try { fn(); } catch (e) {} });
+        };
+        window.navLoadPetWeather = function (cb) {
+            if (typeof cb === 'function') {
+                if (window.NavPetWeather) { try { cb(); } catch (e) {} return; }
+                petWeatherWaiters.push(cb);
+            }
+            if (window.NavPetWeather || petWeatherLoading) return;
+            if (!loaded) window.navLoadPet();
+            petWeatherLoading = true;
+            var s = document.createElement('script');
+            s.src = base + 'pet-weather.js' + v;
+            s.async = false;
+            s.onload = function () {
+                petWeatherLoading = false;
+                if (typeof window.navPetBootModules === 'function') window.navPetBootModules();
+                if (typeof window.navPetWeatherReady === 'function') window.navPetWeatherReady();
+            };
+            s.onerror = function () { petWeatherLoading = false; petWeatherWaiters = []; };
+            document.body.appendChild(s);
         };
         /* 首屏提速:桌宠纯装饰,等 load 后空闲再拉;勾选开关/storage 事件仍立即加载。 */
         function bootPet() {
@@ -1030,7 +1085,7 @@ document.documentElement.classList.add('nav-guest-mode');
                             <div class="d-none mb-2" id="navCustomSkinBox">
                                 <div class="form-text small mb-1">颜色与 CSS 都只存这台浏览器；切到「自定义」才生效</div>
                                 <div class="d-flex align-items-center gap-2 flex-wrap mb-1">
-                                    <label class="small mb-0">主色 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="accent" value="#635bff" aria-label="自定义主色"></label>
+                                    <label class="small mb-0">主色 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="accent" value="#B23A2B" aria-label="自定义主色"></label>
                                     <label class="small mb-0">页面底 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="bg" value="#f4f6fb" aria-label="自定义页面背景"></label>
                                     <label class="small mb-0">卡片底 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="card" value="#ffffff" aria-label="自定义卡片背景"></label>
                                     <label class="small mb-0">文字 <input type="color" class="form-control form-control-color form-control-sm" data-skin-field="text" value="#23272f" aria-label="自定义文字颜色"></label>
@@ -1255,6 +1310,10 @@ document.documentElement.classList.add('nav-guest-mode');
                         <label class="form-check-label small" for="setShowClock">显示时钟问候</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="在顶部搜索框上方显示问候语、日期和时间。" aria-label="说明"></i>
                     </div>
                     <div class="form-check form-switch mb-1">
+                        <input class="form-check-input" type="checkbox" id="setCompactHeader">
+                        <label class="form-check-label small" for="setCompactHeader">紧凑头部</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="把问候时钟、日期和倒计时压成一行小字，给下面的书签卡片让出首屏空间（只记在本机）。" aria-label="说明"></i>
+                    </div>
+                    <div class="form-check form-switch mb-1">
                         <input class="form-check-input" type="checkbox" id="setShowSearch">
                         <label class="form-check-label small" for="setShowSearch">显示顶部搜索框</label> <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="顶部的搜索框，默认居中显示；不需要时可以关掉。" aria-label="说明"></i>
                     </div>
@@ -1353,8 +1412,8 @@ document.documentElement.classList.add('nav-guest-mode');
                         <button type="button" class="btn btn-outline-secondary" data-toc-mode="drawer" title="收进抽屉，点左侧边缘把手才滑出">抽屉</button>
                     </div>
                     <div class="d-flex gap-1 mb-2" data-toc-child>
-                        <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocExpandSubs" title="展开目录里所有二级分类"><i class="fas fa-angles-down me-1"></i>展开全部</button>
-                        <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocCollapseSubs" title="折叠目录里所有二级分类"><i class="fas fa-angles-up me-1"></i>折叠全部</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocExpandSubs" title="展开目录里所有二级分类"><i class="fas fa-chevron-down me-1"></i>展开全部</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary text-nowrap flex-grow-1" id="tocCollapseSubs" title="折叠目录里所有二级分类"><i class="fas fa-chevron-up me-1"></i>折叠全部</button>
                     </div>
                     <div class="form-text small mb-1">列表样式</div>
                     <div class="d-flex flex-wrap gap-1 mb-2" id="tocStyleGroup" data-toc-child role="group" aria-label="目录列表样式">

@@ -215,10 +215,12 @@ def nav_pwa_icon(request):
 
     与顶栏 mark 共用 nav.brand 里的同一份 SVG —— 之前这里是一枚紫底指南针,
     改名"寻花集"之后标签页图标和字标对不上。
+    ?s=1 返回小尺寸版(标签页 16px 用),默认返回 512 版(PWA / manifest 用)。
     """
-    from .brand import BRAND_MARK_SVG
+    from .brand import BRAND_MARK_SMALL_SVG, BRAND_MARK_SVG
 
-    return HttpResponse(str(BRAND_MARK_SVG), content_type='image/svg+xml')
+    svg = BRAND_MARK_SMALL_SVG if request.GET.get('s') == '1' else BRAND_MARK_SVG
+    return HttpResponse(str(svg), content_type='image/svg+xml')
 
 
 @require_http_methods(["GET"])

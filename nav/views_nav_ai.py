@@ -802,6 +802,48 @@ def api_nav_ai_suggest(request):
 
 @require_POST
 @owner_only
+def api_nav_ai_search(request):
+    """站内语义捞站（2026-12-26）：字面搜索 0 命中时，让 AI 从自己库的站点里按意图挑。"""
+    if not NavAiConfig.is_configured():
+        return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
+                             'message': '还没配置 AI 接口:先到 设置 → AI 工具 里填上接口地址与密钥'}, status=400)
+    data, err = _json_body(request)
+    if err:
+        return err
+    query = str(data.get('query') or data.get('q') or '').strip()[:100]
+    if not query:
+        return JsonResponse({'status': 'error', 'message': '先输入搜索词'}, status=400)
+    sites = list(NavSite.objects.filter(archived_at__isnull=True)
+                 .order_by('-usage_score', '-click_count', 'id')
+                 .values('id', 'name', 'url', 'category', 'subcat', 'description', 'tags')[:400])
+    if not sites:
+        return JsonResponse({'status': 'ok', 'query': query, 'results': []})
+    try:
+        picks = ai_pipeline.search_sites(query, sites)
+    except AiNotConfigured as exc:
+        return _nav_ai_error_response(exc)
+    except Exception as exc:
+        logger.warning('nav_ai_search failed: %s', exc)
+        return JsonResponse({'status': 'error',
+                             'message': 'AI 这次没能完成站内查找（%s），过一会儿再试'
+                                        % str(exc)[:120]}, status=502)
+    by_id = {s['id']: s for s in sites}
+    results = []
+    for pick in picks or []:
+        site = by_id.get(pick.get('id'))
+        if not site:
+            continue
+        results.append({
+            'id': site['id'], 'name': site['name'], 'url': site['url'],
+            'category': site['category'], 'subcat': site['subcat'],
+            'description': site['description'], 'tags': site['tags'] or [],
+            'reason': pick.get('reason') or '',
+        })
+    return JsonResponse({'status': 'ok', 'query': query, 'results': results})
+
+
+@require_POST
+@owner_only
 def api_nav_ai_classify_batch(request):
     """接口模式:给一批站点分类。未配置 AI 时返回 code,前端据此切到手动模式。"""
     data, err = _json_body(request)

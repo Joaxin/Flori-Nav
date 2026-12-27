@@ -133,7 +133,7 @@ python manage.py migrate       # 连到 Neon 建表
 
 ### 4.3 生成访客快照(可选)
 
-访客页不查数据库,只读静态快照 `nav/static/guest/nav-public.json`。改了公开范围或站点后,需要重新生成并随代码发布:
+访客公开快照现在主存数据库 `NavPublicConfig.snapshot_json`,站点/分类/公开范围变更后自动刷新,不需要每次改数据都重新部署;本地镜像 `nav/static/guest/nav-public.json` 仅在可写环境下顺手更新,失败不影响写接口。首次升级或需要手动回填时执行:
 
 ```bash
 python manage.py export_nav_public
@@ -215,7 +215,7 @@ flori-nav.vercel.app,flori-nav-git-master-uashuas-projects.vercel.app,flori-fiwj
 
 ### 6.6 页面空态 / 访客页没数据
 
-访客页读静态快照 `nav/static/guest/nav-public.json`,不查数据库。改了数据后没重新生成快照,或快照没随代码发布。按 4.3 步执行 `export_nav_public` 并重新部署。
+访客页优先读数据库公开快照 `NavPublicConfig.snapshot_json`,没有时回退本地 `nav/static/guest/nav-public.json`。确认数据库迁移已执行到 `0024` 且公开范围不是仅主人;需要时按 4.3 步执行 `export_nav_public` 重新生成快照。
 
 ### 6.7 数据库连接报错
 
@@ -229,7 +229,7 @@ flori-nav.vercel.app,flori-nav-git-master-uashuas-projects.vercel.app,flori-fiwj
 
 - 函数文件系统只读且临时:`MEDIA_ROOT` 里的图标本地化、HTML 工具不会持久化;需要长期保存请接对象存储(Vercel Blob / S3 + django-storages)。
 - 全库测活受函数时长限制;页面已按 32 条/批分批,超时调小 `NAV_LINK_TOTAL_TIMEOUT`。
-- 游客页读取的是静态快照 `nav/static/guest/nav-public.json`。改了公开范围或站点后,需要重新生成并随代码发布。
+- 游客页读取数据库公开快照 `NavPublicConfig.snapshot_json`,函数目录只读不会再导致写接口 503;本地静态镜像写失败仅记日志。
 
 ---
 
@@ -260,7 +260,7 @@ flori-nav.vercel.app,flori-nav-git-master-uashuas-projects.vercel.app,flori-fiwj
 
 ## 9. 访客页快照
 
-访客页不查数据库,只读 `nav/static/guest/nav-public.json`。文件缺失或损坏时访客页显示空态。
+访客页优先读数据库公开快照 `NavPublicConfig.snapshot_json`,为空或读取失败时回退 `nav/static/guest/nav-public.json`;两处都缺失时显示空态。
 
 生成命令:
 

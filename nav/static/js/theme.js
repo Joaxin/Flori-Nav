@@ -132,9 +132,13 @@ jQuery(function ($) {
         });
         $box.css('display', hexes.length ? 'inline-flex' : 'none');
     }
+    // 取色是异步的(img.onload 里才画 canvas):每次发起取色自增序号,过期回调直接丢弃,
+    // 免得慢图回来把新壁纸的色板/主题色盖回旧值(2026-12-27)
+    var wallExtractSeq = 0;
     function navExtractAndStore(force) {
         const src = navWallSrc();
         if (!src) {
+            wallExtractSeq += 1;
             navRenderWallSwatches([]);
             if (force && typeof window.navToast === 'function') window.navToast('还没有壁纸，先设置壁纸再取色');
             return;
@@ -143,10 +147,14 @@ jQuery(function ($) {
         let saved = null;
         try { saved = JSON.parse(window.navStorageGet(WALL_PALETTE_KEY) || 'null'); } catch (e) { saved = null; }
         if (!force && saved && saved.key === key && saved.colors && saved.colors.length) {
+            wallExtractSeq += 1;
             navRenderWallSwatches(saved.colors);
             return;
         }
+        const seq = wallExtractSeq += 1;
+        const accentBefore = window.navStorageGet(navAccentKey) || '';
         navExtractPalette(src, function(hexes) {
+            if (seq !== wallExtractSeq || navWallSrc() !== src) return;   // 已有更新的取色请求/壁纸已经换掉
             if (!hexes.length) {
                 navRenderWallSwatches([]);
                 if (force && typeof window.navToast === 'function') window.navToast('这张壁纸取不到颜色，换一张试试');
@@ -154,7 +162,9 @@ jQuery(function ($) {
             }
             try { localStorage.setItem(WALL_PALETTE_KEY, JSON.stringify({ key: key, colors: hexes })); } catch (e) {}
             navRenderWallSwatches(hexes);
-            if (window.navStorageGet('navWallAccentAuto') === '1') {
+            // 取色期间用户手选过主题色:以手选为准,自动跟随不覆盖
+            if (window.navStorageGet('navWallAccentAuto') === '1'
+                && (window.navStorageGet(navAccentKey) || '') === accentBefore) {
                 const picked = navPickAccent(hexes);   // 自动跟随时挑能读清的一枚(对比度兜底)
                 try { localStorage.setItem(navAccentKey, picked); } catch (e) {}
                 navFreezeThemeTransitions();
@@ -207,7 +217,7 @@ jQuery(function ($) {
     // 全部本机:颜色写到 :root 的 --nav-custom-* 变量,自定义 CSS 注入 <style id="navCustomSkinCss">;
     // 切到别的皮肤时把注入的 CSS 清空(变量留着也无害:CSS 只在 body[data-nav-theme=custom] 下引用)。
     var CUSTOM_SKIN_KEY = 'navCustomSkin';
-    var CUSTOM_SKIN_DEFAULTS = {accent: '#635bff', bg: '#f4f6fb', card: '#ffffff', text: '#23272f', radius: 14};
+    var CUSTOM_SKIN_DEFAULTS = {accent: '#B23A2B', bg: '#f4f6fb', card: '#ffffff', text: '#23272f', radius: 14};
     var CUSTOM_SKIN_COLORS = ['accent', 'bg', 'card', 'text'];
     function skinT(zh) { return (window.NavI18n && window.NavI18n.t) ? window.NavI18n.t(zh) : zh; }
     function skinSay(zh) {
@@ -768,8 +778,27 @@ jQuery(function ($) {
         navTickClock();
     });
     navTickClock();
+    // 紧凑头部：把时钟问候与日期/倒计时压成一行，给首屏卡片让空间（只记在本机）
+    const compactHeaderOn = window.navStorageGet('navCompactHeader') === '1';
+    $('#setCompactHeader').prop('checked', compactHeaderOn);
+    document.body.classList.toggle('nav-compact-head', compactHeaderOn);
+    $('#setCompactHeader').on('change', function() {
+        document.body.classList.toggle('nav-compact-head', this.checked);
+        try { localStorage.setItem('navCompactHeader', this.checked ? '1' : '0'); } catch (e) {}
+    });
     const clockTimer = setInterval(navTickClock, 30000);
     window.addEventListener('pagehide', function (ev) { if (!ev.persisted) clearInterval(clockTimer); });
+
+    // 多标签同步(2026-12-27):别的标签换了主题/主题色/紧凑头部,这边跟着刷新显示
+    window.addEventListener('storage', function (e) {
+        if (e.key === 'navTheme') navApplyTheme(e.newValue || 'default');
+        else if (e.key === 'navAccent') applyNavAccent(e.newValue || '');
+        else if (e.key === 'navCompactHeader') {
+            const on = e.newValue === '1';
+            $('#setCompactHeader').prop('checked', on);
+            document.body.classList.toggle('nav-compact-head', on);
+        }
+    });
 
     // 对外暴露(主脚本调用点:时钟开关 apply/UI 模式/壁纸滑杆/取色按钮——见文件头)
     window.navApplyTheme = navApplyTheme;

@@ -1118,7 +1118,7 @@ class NavStaticVersionTests(SimpleTestCase):
             self.assertIn("{% static '" + ref + "' %}?v={{ static_version }}", text, ref)
         # pet.js 2026-12-05 起改为按需注入:名字列表顺序即加载顺序,URL 由 base + v 拼,
         # 版本串仍然带着(否则换版后旧桌宠代码会被浏览器缓存住)。
-        self.assertIn("['calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet']", text)
+        self.assertIn("['calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet']", text)
         self.assertIn("names[i] + '.js' + v", text)
         self.assertIn("?v={{ static_version }}", text)
 
@@ -1521,3 +1521,78 @@ class DeepAuditRegressionTests(SimpleTestCase):
         self.assertIn('window.navStorageGet(', static_text('js/nav-sites.js'))
         self.assertIn('window.navStorageGet(', static_text('js/pet-weather.js'))
         self.assertIn('window.navStorageGet(', static_text('js/nav-presets.js'))
+
+
+class RaceUxAudit20261227Tests(SimpleTestCase):
+    """2026-12-27 竞态/UX 审查修复的静态回归契约。"""
+
+    def test_wall_palette_stale_callback_dropped(self):
+        js = static_text('js/theme.js')
+        body = slice_between(js, 'var wallExtractSeq = 0;', '// 遮罩浓度/模糊度/壁纸预览同步')
+        for token in ('const seq = wallExtractSeq += 1;',
+                      'if (seq !== wallExtractSeq || navWallSrc() !== src) return;',
+                      "const accentBefore = window.navStorageGet(navAccentKey) || '';",
+                      "&& (window.navStorageGet(navAccentKey) || '') === accentBefore"):
+            self.assertIn(token, body)
+        self.assertIn("if (e.key === 'navTheme') navApplyTheme(e.newValue || 'default');", js)
+        self.assertIn("else if (e.key === 'navAccent') applyNavAccent(e.newValue || '');", js)
+
+    def test_toast_action_not_overwritten_by_plain_toast(self):
+        js = static_text('js/nav-sites.js')
+        body = slice_between(js, 'let toastAction = null;', 'window.navToast = showToast;')
+        for token in ('const toastQueue = [];', 'function renderToast(msg, action) {',
+                      'function nextToast() {',
+                      'if (toastAction || toastQueue.some(function(q) { return q.action; })) {',
+                      'toastQueue.push({ msg: msg, action: action });'):
+            self.assertIn(token, body)
+        self.assertIn('nav-toast-act', js)
+
+    def test_ime_composing_not_treated_as_submit_or_triple_open(self):
+        sites = static_text('js/nav-sites.js')
+        prompt = slice_between(sites, 'function onKey(event) {\n                if (!navConfirmIsTop(back)) return;',
+                               "if (event.key === 'Escape') {")
+        self.assertIn('if (event.isComposing || event.keyCode === 229) return;', prompt)
+        search = static_text('js/nav-sites-search.js')
+        self.assertIn('function navIsComposingKey(e) {', search)
+        self.assertIn('e.isComposing || e.keyCode === 229 || (e.originalEvent && e.originalEvent.isComposing)', search)
+        self.assertIn("if (e.key === 'Enter') e.preventDefault();", search)
+        self.assertEqual(2, search.count('if (navIsComposingKey(e))'))
+
+    def test_modal_and_offcanvas_focus_trap(self):
+        shim = static_text('bootstrap-shim.js')
+        for token in ('const focusTraps = [];', 'function focusablesIn(root) {', 'function pushFocusTrap(el, target) {',
+                      'function popFocusTrap(el) {',
+                      "if (e.key !== 'Tab' || !focusTraps.length || topOverlayOwnsFocus()) return;",
+                      "pushFocusTrap(el, el.querySelector('.modal-content') || el);",
+                      'pushFocusTrap(el, el);', 'popFocusTrap(el);'):
+            self.assertIn(token, shim)
+
+    def test_category_tree_reload_seq_and_multitab_sync(self):
+        sites = static_text('js/nav-sites.js')
+        self.assertIn('const seq = reloadSeq += 1;', sites)
+        self.assertEqual(2, sites.count('if (seq !== reloadSeq) { resolve(); return; }'))
+        stars = static_text('js/stars-filter.js')
+        self.assertIn('if (!this.offsetParent) { navKbIdx = -1; $(this).removeClass(\'kb-sel\'); }', stars)
+        self.assertIn('if (e.key === \'navStars\') { syncStarButtons(); renderNavStars(); }', stars)
+        self.assertIn("else if (e.key === 'navRecent') { renderNavRecent(); }", stars)
+
+    def test_store_update_and_footprint_merge(self):
+        store = static_text('js/nav-store.js')
+        for token in ('function update(key, fallback, fn) {', 'store.get(key)', 'keys: keys, update: update'):
+            self.assertIn(token, store)
+        foot = static_text('js/footprint.js')
+        for token in ('function addDelta(url, name, day) {', 'function mergeDelta(base, delta) {',
+                      'function refresh() {', 'ns.update(KEY, emptyData(), apply)', 'refresh().then(render);'):
+            self.assertIn(token, foot)
+
+    def test_touch_hover_reveal_rules_scoped_to_hover_devices(self):
+        css = static_text('css/nav-sites.css')
+        for token in (
+            '@media (hover: hover) {\n        .site-card:hover .site-del, .site-card:hover .tool-del,\n'
+            '        .site-card:hover .site-edit, .site-card:hover .tool-edit { display: block; }\n    }',
+            '@media (hover: hover) {\n    .site-card-box:hover .site-edit,\n'
+            '    .site-card-box:hover .site-del { display: block; }\n}',
+            '@media (hover: hover) {\n    .nav-hub .site-card-box:hover .site-edit,\n'
+            '    .nav-hub .site-card-box:hover .site-del { opacity: 1; }\n}',
+        ):
+            self.assertIn(token, css)

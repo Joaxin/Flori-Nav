@@ -671,7 +671,7 @@ class NavPetAmbienceKbdTests(TestCase):
         self.assertNotIn('2026-03-03', js)   # 旧的按年硬编码表不许回来
         html = cached_owner_page_html()
         # 2026-12-05 起三件套按需注入:页面里留下的是名字列表(顺序=加载顺序),硬标签不再有
-        self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet'", html)
+        self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet'", html)
         self.assertIn('window.navLoadPet', html)
 
     def test_shim_ui_sound_hooks(self):
@@ -693,7 +693,7 @@ class NavPetCityListTests(TestCase):
     def test_marks(self):
         html = cached_owner_page_html()
         # 2026-12-05 起三件套按需注入,页面留名字列表;顺序保证 cities 先于 pet.js
-        self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-weather', 'pet-ai', 'pet'", html)
+        self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet'", html)
         # 省市两个下拉在 pet.js 动态搭的设置弹窗里(服务端 HTML 里没有),
         # id 契约由下面的 test_pet_js_and_data_contract 盯
         self.assertIn('navLoadPet', html)
@@ -968,7 +968,7 @@ class NavPetBriefTests(TestCase):
         brief = slice_between(js, 'function petWeatherBrief(', 'function petWeather()')
         self.assertIn("const nm = String((p && p.name) || (saved && saved.name) || '').trim();", brief)
         self.assertIn("(nm ? '&name=' + encodeURIComponent(nm) : '')", brief)
-        fetch = slice_between(js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        fetch = slice_between(js, 'function petWeatherFromServer(', 'function petFetchJson(')
         self.assertIn('const stale = !!wx.stale;', fetch)
         self.assertIn('if (!stale) {', fetch)      # 服务端 stale 快照不写回本地新鲜缓存
         self.assertIn('}, stale);', fetch)         # 气泡上仍要标「非实时(缓存)」
@@ -1577,7 +1577,7 @@ class NavPetWeatherSourceTests(SimpleTestCase):
                      'for (let i = PET_WX_CACHE_MAX; i < keys.length; i++) delete m[keys[i]];'):
             self.assertIn(frag, block)
         self.assertNotIn('sessionStorage', block)      # 关标签页不丢
-        fetch = slice_between(js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        fetch = slice_between(js, 'function petWeatherFromServer(', 'function petFetchJson(')
         for frag in ('if (!fresh && petWxInflight[key]) return petWxInflight[key];',
                      'if (key !== petWxKey(petGeoSaved() || {})) return;',
                      'petWeatherCacheWrite(key, snap);',
@@ -1744,7 +1744,7 @@ class PetHiddenBugRegressionTests(SimpleTestCase):
             self.assertIn(frag, bubble)
         say = self._slice('function petSay(text, ms, prio) {', 'function petStats() {')
         self.assertIn('petBubbleT = setTimeout(function() { b.classList.add(\'d-none\'); petBubblePrio = 0; petBubbleUntil = 0; }, (ms || 2600) + 200);', say)
-        for a, b in (('function petSuggest(greetPrefix) {', '// 天气:Open-Meteo'),
+        for a, b in (('function petSuggest(greetPrefix) {', 'function petWeatherShow(place'),
                      ('function petStatus() {', '// 节日祝福')):
             block = self._slice(a, b)
             if 'petSuggest' in a:
@@ -1901,10 +1901,10 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn('nav-wx-hours', b)
         self.assertIn('M10 80 Q100 -56 190 80', b)
         self.assertIn('nav-wx-daybar-day', b)
-        # 图标是内联 SVG,不是 emoji 也不是贴图
-        self.assertIn("viewBox=\"0 0 24 24\"", b)
+        # 图标是内联 SVG,不是 emoji 也不是贴图(petWxIcon 在 pet-wxchip.js 底座里)
+        self.assertIn("viewBox=\"0 0 24 24\"", self.js)
         for kind in ('sun', 'moon', 'cloud', 'rain', 'snow', 'thunder', 'fog'):
-            self.assertIn("%s: '" % kind, b)
+            self.assertIn("%s: '" % kind, self.js)
 
     def test_rain_probability_below_20_is_hidden(self):
         self.assertIn('d.rain >= 20', self.block)
@@ -1914,7 +1914,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertNotIn('h.rain > 0', self.block)
 
     def test_upstream_text_is_escaped(self):
-        self.assertIn('function petWxEsc(s)', self.block)
+        self.assertIn('function petWxEsc(s)', self.js)
         self.assertIn('petWxEsc(snap.text || \'\')', self.block)
         self.assertIn('petWxEsc(d.text || \'\')', self.block)
         self.assertIn('petWxEsc(h.time || \'\')', self.block)
@@ -1934,7 +1934,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         branch = slice_between(self.js, "} else if (action === 'weather') {", "} else if (action === 'dailyen')")
         self.assertIn('petWeather();', branch)
         self.assertIn('petWeatherCardOpen();', branch)
-        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petFetchJson(')
         self.assertIn('const humidity = (typeof wx.humidity === \'number\') ? Math.round(wx.humidity) : null;', srv)
         self.assertIn('humidity: humidity,', srv)
         # 实况刷新回来时,若卡片开着就顺手重画并补拉预报(P10 起统一走 petWxCardSync)
@@ -1967,7 +1967,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn('petWxEsc(a.title || \'气象预警\')', b)
         self.assertIn('petWxEsc(a.effective)', b)
         # 实况快照存预警(新快照总覆盖,旧预警不残留)
-        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petFetchJson(')
         self.assertIn('snap.alarms = Array.isArray(wx.alarms) ? wx.alarms.slice(0, 6) : [];', srv)
 
     def test_forecast_fetch_passes_name_and_explains_degraded_hourly(self):
@@ -2008,7 +2008,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn('function petWxCardSetLoading(on)', b)
         self.assertIn("classList.toggle('is-spin', !!on)", b)
         # petWeatherFromServer 也接 fresh 参数并绕过在途合并
-        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petFetchJson(')
         self.assertIn('function petWeatherFromServer(city, lat, lon, placeLabel, geo, cacheKey, fresh)', srv)
         self.assertIn('if (!fresh && petWxInflight[key]) return petWxInflight[key];', srv)
         self.assertIn("+ (fresh ? '&fresh=1' : '');", srv)
@@ -2066,7 +2066,8 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn("icon: 'fa-cloud-sun'", cmd)
         self.assertIn("title: '查看天气'", cmd)
         self.assertIn("when: function () { return window.navPetWanted ? window.navPetWanted() : window.navStorageGet('navPetOn') !== '0'; }", cmd)
-        self.assertIn('run: function () { petWeather(); petWeatherCardOpen(); }', cmd)
+        self.assertIn('window.NavPetWeather.petWeather(); window.NavPetWeather.petWeatherCardOpen();', cmd)
+        self.assertIn('window.navLoadPetWeather(function() {', cmd)   # 命令常驻底座,点了才拉天气模块
         self.assertIn('if (petCmdTries++ < 12) setTimeout(petRegisterCommands, 400);', cmd)
         self.assertIn('petRegisterCommands();', cmd)
         b = self.block
@@ -2091,7 +2092,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn("if (ctx.key !== petWxCardFcKey) { petWxCardFcKey = ctx.key; petWxCardFc = petWxFcRead(ctx.key); }", sync)
         self.assertIn('petWxCardRender();', sync)
         self.assertIn('if (!petWxCardFc) petWxCardFetch(ctx);', sync)
-        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        srv = slice_between(self.js, 'function petWeatherFromServer(', 'function petFetchJson(')
         self.assertIn('petWxCardSync();', srv)
         self.assertNotIn('petWxCardRender();', srv)   # 走 sync 一次搞定,不再重画两遍
 
@@ -2242,7 +2243,7 @@ class NavPetWeatherCardTests(SimpleTestCase):
         self.assertIn('const silent = !!(geo && geo.quiet);', js)
         self.assertIn('if (!silent) petWeatherShow(place, temp, feels, text, windKmh, obs,', js)
         self.assertIn("{ lat: saved.lat, lon: saved.lon, quiet: true }, key)", chip)
-        srv = slice_between(js, 'function petWeatherFromServer(', 'function petWeatherByCity(')
+        srv = slice_between(js, 'function petWeatherFromServer(', 'function petFetchJson(')
         self.assertIn('petWxChipRender();   // 搜索框右侧胶囊同步(P21)', srv)
         # 预警列表取较新来源(与卡片同规则),有预警才出 ⚠
         self.assertIn("if (bf && Array.isArray(bf.alarms) && (bf.t || 0) >= ((snap && snap.t) || 0)) return bf.alarms;", chip)
@@ -2262,3 +2263,43 @@ class NavPetWeatherCardTests(SimpleTestCase):
                     '.nav-wx-alarm--orange', '.nav-wx-alarm--yellow', '.nav-wx-alarm--blue',
                     '.nav-wx-alarm-ico', '.nav-wx-alarm-title', '.nav-wx-alarm-time'):
             self.assertIn(sel, css)
+
+
+class NavPetWeatherLazyLoadTests(TestCase):
+    """2026-12-26:pet-weather.js 改为按需加载——常驻链只带 pet-wxchip.js 底座,点天气/推荐/每日英语才拉完整模块。"""
+
+    def test_chain_ships_wxchip_not_weather(self):
+        html = cached_owner_page_html()
+        self.assertIn("'calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet'", html)
+        self.assertIn('window.navLoadPetWeather', html)
+        self.assertIn('window.navPetWeatherReady', html)
+        self.assertIn("base + 'pet-weather.js' + v", html)
+
+    def test_wxchip_is_standalone_base(self):
+        wx = static_text('js/pet-wxchip.js')
+        for frag in ('window.NavPetWx = {', 'function petWeatherFromServer(', 'function petWxChipInit() {',
+                     'function petRegisterCommands() {', 'petWxChipInit();', 'petRegisterCommands();',
+                     'window.navLoadPetWeather(function() {',
+                     'window.NavPetWxShow', 'window.NavPetWxCardSync'):
+            self.assertIn(frag, wx, frag)
+        # 底座不依赖 NavPetModules / B 桥:桌宠核心还没启动也能画胶囊、静默刷实况
+        self.assertNotIn('NavPetModules', wx)
+
+    def test_weather_module_wires_hooks_and_reuses_base(self):
+        w = static_text('js/pet-weather.js')
+        for frag in ('const WX = window.NavPetWx || {};', 'const petWeatherFromServer = WX.fromServer;',
+                     'window.NavPetWxShow = petWeatherShow;', 'window.NavPetWxCardSync = function() {',
+                     'WX.setBrief(petWxBrief);', 'init: petWxInit'):
+            self.assertIn(frag, w, frag)
+        # 实况请求只在底座里留一份,不再各写一份
+        self.assertNotIn('function petWeatherFromServer(', w)
+
+    def test_core_loads_weather_on_demand_only(self):
+        core = static_text('js/pet-core.js')
+        for frag in ('function petExtOpen(name, args) {', 'window.navLoadPetWeather(run)',
+                     "petExtOpen('petWeather', [])", "petExtOpen('petWeatherCardOpen', [])",
+                     "petExtOpen('petDailyEn', [])", "petExtOpen('petSuggest',"):
+            self.assertIn(frag, core, frag)
+        # 预警巡检挂在心跳/切回标签页上:模块没加载就跳过,不为它单独拉脚本
+        self.assertIn("const petWxAlarmWatch = function () { return petExtCall('petWxAlarmWatch'); };", core)
+        self.assertNotIn("petExtOpen('petWxAlarmWatch'", core)
