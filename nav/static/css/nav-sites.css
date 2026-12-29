@@ -4135,6 +4135,10 @@ body.bulk-mode .site-card-box .site-del { display: none !important; }
     }
 }
 .nav-toc .toc-scroll { max-height: calc(100vh - 110px); overflow-y: auto; }
+/* 上面的 100vh 会盖掉前文的 dvh 规则：这里按实际可视高度收口（移动端 offcanvas 尤其需要） */
+@supports (height: 100dvh) {
+    .nav-toc .toc-scroll { max-height: calc(100dvh - 110px); }
+}
 
 /* R-05 · 目录项图标规范:20×20、右间距 12px、垂直居中;选择器前缀 .nav-toc,
    不波及卡片 favicon(.site-fav / .fav-letter)。 */

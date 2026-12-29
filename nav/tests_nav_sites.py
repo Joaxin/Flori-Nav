@@ -332,7 +332,7 @@ class NavSiteTests(TestCase):
 
     def test_toc_jump_handler_expands_collapsed_and_waits_lazy_categories(self):
         js = static_text('js/nav-sites-nav.js')
-        for frag in ('function initTocJump', 'function revealAncestors', 'navCollapsed',
+        for frag in ('function initTocJump', 'function revealAncestors',
                      'nav-sub-filter-clear', 'navLazy', 'tocCloseDrawer'):
             self.assertIn(frag, js, frag)
         lazy = static_text('js/nav-lazy.js')
@@ -340,6 +340,41 @@ class NavSiteTests(TestCase):
         self.assertIn("rootMargin: '260px 0px'", lazy)
         self.assertIn('nav:category-loaded', static_text('js/stars-filter.js'))
         self.assertNotIn('updateSpy', static_text('js/nav-ux.js'))
+
+    def test_toc_jump_keeps_wide_drawer_and_realigns_after_push_close(self):
+        """≥992 推开式不收起抽屉；窄桌面收抽屉后等 margin 过渡结束再校一次落点。"""
+        js = static_text('js/nav-sites-nav.js')
+        self.assertIn('if (window.innerWidth < 992 && typeof bridge.tocCloseDrawer', js)
+        self.assertIn('closingPush', js)
+        self.assertIn("e.propertyName === 'margin-left'", js)
+        self.assertIn('setTimeout(realign, 320)', js)
+
+    def test_page_width_change_resyncs_toc_push(self):
+        """切页面宽度档会 zoom 目录：重算推开量/把手位置；量前关过渡避免读到过渡起点。"""
+        js = static_text('js/nav-sites.js')
+        body = function_body(js, 'navApplyPageWidth')
+        self.assertIn('tocSyncTop();', body)
+        self.assertIn('tocSyncPush();', body)
+        push = function_body(js, 'tocSyncPush')
+        self.assertIn("main.style.transition = 'none';", push)
+        self.assertIn('main.style.transition = prevTrans;', push)
+
+    def test_toc_scroll_uses_dynamic_viewport_height(self):
+        """后置的 100vh 规则会盖掉前文 dvh，必须在它之后再按 100dvh 收口。"""
+        css = strip_css_comments(static_text('css/nav-sites.css'))
+        old = css.index('.nav-toc .toc-scroll { max-height: calc(100vh - 110px); overflow-y: auto; }')
+        new = css.rfind('.nav-toc .toc-scroll { max-height: calc(100dvh - 110px); }')
+        self.assertGreater(new, old)
+
+    def test_toc_jump_reveal_does_not_persist_collapse_pref(self):
+        """目录跳转只临时展开祖先，不写回 navCollapsed；手动点头按 DOM 显隐切换。"""
+        nav = static_text('js/nav-sites-nav.js')
+        reveal = function_body(nav, 'revealAncestors')
+        self.assertNotIn('localStorage', reveal)
+        self.assertNotIn('navCollapsed', reveal)
+        stars = static_text('js/stars-filter.js')
+        self.assertIn('const willExpand = $w.hasClass(\'is-collapsed\');', stars)
+        self.assertNotIn('const willExpand = s.has(id) ? true', stars)
 
     def test_mobile_toc_single_title_and_guest_preview_entry(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')

@@ -129,7 +129,8 @@
             $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-library-search="1">')
                 .append($('<i>').addClass('fas fa-magnifying-glass-chart'))
                 .append($('<span class="nav-suggest__t">').text(T('从我的库里智能找「' + q + '」', 'Search my library for “' + q + '” with AI')))
-                .append($('<span class="nav-suggest__u">').text(T('按用途匹配已收藏站点', 'Match by intent')))
+                .append($('<span class="nav-suggest__u">').text(T('按用途匹配 · 会把站点清单发给 AI 接口', 'Match by intent · sends your site list to your AI endpoint')))
+                .attr('title', T('会把站点的名称、网址、分类、标签和简介发送到你在设置里配置的 AI 接口', 'Sends each site\'s name, URL, category, tags and description to the AI endpoint configured in settings'))
                 .appendTo($frag);
         }
         if (!list.length && aiFindAvailable()) {

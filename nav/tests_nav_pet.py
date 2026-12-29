@@ -2282,6 +2282,9 @@ class NavPetWeatherLazyLoadTests(TestCase):
                      'window.navLoadPetWeather(function() {',
                      'window.NavPetWxShow', 'window.NavPetWxCardSync'):
             self.assertIn(frag, wx, frag)
+        # resize 防抖定时器和 60s 轮询一样,pagehide 时要一起清掉(2026-12-28)
+        self.assertIn('let petWxChipFitT = 0;', wx)
+        self.assertIn('clearTimeout(petWxChipFitT); petWxChipFitT = 0;', wx)
         # 底座不依赖 NavPetModules / B 桥:桌宠核心还没启动也能画胶囊、静默刷实况
         self.assertNotIn('NavPetModules', wx)
 

@@ -5,6 +5,7 @@ AI 分类与标签建议、添加站点时的录入建议。
 """
 
 import json
+import time
 
 from .ai import (AiNotConfigured, build_classify_prompts, build_site_prompts, parse_classify_result)
 from unittest.mock import patch
@@ -1760,13 +1761,107 @@ class AiSearchApiTests(TestCase):
         self.assertIn('AI 这次没能完成站内查找', r.json()['message'])
 
 
+class AiActionCooldownTests(TestCase):
+    """2026-12-28:语义找站/录入推荐/生成候选加服务端短冷却(3 秒),防误连点或脚本空转烧上游配额。"""
+
+    def setUp(self):
+        from .models import NavRateLimit
+        NavRateLimit.objects.filter(key__startswith='ai:').delete()
+        self.cfg = NavAiConfig.get_solo()
+        self.cfg.base_url, self.cfg.model, self.cfg.api_key = 'http://127.0.0.1:9999/v1', 'test-model', 'k'
+        self.cfg.save()
+        self.site = NavSite.objects.create(name='Remove.bg', url='https://remove.bg',
+                                           category='设计', description='在线抠图')
+
+    def _post(self, name, payload):
+        return self.client.post(reverse(name), data=json.dumps(payload),
+                                content_type='application/json')
+
+    def test_search_cooldown_blocks_second_call_then_recovers(self):
+        from .models import NavRateLimit
+        with patch('nav.views_nav_ai.ai_pipeline.search_sites', return_value=[]) as m:
+            first = self._post('api_nav_ai_search', {'query': '抠图'})
+            second = self._post('api_nav_ai_search', {'query': '去背景'})
+        self.assertEqual(200, first.status_code)
+        self.assertEqual(429, second.status_code)
+        body = second.json()
+        self.assertEqual('ai_cooldown', body['code'])
+        self.assertIn('秒后再试', body['message'])
+        self.assertGreaterEqual(body['retry_after'], 1)
+        self.assertEqual(1, m.call_count)          # 被冷却挡住的那次不能打到上游
+        row = NavRateLimit.objects.get(key='ai:search')
+        self.assertEqual(1, len(row.hits))
+        row.hits = [time.time() - 60]
+        row.save(update_fields=['hits'])
+        with patch('nav.views_nav_ai.ai_pipeline.search_sites', return_value=[]):
+            third = self._post('api_nav_ai_search', {'query': '抠图'})
+        self.assertEqual(200, third.status_code)
+
+    def test_invalid_request_does_not_consume_cooldown(self):
+        self.assertEqual(400, self._post('api_nav_ai_search', {'query': '  '}).status_code)
+        self.assertEqual(400, self._post('api_nav_ai_search', {'query': '  '}).status_code)
+        with patch('nav.views_nav_ai.ai_pipeline.search_sites', return_value=[]):
+            self.assertEqual(200, self._post('api_nav_ai_search', {'query': '抠图'}).status_code)
+
+    def test_generate_and_suggest_have_independent_cooldowns(self):
+        fake = json.dumps([{'name': '新站', 'url': 'https://newsite.com', 'description': 'x', 'subcat': ''}])
+        with patch('nav.ai.chat', return_value=fake):
+            self.assertEqual(200, self._post('api_nav_ai_generate',
+                                             {'category': '设计', 'scene': '设计素材站', 'count': 1}).status_code)
+            blocked = self._post('api_nav_ai_generate',
+                                 {'category': '设计', 'scene': '设计素材站', 'count': 1})
+        self.assertEqual(429, blocked.status_code)
+        self.assertEqual('ai_cooldown', blocked.json()['code'])
+        suggestion = {'category': '设计', 'subcat': '', 'subcat2': '', 'new_category': False,
+                      'reason': '', 'tags': [], 'icon_text': 'R', 'description': '', 'subs': [], 'alts': []}
+        with patch('nav.views_nav_ai.ai_pipeline.assist_site', return_value=suggestion) as m:
+            first = self._post('api_nav_ai_suggest', {'name': 'Remove.bg', 'url': 'https://remove.bg'})
+            second = self._post('api_nav_ai_suggest', {'name': 'Remove.bg', 'url': 'https://remove.bg'})
+        self.assertEqual(200, first.status_code)
+        self.assertEqual(429, second.status_code)
+        self.assertEqual('ai_cooldown', second.json()['code'])
+        self.assertEqual(1, m.call_count)
+
+
+class PromptTextSanitizeTests(SimpleTestCase):
+    """进提示词的站点文本要清掉控制/不可见字符并截断,避免隐形字符干扰或超长字段撑爆上下文。"""
+
+    def test_search_prompt_strips_control_and_invisible_chars(self):
+        from .ai import build_search_sites_prompts
+        _, user_prompt = build_search_sites_prompts('抠图', [{
+            'id': 1, 'name': 'A\x00B\u202e', 'url': 'https://a.example',
+            'category': '设\x07计', 'subcat': '', 'description': 'x\x00y\n\t z' + '长' * 300,
+            'tags': ['标\x01签', ''],
+        }])
+        self.assertNotIn('\x00', user_prompt)
+        self.assertNotIn('\x07', user_prompt)
+        self.assertNotIn('\u202e', user_prompt)
+        self.assertIn('[1] A B | https://a.example | 设 计', user_prompt)
+        self.assertIn('标签:标 签', user_prompt)
+        self.assertIn('简介:x y z' + '长' * 95, user_prompt)
+        self.assertNotIn('长' * 96, user_prompt)
+
+    def test_classify_and_assist_prompts_clean_description(self):
+        from .ai import build_classify_prompts, build_site_assist_prompts
+        _, cp = build_classify_prompts([{'name': 'N', 'url': 'https://n.example',
+                                         'category': '未分类', 'tags': [],
+                                         'description': '好\x00用'}], ['工具'], {}, [])
+        self.assertNotIn('\x00', cp)
+        self.assertIn('简介:好 用', cp)
+        _, ap = build_site_assist_prompts({'name': 'N', 'url': 'https://n.example',
+                                           'description': '简\x01介'}, ['工具'], {}, [], [])
+        self.assertNotIn('\x01', ap)
+        self.assertIn('简介:简 介', ap)
+
+
 class SmartSearchAndAssistUiContractTests(SimpleTestCase):
     """2026-12-26：站内语义搜索入口、AI 自动推荐、紧凑头部、智能折叠、桌宠 AI 按需加载。"""
 
     def test_ai_search_frontend_entry(self):
         js = nav_text('static/js/nav-search.js')
         for frag in ('aiLibraryAvailable', 'NAV_SITE_URLS.aiSearch', 'data-ai-library-search',
-                     'data-ai-result', 'renderAiLibraryResults', 'X-CSRFToken'):
+                     'data-ai-result', 'renderAiLibraryResults', 'X-CSRFToken',
+                     '会把站点清单发给 AI 接口', '会把站点的名称、网址、分类、标签和简介发送到'):
             self.assertIn(frag, js, frag)
 
     def test_ai_assist_description_and_auto_trigger(self):

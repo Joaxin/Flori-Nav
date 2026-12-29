@@ -569,8 +569,8 @@ jQuery(function ($) {
         document.addEventListener('keydown', function(e) {
             if (/^(ArrowUp|ArrowDown|PageUp|PageDown|Home|End| )$/.test(e.key)) clearPendingJump();
         });
+        // 跳转只临时展开祖先，不写回 navCollapsed 折叠偏好（与胶囊/二级筛选的临时展开同口径）。
         function revealAncestors(el) {
-            const expanded = [];
             let node = el ? el.parentElement : null;
             while (node) {
                 if (node.matches && node.matches('[data-collapse-id]') && node.classList.contains('is-collapsed')) {
@@ -581,16 +581,8 @@ jQuery(function ($) {
                         if (cheve) cheve.classList.remove('rot');
                         head.setAttribute('aria-expanded', 'true');
                     }
-                    expanded.push(String(node.getAttribute('data-collapse-id')));
                 }
                 node = node.parentElement;
-            }
-            if (expanded.length) {
-                try {
-                    const set = new Set(JSON.parse(window.navStorageGet('navCollapsed') || '[]'));
-                    expanded.forEach(function(id) { set.delete(id); });
-                    try { localStorage.setItem('navCollapsed', JSON.stringify(Array.from(set))); } catch (e) {}
-                } catch (e) {}
             }
         }
         function clearSubFilter() {
@@ -627,7 +619,14 @@ jQuery(function ($) {
             clearSubFilter();
             revealAncestors(target);
             const bridge = window.NavSitesBridge || {};
-            if (typeof bridge.tocCloseDrawer === 'function') bridge.tocCloseDrawer();
+            const hub = document.querySelector('.nav-hub');
+            const main = document.querySelector('.nav-main');
+            let closingPush = false;
+            // ≥992 是推开式抽屉，点目录不收起，免得打断连续浏览（与 nav-sites.js 里的收起条件一致）。
+            if (window.innerWidth < 992 && typeof bridge.tocCloseDrawer === 'function') {
+                closingPush = !!(hub && main && hub.classList.contains('toc-drawer') && hub.classList.contains('toc-open'));
+                bridge.tocCloseDrawer();
+            }
             const willCloseMobile = closeMobileToc();
             const jump = function() {
                 requestAnimationFrame(function() { scrollToTarget(target, href); });
@@ -635,6 +634,28 @@ jQuery(function ($) {
             jump();
             // 抽屉收起时 Bootstrap 才解锁 body;落下后再补跳一次,防止第一次被滚动锁吃掉。
             if (willCloseMobile) toc.addEventListener('hidden.bs.offcanvas', jump, { once: true });
+            // 窄桌面收抽屉时 .nav-main 的 margin-left 有 .22s 过渡，重排后落点会偏：过渡结束再对齐一次。
+            if (closingPush && main) {
+                let aligned = false;
+                const p0 = pendingJump;
+                const realign = function() {
+                    if (aligned) return;
+                    aligned = true;
+                    main.removeEventListener('transitionend', onEnd);
+                    clearTimeout(timer);
+                    if (p0 && pendingJump !== p0) return;   // 用户滚动了或又点了别处，不抢滚动
+                    requestAnimationFrame(function() {
+                        if (p0 && pendingJump !== p0) return;
+                        const t = p0 ? resolvePendingTarget(p0) : target;
+                        if (t) scrollToTarget(t, p0 ? p0.href : href);
+                    });
+                };
+                const onEnd = function(e) {
+                    if (e.target === main && e.propertyName === 'margin-left') realign();
+                };
+                main.addEventListener('transitionend', onEnd);
+                const timer = setTimeout(realign, 320);
+            }
         }
         document.addEventListener('click', function(e) {
             const a = e.target && e.target.closest ? e.target.closest('#navToc .toc-scroll a[href^="#"]') : null;

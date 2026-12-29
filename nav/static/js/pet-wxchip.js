@@ -288,16 +288,16 @@
             .catch(function() {});
     }
     let petWxChipTimer = 0;
+    let petWxChipFitT = 0;
     function petWxChipInit() {
         const form = document.querySelector('#navWebSearch');
         if (!form) return;
         petWxChipRender();
         petWxChipCheck();
         window.navWxChipApply = function() { petWxChipRender(); petWxChipCheck(); };
-        let fitT = 0;
         window.addEventListener('resize', function() {
-            clearTimeout(fitT);
-            fitT = setTimeout(petWxChipFit, 120);
+            clearTimeout(petWxChipFitT);
+            petWxChipFitT = setTimeout(petWxChipFit, 120);
         });
         document.addEventListener('visibilitychange', function() {
             if (!document.hidden) petWxChipCheck();
@@ -305,7 +305,10 @@
         // 页面常开:每分钟轻量看一眼,快照超过 30 分钟就后台静默刷新,换了城市也能跟着重画
         petWxChipTimer = setInterval(function() { if (!document.hidden) petWxChipCheck(); }, 60000);
         window.addEventListener('pagehide', function(ev) {
-            if (!ev.persisted) { clearInterval(petWxChipTimer); petWxChipTimer = 0; }
+            if (!ev.persisted) {
+                clearInterval(petWxChipTimer); petWxChipTimer = 0;
+                clearTimeout(petWxChipFitT); petWxChipFitT = 0;
+            }
         });
     }
     // ===== 命令面板注册(2026-12-18 P9):Ctrl+K 搜「天气」直接开天气卡片 =====

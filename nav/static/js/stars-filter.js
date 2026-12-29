@@ -1145,8 +1145,9 @@ jQuery(function ($) {
             }
             return;
         }
-        const willExpand = s.has(id) ? true : $w.hasClass('is-collapsed');
-        if (s.has(id)) s.delete(id); else s.add(id);
+        // 以 DOM 当前显隐为准:目录跳转临时展开后 navCollapsed 里可能还留着 id,按 DOM 判才不会点一下反而折上
+        const willExpand = $w.hasClass('is-collapsed');
+        if (willExpand) s.delete(id); else s.add(id);
         $w.toggleClass('is-collapsed');
         $(this).children('.cheve').toggleClass('rot');
         if ($w.hasClass('nav-cat')) {

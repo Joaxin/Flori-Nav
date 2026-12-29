@@ -596,9 +596,14 @@ $(function() {
         let base;
         if (cur) {
             const prev = main.style.marginLeft;
+            const prevTrans = main.style.transition;
+            // 主区 margin 带 .22s 过渡：清零前先关过渡并落一次布局，否则量到的是过渡起点，抽屉开着时 resize/换宽度档会把推开量算成 0。
+            main.style.transition = 'none';
             main.style.marginLeft = '0px';
             base = main.getBoundingClientRect().left;
             main.style.marginLeft = prev;
+            main.getBoundingClientRect();   // 先落稳还原后的布局再恢复过渡，免得出现 0→推开量 的回弹
+            main.style.transition = prevTrans;
         } else {
             base = main.getBoundingClientRect().left;
         }
@@ -1434,6 +1439,9 @@ $(function() {
         document.documentElement.style.setProperty('--nav-wrap-w',
             w === 'default' ? '1400px' : (w === '100' ? '100%' : w + '%'));
         document.documentElement.setAttribute('data-nav-wrap', 'w' + w);
+        // 宽度档会 zoom 目录，推开量与抽屉起点得跟着重新量
+        tocSyncTop();
+        tocSyncPush();
     }
     $('#setPageWidth').val(window.navStorageGet('navPageWidth') || 'default');
     $('#setPageWidth').on('change', function() {

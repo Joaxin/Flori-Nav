@@ -14,7 +14,7 @@ from .ai import (  # noqa: E402  置于模块底部导入区之后,保持依赖�
     adapt_payload_after_400, response_error_text, response_has_hard_quota,
     retry_after_seconds, retry_delay_for_response,
 )
-from .models import NavSite, NavCategory, NavAiConfig, NavAiCallLog, NavAiEndpoint
+from .models import NavSite, NavCategory, NavAiConfig, NavAiCallLog, NavAiEndpoint, NavRateLimit
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from django.db import IntegrityError, transaction
 from django.http import JsonResponse
@@ -22,9 +22,56 @@ from django.utils import timezone
 from urllib.parse import urlparse
 import requests
 import time
+import math
 
 # 探测模型遇到队列忙 429/5xx 时的单次退避秒数;测试里会 patch 成 0 以免空等。
 AI_PROBE_RETRY_DELAY = 0.4
+
+# 同一种 AI 动作的最小间隔(秒):语义找站/录入推荐/生成候选都是点一次就打一次上游,防误连点和脚本空转烧配额。
+# 批量分类会由前端自动逐批连发,不在此列。计数落 NavRateLimit 多实例共用。
+NAV_AI_COOLDOWN_SECONDS = 3
+_AI_COOLDOWN_MEM = {}
+
+
+def _ai_cooldown_hit(action, seconds=None):
+    """同一 AI 动作在冷却窗口内返回还需等待的秒数(拒绝本次);放行返回 0 并记下时间。
+    NavRateLimit 行锁保证多实例并发双击只放行一次;库不可用时退回进程内计时,不把功能挡死。"""
+    seconds = NAV_AI_COOLDOWN_SECONDS if seconds is None else seconds
+    key = 'ai:' + str(action)
+    now = time.time()
+    try:
+        with transaction.atomic():
+            NavRateLimit.objects.get_or_create(key=key, defaults={'hits': []})
+            row = NavRateLimit.objects.select_for_update().get(key=key)
+            raw = row.hits if isinstance(row.hits, list) else []
+            last = 0.0
+            for x in raw:
+                try:
+                    last = max(last, float(x))
+                except (TypeError, ValueError):
+                    continue
+            wait = seconds - (now - last)
+            if last and wait > 0:
+                return max(1, int(math.ceil(wait)))
+            row.hits = [now]
+            row.save(update_fields=['hits', 'updated_at'])
+            return 0
+    except Exception:
+        last = _AI_COOLDOWN_MEM.get(key, 0.0)
+        wait = seconds - (now - last)
+        if last and wait > 0:
+            return max(1, int(math.ceil(wait)))
+        _AI_COOLDOWN_MEM[key] = now
+        return 0
+
+
+def _ai_cooldown_response(action):
+    wait = _ai_cooldown_hit(action)
+    if not wait:
+        return None
+    return JsonResponse({'status': 'error', 'code': 'ai_cooldown',
+                         'message': '操作太频繁,请 %d 秒后再试' % wait,
+                         'retry_after': wait}, status=429)
 
 
 def _nav_ai_error_response(exc):
@@ -413,6 +460,9 @@ def api_nav_ai_generate(request):
                     .values('name', 'url'))[:50]
     sub_options = list(NavSite.objects.filter(category=category).exclude(subcat='')
                        .values_list('subcat', flat=True).distinct().order_by('subcat'))[:30]
+    cool = _ai_cooldown_response('generate')
+    if cool:
+        return cool
     try:
         meta = {}
         drafts = ai_pipeline.generate_site_drafts(
@@ -785,6 +835,9 @@ def api_nav_ai_suggest(request):
     tags = _nav_classify_tag_vocab()[:60]
     icon_used = list(NavSite.objects.filter(archived_at__isnull=True).exclude(icon_text='')
                      .values_list('icon_text', flat=True)[:80])
+    cool = _ai_cooldown_response('suggest')
+    if cool:
+        return cool
     try:
         suggestion = ai_pipeline.assist_site({'name': name, 'url': url, 'description': desc},
                                              list(catalog), catalog, tags, icon_used,
@@ -818,6 +871,9 @@ def api_nav_ai_search(request):
                  .values('id', 'name', 'url', 'category', 'subcat', 'description', 'tags')[:400])
     if not sites:
         return JsonResponse({'status': 'ok', 'query': query, 'results': []})
+    cool = _ai_cooldown_response('search')
+    if cool:
+        return cool
     try:
         picks = ai_pipeline.search_sites(query, sites)
     except AiNotConfigured as exc:

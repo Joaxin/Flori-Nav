@@ -384,6 +384,12 @@ SYSTEM_PROMPT = (
 )
 
 
+def _prompt_text(value, limit):
+    """进提示词的用户文本:控制字符抹成空格、折叠空白并截断,避免隐形字符或超长字段干扰模型。"""
+    text = re.sub('[\x00-\x1f\x7f\u200b-\u200f\u202a-\u202e\u2060\ufeff]+', ' ', str(value or ''))
+    return re.sub(r'\s+', ' ', text).strip()[:limit]
+
+
 def build_site_prompts(scene, category_name, sub_name='', count=8, existing_sites=None,
                        sub_options=None):
     """构造推荐网站的 (system, user) 提示词。
@@ -503,14 +509,14 @@ def build_classify_prompts(items, categories, subs_map=None, tags=None, max_subs
     tag_line = '、'.join(vocab) or '(暂无)'
     rows = []
     for i, it in enumerate(items, 1):
-        name = str(it.get('name') or '').strip()[:60]
-        url = str(it.get('url') or '').strip()[:120]
-        cur = str(it.get('category') or '').strip()[:30] or '(未分类)'
-        old_tags = '、'.join(str(t).strip() for t in (it.get('tags') or [])
-                             if str(t).strip()) or '无'
+        name = _prompt_text(it.get('name'), 60)
+        url = _prompt_text(it.get('url'), 120)
+        cur = _prompt_text(it.get('category'), 30) or '(未分类)'
+        old_tags = '、'.join(_prompt_text(t, 20) for t in (it.get('tags') or [])
+                             if _prompt_text(t, 20)) or '无'
         # 简介是判"这个站干什么用的"最直接的证据(2026-11-19):只给名字和网址时,
         # 模型容易按名字里的字猜分类(比如把「豆包」归到食品);库里已有的简介免费拿来用
-        desc = str(it.get('description') or '').strip()[:80] or '无'
+        desc = _prompt_text(it.get('description'), 80) or '无'
         rows.append(f'{i} | {name} | {url} | 现分类:{cur} | 现标签:{old_tags} | 简介:{desc}')
     user_prompt = (
         f'可用的大类(优先复用):{cat_line}\n'
@@ -635,9 +641,9 @@ def build_site_assist_prompts(site, categories, subs_map=None, tags=None, icon_u
     tag_line = '、'.join([v for v in vocab if v][:60]) or '(暂无)'
     icons = [str(i).strip() for i in (icon_used or []) if str(i).strip()][:80]
     icon_line = '、'.join(icons) or '(暂无)'
-    name = str(site.get('name') or '').strip()[:60] or '(未填)'
-    url = str(site.get('url') or '').strip()[:120] or '(未填)'
-    desc = str(site.get('description') or '').strip()[:90] or '(未填)'
+    name = _prompt_text(site.get('name'), 60) or '(未填)'
+    url = _prompt_text(site.get('url'), 120) or '(未填)'
+    desc = _prompt_text(site.get('description'), 90) or '(未填)'
     asks = ['分类(大类/二级/三级)', '标签', '图标文字', '简介']
     if want_subs:
         asks.append('子网页')
@@ -749,13 +755,13 @@ def build_search_sites_prompts(query, sites):
         sid = s.get('id')
         if sid is None:
             continue
-        name = str(s.get('name') or '').strip()[:60]
-        url = str(s.get('url') or '').strip()[:120]
-        cat = str(s.get('category') or '').strip()[:40]
-        sub = str(s.get('subcat') or '').strip()[:40]
+        name = _prompt_text(s.get('name'), 60)
+        url = _prompt_text(s.get('url'), 120)
+        cat = _prompt_text(s.get('category'), 40)
+        sub = _prompt_text(s.get('subcat'), 40)
         tags = s.get('tags') if isinstance(s.get('tags'), list) else []
-        tag_text = '、'.join(str(t).strip()[:20] for t in tags[:8] if str(t).strip())
-        desc = re.sub(r'\s+', ' ', str(s.get('description') or '')).strip()[:100]
+        tag_text = '、'.join(_prompt_text(t, 20) for t in tags[:8] if _prompt_text(t, 20))
+        desc = _prompt_text(s.get('description'), 100)
         parts = [f'[{sid}] {name} | {url} | {cat}' + (f' / {sub}' if sub else '')]
         if tag_text:
             parts.append('标签:' + tag_text)
