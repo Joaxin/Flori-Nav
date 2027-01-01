@@ -4,12 +4,13 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import owner_only, _nav_payload, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _save_category_order, _seed_nav_sites, _site_defaults, logger
+from .views_nav_base import owner_only, _json_body, _nav_payload, _nav_real_description, _normalize_nav_url, _parse_category_order_items, _save_category_order, _seed_nav_sites, _site_defaults, logger
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_tools import _nav_tool_sanitize_text
 
 from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavTombstone
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
+from . import import_clean
 from django.db import transaction
 from django.http import HttpResponse, JsonResponse
 from html import escape as _html_escape
@@ -371,3 +372,25 @@ def nav_reset(request):
         schedule_snapshot_refresh()
     return JsonResponse({'status': 'ok', 'seeded': count, 'total': NavSite.objects.count()})
 
+
+
+NAV_IMPORT_CLEAN_MAX = 5000   # 一次清洗最多处理多少条（2154 条 Firefox 收藏夹绰绰有余）
+
+
+@require_POST
+@owner_only
+def api_nav_import_clean(request):
+    """批量导入自动清洗（2026-12-31）：去噪标题 / 补 ≤20 字简介 / 对齐库内三级分类。
+
+    只做纯数据清洗，不写库；浏览器书签导入预览拿到结果后再走原来的分批 nav_import。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    raw_items = data.get('items')
+    if not isinstance(raw_items, list) or not raw_items:
+        return JsonResponse({'status': 'error', 'message': 'items 须为非空数组'}, status=400)
+    overflow = max(0, len(raw_items) - NAV_IMPORT_CLEAN_MAX)
+    cleaned, stats = import_clean.clean_import_items(raw_items, limit=NAV_IMPORT_CLEAN_MAX)
+    return JsonResponse({'status': 'ok', 'items': cleaned, 'stats': stats,
+                         'truncated': overflow},
+                        json_dumps_params={'ensure_ascii': False})

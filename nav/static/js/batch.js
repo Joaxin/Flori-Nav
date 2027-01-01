@@ -4,8 +4,23 @@
 jQuery(function ($) {
     'use strict';
     // 动态文案统一走词条表:切英文后批量条/提示不再是中文(2026-11-26)
-    function T(zh) {
-        return (window.NavI18n && typeof window.NavI18n.t === 'function') ? window.NavI18n.t(zh) : zh;
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
     }
     const BATCH_URLS = (function () {
         try { return JSON.parse(document.getElementById('navBatchUrls').textContent) || {}; } catch (e) { return {}; }
@@ -23,7 +38,7 @@ jQuery(function ($) {
             const cb = document.createElement('input');
             cb.type = 'checkbox';
             cb.className = 'site-bulk-check';
-            cb.setAttribute('aria-label', T('选择站点'));
+            cb.setAttribute('aria-label', T('tip.select-site', null, '选择站点'));
             box.prepend(cb);
         });
     }
@@ -49,7 +64,7 @@ jQuery(function ($) {
         if (btn) {
             btn.classList.toggle('active', bulkMode);
             btn.setAttribute('aria-pressed', bulkMode ? 'true' : 'false');
-            btn.setAttribute('aria-label', bulkMode ? T('退出多选模式') : T('批量选择'));
+            btn.setAttribute('aria-label', bulkMode ? T('tip.exit-multi-select', null, '退出多选模式') : T('tip.multi-select-2', null, '批量选择'));
         }
         if (bulkMode) { ensureCheckboxes(); syncCheckboxes(); } else { msClear(); }
         msBarRender();
@@ -59,7 +74,7 @@ jQuery(function ($) {
     function postBatch(payload) {
         // csrf 必须经 window 现取 + 判存；取不到就直接报错，避免发注定 403 的请求。
         if (typeof window.navCsrf !== 'function') {
-            if (window.navToast) { window.navToast(T('页面脚本没加载完,请刷新后重试')); }
+            if (window.navToast) { window.navToast(T('tip.page-scripts-not-loade', null, '页面脚本没加载完,请刷新后重试')); }
             return Promise.reject(new Error('navCsrf unavailable'));
         }
         return window.navFetchTimeout(BATCH_URLS.batch, {
@@ -92,40 +107,40 @@ jQuery(function ($) {
         try { subs = JSON.parse(document.getElementById('navCatSubs').textContent) || {}; } catch (e) {}
         const selCat = msBar.querySelector('#navMsCat');
         const curCat = selCat ? selCat.value : '';
-        msBar.innerHTML = '<b class="small" id="navBulkCount" data-bulk-count>' + T('已选 {n} 项').replace('{n}', String(n)) + '</b>' +
-            '<button class="btn btn-sm btn-primary" id="navMsGoOpen" data-bulk-act="open">' + T('打开') + '</button>' +
-            '<button class="btn btn-sm btn-outline-primary" id="navMsGoStar" data-bulk-act="star">' + T('收藏') + '</button>' +
-            '<button class="btn btn-sm btn-outline-danger" id="navMsGoDel" data-bulk-act="del">' + T('删除') + '</button>' +
-            '<button class="btn btn-sm btn-outline-secondary" id="navMsMoreBtn" aria-expanded="' + (msMoreOpen ? 'true' : 'false') + '" title="' + T('其余批量动作:复制链接 / 全选 / 换分类 / 加标签 / 休眠') + '">' +
-                T('更多') + '<i class="fas fa-chevron-' + (msMoreOpen ? 'down' : 'up') + ' ms-1" style="font-size:.7em"></i></button>' +
-            '<button class="btn btn-sm btn-outline-secondary" id="navMsCancel" data-bulk-act="exit" data-bulk-exit>' + T('退出') + '</button>' +
+        msBar.innerHTML = '<b class="small" id="navBulkCount" data-bulk-count>' + T('tip.n-selected', { n: n }, '已选 {n} 项') + '</b>' +
+            '<button class="btn btn-sm btn-primary" id="navMsGoOpen" data-bulk-act="open">' + T('tip.open', null, '打开') + '</button>' +
+            '<button class="btn btn-sm btn-outline-primary" id="navMsGoStar" data-bulk-act="star">' + T('tip.star', null, '收藏') + '</button>' +
+            '<button class="btn btn-sm btn-outline-danger" id="navMsGoDel" data-bulk-act="del">' + T('card.delete', null, '删除') + '</button>' +
+            '<button class="btn btn-sm btn-outline-secondary" id="navMsMoreBtn" aria-expanded="' + (msMoreOpen ? 'true' : 'false') + '" title="' + T('tip.more-batch-actions-cop', null, '其余批量动作:复制链接 / 全选 / 换分类 / 加标签 / 休眠') + '">' +
+                T('quick.more', null, '更多') + '<i class="fas fa-chevron-' + (msMoreOpen ? 'down' : 'up') + ' ms-1" style="font-size:.7em"></i></button>' +
+            '<button class="btn btn-sm btn-outline-secondary" id="navMsCancel" data-bulk-act="exit" data-bulk-exit>' + T('tip.exit', null, '退出') + '</button>' +
             // 2026-11-19 二级收纳:常用(打开/收藏/删除/退出)外露,其余收进浮层,免得 10 个按钮挤成一条
             '<div class="ms-more-panel' + (msMoreOpen ? '' : ' d-none') + '" id="navMsMore">' +
                 '<div class="ms-more-row">' +
-                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoCopy" data-bulk-act="copy">' + T('复制链接') + '</button>' +
-                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoAll" data-bulk-act="all">' + T('全选当前可见') + '</button>' +
+                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoCopy" data-bulk-act="copy">' + T('tip.copy-link', null, '复制链接') + '</button>' +
+                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoAll" data-bulk-act="all">' + T('tip.select-all-visible', null, '全选当前可见') + '</button>' +
                 '</div>' +
                 '<div class="ms-more-row">' +
                     '<select id="navMsCat" class="form-select form-select-sm" style="width:auto">' +
-                        '<option value="">' + T('换分类到…') + '</option>' +
+                        '<option value="">' + T('tip.move-to-category', null, '换分类到…') + '</option>' +
                         cats.map(c => '<option' + (c === curCat ? ' selected' : '') + '>' + c + '</option>').join('') +
                     '</select>' +
-                    '<select id="navMsSub" class="form-select form-select-sm" style="width:auto"><option value="">' + T('(清空小分类)') + '</option></select>' +
-                    '<button class="btn btn-sm btn-outline-primary" id="navMsGoCat" data-bulk-act="cat">' + T('换分类') + '</button>' +
+                    '<select id="navMsSub" class="form-select form-select-sm" style="width:auto"><option value="">' + T('tip.clear-subcategory', null, '(清空小分类)') + '</option></select>' +
+                    '<button class="btn btn-sm btn-outline-primary" id="navMsGoCat" data-bulk-act="cat">' + T('card.change-category', null, '换分类') + '</button>' +
                 '</div>' +
                 '<div class="ms-more-row">' +
-                    '<input id="navMsTags" class="form-control form-control-sm" style="width:150px" placeholder="' + T('追加标签,逗号分隔') + '">' +
-                    '<button class="btn btn-sm btn-outline-primary" id="navMsGoTags" data-bulk-act="tags">' + T('加标签') + '</button>' +
+                    '<input id="navMsTags" class="form-control form-control-sm" style="width:150px" placeholder="' + T('tip.tags-comma-separated', null, '追加标签,逗号分隔') + '">' +
+                    '<button class="btn btn-sm btn-outline-primary" id="navMsGoTags" data-bulk-act="tags">' + T('tip.add-tags', null, '加标签') + '</button>' +
                 '</div>' +
                 '<div class="ms-more-row">' +
-                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoArch" data-bulk-act="arch" title="' + T('收起来,不进分类;数据一条不动,体检篮 → 保养 页下方可唤醒') + '"><i class="fas fa-moon me-1"></i>' + T('休眠') + '</button>' +
+                    '<button class="btn btn-sm btn-outline-secondary" id="navMsGoArch" data-bulk-act="arch" title="' + T('tip.hide-from-categories-d', null, '收起来,不进分类;数据一条不动,体检篮 → 保养 页下方可唤醒') + '"><i class="fas fa-moon me-1"></i>' + T('menu.dormant', null, '休眠') + '</button>' +
                 '</div>' +
             '</div>';
         msBar.style.display = 'flex';
         function syncSubs() {
             const cat = msBar.querySelector('#navMsCat').value;
             const sub = msBar.querySelector('#navMsSub');
-            sub.innerHTML = '<option value="">' + T('(清空小分类)') + '</option>' +
+            sub.innerHTML = '<option value="">' + T('tip.clear-subcategory', null, '(清空小分类)') + '</option>' +
                 (subs[cat] || []).map(s => '<option>' + escAttr(s) + '</option>').join('');
         }
         msBar.querySelector('#navMsCat').addEventListener('change', syncSubs);
@@ -143,12 +158,12 @@ jQuery(function ($) {
         msBar.querySelector('#navMsGoAll').addEventListener('click', selectVisible);
         msBar.querySelector('#navMsGoCat').addEventListener('click', function () {
             const cat = msBar.querySelector('#navMsCat').value;
-            if (!cat) { showToast(T('先选目标大类')); return; }
+            if (!cat) { showToast(T('tip.pick-a-target-category', null, '先选目标大类')); return; }
             runBatch({action: 'category', ids: selIds(), category: cat, subcat: msBar.querySelector('#navMsSub').value});
         });
         msBar.querySelector('#navMsGoTags').addEventListener('click', function () {
             const tags = (msBar.querySelector('#navMsTags').value || '').split(/[,，]/).map(t => t.trim()).filter(Boolean);
-            if (!tags.length) { showToast(T('先填标签')); return; }
+            if (!tags.length) { showToast(T('tip.enter-tags-first', null, '先填标签')); return; }
             runBatch({action: 'tags', ids: selIds(), tags: tags});
         });
         msBar.querySelector('#navMsGoArch').addEventListener('click', function () {
@@ -181,7 +196,7 @@ jQuery(function ($) {
         selectedLinks().forEach(function (item) {
             window.open(item.url, '_blank', 'noopener');
         });
-        showToast(T('已打开 {n} 个站点').replace('{n}', String(sel.size)));
+        showToast(T('tip.opened-n-sites', { n: sel.size }, '已打开 {n} 个站点'));
     }
     function starSelected() {
         const urls = selectedLinks().map(function (x) { return x.url; });
@@ -190,14 +205,14 @@ jQuery(function ($) {
         if (typeof window.navLsSet === 'function') window.navLsSet('navStars', merged);
         if (typeof window.syncStarButtons === 'function') window.syncStarButtons();
         if (typeof window.renderNavStars === 'function') window.renderNavStars();
-        showToast(T('已收藏 {n} 个站点').replace('{n}', String(urls.length)));
+        showToast(T('tip.starred-n-sites', { n: urls.length }, '已收藏 {n} 个站点'));
     }
     function copySelectedLinks() {
         const text = selectedLinks().map(function (x) {
             return x.name ? x.name + ' - ' + x.url : x.url;
         }).join('\n');
-        if (!text) { showToast(T('先选择站点')); return; }
-        const done = function () { showToast(T('已复制 {n} 条链接').replace('{n}', String(sel.size))); };
+        if (!text) { showToast(T('tip.select-a-site-first', null, '先选择站点')); return; }
+        const done = function () { showToast(T('tip.copied-n-links', { n: sel.size }, '已复制 {n} 条链接')); };
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(done).catch(function () { fallbackCopy(text); done(); });
         } else {
@@ -229,7 +244,7 @@ jQuery(function ($) {
     }
     function runBatch(payload) {
         postBatch(payload).then(function (d) {
-            if (d.status !== 'ok') { showToast(d.message || T('批量操作失败')); return; }
+            if (d.status !== 'ok') { showToast(d.message || T('tip.batch-action-failed', null, '批量操作失败')); return; }
             if (payload.action === 'delete') {
                 // 卡片当场摘下、撤销原地放回，复用单条删除的 navCardTake/PutBack，不再整页刷新。
                 const cards = Array.from(sel).filter(function (c) {
@@ -244,9 +259,9 @@ jQuery(function ($) {
                     return { rec: window.navCardTake(c), url: c.getAttribute('data-url') || '' };
                 }).filter(function (item) { return item && item.rec; });
 
-                showToast(T('已删除 {n} 个站点').replace('{n}', String(d.deleted)), {
+                showToast(T('tip.deleted-n-sites', { n: d.deleted }, '已删除 {n} 个站点'), {
                     ms: 8500,
-                    label: T('全部撤销'),
+                    label: T('tip.undo-all', null, '全部撤销'),
                     fn: function () {
                         if (!recs.length || typeof window.navCardPutBack !== 'function' ||
                             typeof window.navCsrf !== 'function') {
@@ -274,7 +289,7 @@ jQuery(function ($) {
                                 if (!hit || !hit.ok || !window.navCardPutBack(item.rec, hit.id)) failed++;
                             });
                             if (failed) { location.reload(); return; }
-                            showToast(T('已恢复 {n} 个站点').replace('{n}', String(recs.length)));
+                            showToast(T('tip.restored-n-sites', { n: recs.length }, '已恢复 {n} 个站点'));
                         });
                     }
                 });
@@ -283,12 +298,12 @@ jQuery(function ($) {
             }
             if (payload.action === 'archive') {
                 // 休眠不删数据,所以不必等刷新:卡片当场收起,唤醒在「保养」下方(那里要刷新才回分类)
-                showToast(T('已休眠 {n} 个站点(名称/网址/星标/体检记录都没动,体检篮 → 保养 页下方可唤醒)').replace('{n}', String(d.updated)));
+                showToast(T('tip.dormant-n-sites-name-u', { n: d.updated }, '已休眠 {n} 个站点(名称/网址/星标/体检记录都没动,体检篮 → 保养 页下方可唤醒)'));
                 sel.forEach(el => el.remove());
                 msClear();
                 return;
             }
-            showToast(payload.action === 'category' ? T('已换分类 {n} 个').replace('{n}', String(d.updated)) : T('已加标签 {n} 个').replace('{n}', String(d.updated)));
+            showToast(payload.action === 'category' ? T('tip.moved-n-sites', { n: d.updated }, '已换分类 {n} 个') : T('tip.tagged-n-sites', { n: d.updated }, '已加标签 {n} 个'));
             // 2026-12-13:换分类不再等 700ms 整页刷新。逐张向 site-card 要新卡片,原地换掉;
             // 超过 30 张就不逐个重绘了(50 次请求的代价大于一次刷新),退回收拾完再刷新。
             if (payload.action === 'category' && typeof window.navRefreshCard === 'function' && sel.size && sel.size <= 30) {
@@ -302,7 +317,7 @@ jQuery(function ($) {
             }
             msClear();
             setTimeout(() => location.reload(), 700);
-        }).catch(function () { showToast(T('批量操作失败')); });
+        }).catch(function () { showToast(T('tip.batch-action-failed', null, '批量操作失败')); });
     }
     // 多选模式下点卡片即选中;Ctrl/Cmd 点卡片仍是备用多选(capture 阶段拦下,不让打开会话)
     document.addEventListener('click', function (e) {

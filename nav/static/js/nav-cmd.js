@@ -3,6 +3,25 @@
 (function () {
     'use strict';
 
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) {}
+        return i18nApply(zh, vars);
+    }
+
     var MAX_SITES = 8;
     var pal = null, input = null, list = null, open = false;
     var rows = [];              // [{kind, cmd?, url?, name?, label?}]
@@ -20,38 +39,108 @@
     }
     function pinyinEligible(w) {
         return window.navPinyinInitialEligible ? window.navPinyinInitialEligible(w)
-            : /^[a-z0-9]+$/.test(w) && w.length >= 3;
+            : /^[a-z0-9]+$/.test(w) && w.length >= 2;
     }
-    // 与 stars-filter.js / nav-search.js 同口径:小写、多词 AND;首字母只在开关打开且 ≥3 字母时参与
-    function hits(hay, initial, words) {
-        var on = pinyinOn();
-        for (var i = 0; i < words.length; i++) {
-            var w = words[i];
-            if (hay.indexOf(w) < 0 && !(on && pinyinEligible(w) && initial && initial.indexOf(w) >= 0)) return false;
+    function openModalById(id) {
+        var t = document.querySelector('[data-bs-target="#' + id + '"]');
+        if (t) { t.click(); return; }
+        var m = document.getElementById(id);
+        if (m && window.bootstrap && bootstrap.Modal) bootstrap.Modal.getOrCreateInstance(m).show();
+    }
+    function nextTheme() {
+        var order = ['default', 'paper', 'ink', 'study', 'aurora'];
+        var cur = document.body.getAttribute('data-nav-theme') || 'default';
+        var next = order[(order.indexOf(cur) + 1 + order.length) % order.length];
+        if (window.navApplyTheme) window.navApplyTheme(next);
+    }
+    function nextColorMode() {
+        var modes = ['auto', 'light', 'dark'];
+        var cur = window.navStorageGet('navColorMode') || 'auto';
+        if (modes.indexOf(cur) < 0) cur = 'auto';
+        var next = modes[(modes.indexOf(cur) + 1) % modes.length];
+        if (window.navSetColorMode) window.navSetColorMode(next);
+        else {
+            var b = document.querySelector('#navColorModeGroup [data-nav-color-mode="' + next + '"]');
+            if (b) b.click();
         }
-        return true;
+    }
+    function nextLayout() {
+        var order = ['card', 'icon', 'list', 'mag', 'min', 'cols'];
+        var active = document.querySelector('#navQuickLayoutGroup .btn.active');
+        var cur = active ? active.getAttribute('data-layout') : 'card';
+        var next = order[(order.indexOf(cur) + 1 + order.length) % order.length];
+        var btn = document.querySelector('#navQuickLayoutGroup [data-layout="' + next + '"]');
+        if (btn) btn.click();
+    }
+    function randomRoam() {
+        var idx = window.navFilterIndex && window.navFilterIndex();
+        var pool = (idx && idx.items) || [];
+        var visible = pool.filter(function (it) { return it.el && it.el.style.display !== 'none'; });
+        var arr = visible.length ? visible : pool;
+        if (!arr.length) return;
+        var it = arr[Math.floor(Math.random() * arr.length)];
+        var card = $(it.el).find('a.site-card').first();
+        if (card.length) card.trigger('click');
     }
 
+    function cmdTitle(c) { return c.titleKey ? T(c.titleKey, null, c.titleZh) : c.title; }
+    function cmdHint(c) { return c.hintKey ? T(c.hintKey, null, c.hintZh) : (c.hint || ''); }
+
     function builtinCommands() {
-        return [
-            {id: 'focus', icon: 'fa-magnifying-glass', title: '聚焦搜索框',
-             hint: window.navHotkeys ? window.navHotkeys.label('focusSearch') : '/',
+        var defs = [
+            {id: 'focus', icon: 'fa-magnifying-glass', titleKey: 'shortcuts.focus-search-box', titleZh: '聚焦搜索框', hint: window.navHotkeys ? window.navHotkeys.label('focusSearch') : '/',
              run: function () { var q = document.getElementById('navEngineQ'); if (q) { q.focus(); q.select(); } }},
-            {id: 'footprints', icon: 'fa-fire', title: '足迹热力图', hint: '本机',
+            {id: 'add-site', icon: 'fa-plus', titleKey: 'card.add-site', titleZh: '添加站点', hintKey: 'cmd.add-site-hint', hintZh: '新建书签',
+             when: function () { return !window.NAV_GUEST_MODE; },
+             run: function () { openModalById('addSiteModal'); }},
+            {id: 'link-test', icon: 'fa-vial', titleKey: 'card.check-links', titleZh: '链接测活', hintKey: 'cmd.link-test-hint', hintZh: '批量检测',
+             run: function () { openModalById('linkTestModal'); }},
+            {id: 'ai-find', icon: 'fa-wand-magic-sparkles', titleKey: 'menu.ai-site-finder', titleZh: 'AI 找网站', hintKey: 'cmd.ai-hint', hintZh: 'AI',
+             when: function () { return typeof window.navAiOpen === 'function'; },
+             run: function () { window.navAiOpen(); }},
+            {id: 'ai-classify', icon: 'fa-layer-group', titleKey: 'menu.ai-categorize', titleZh: 'AI 分类', hintKey: 'cmd.ai-hint', hintZh: 'AI',
+             when: function () { return typeof window.navAiClassifyOpen === 'function'; },
+             run: function () { window.navAiClassifyOpen(); }},
+            {id: 'basket', icon: 'fa-basket-shopping', titleKey: 'cmd.basket-title', titleZh: '打开体检篮', hintKey: 'settings.maintenance', hintZh: '维护',
+             when: function () { return typeof window.navBasketOpen === 'function'; },
+             run: function () { window.navBasketOpen(); }},
+            {id: 'theme-next', icon: 'fa-palette', titleKey: 'cmd.theme-next', titleZh: '切换皮肤', hintKey: 'quick.appearance', hintZh: '外观',
+             run: nextTheme},
+            {id: 'mode-next', icon: 'fa-circle-half-stroke', titleKey: 'cmd.mode-next', titleZh: '切换明暗模式', hintKey: 'quick.appearance', hintZh: '外观',
+             run: nextColorMode},
+            {id: 'layout-next', icon: 'fa-table-cells-large', titleKey: 'cmd.layout-next', titleZh: '切换布局', hintKey: 'quick.appearance', hintZh: '外观',
+             run: nextLayout},
+            {id: 'random-roam', icon: 'fa-dice', titleKey: 'cmd.random-roam', titleZh: '随机漫游一个站点', hintKey: 'cmd.discover-hint', hintZh: '发现',
+             run: randomRoam},
+            {id: 'rag', icon: 'fa-comments', titleKey: 'menu.ai_rag', titleZh: '书签问答', hintKey: 'cmd.rag-hint', hintZh: '问书签 / 备注默认不外发',
+             when: function () { return typeof window.navRagOpen === 'function'; },
+             run: function () { window.navRagOpen(); }},
+            {id: 'insights', icon: 'fa-stethoscope', titleKey: 'insights.title', titleZh: '目录体检与寻花周报', hintKey: 'menu.insights', hintZh: '体检 / 周报',
+             when: function () { return typeof window.navInsightsOpen === 'function'; },
+             run: function () { window.navInsightsOpen(); }},
+            {id: 'clear-filters', icon: 'fa-broom', titleKey: 'cmd.clear-filters', titleZh: '清除搜索与筛选', hint: '',
+             when: function () { return typeof window.navClearFilters === 'function'; },
+             run: function () { window.navClearFilters(); }},
+            {id: 'footprints', icon: 'fa-fire', titleKey: 'card.activity-heatmap', titleZh: '足迹热力图', hintKey: 'gm.local', hintZh: '本机',
              run: function () { if (window.navFootprint) window.navFootprint.openPanel(); }},
-            {id: 'backup', icon: 'fa-file-export', title: '整包备份', hint: '本机',
+            {id: 'backup', icon: 'fa-file-export', titleKey: 'card.full-backup', titleZh: '整包备份', hintKey: 'gm.local', hintZh: '本机',
              run: function () { if (window.navBackup) window.navBackup.exportPack(); }},
-            {id: 'restore', icon: 'fa-file-import', title: '整包恢复(本机)', hint: '本机',
+            {id: 'restore', icon: 'fa-file-import', titleKey: 'menu.full-restore-local', titleZh: '整包恢复(本机)', hintKey: 'gm.local', hintZh: '本机',
              run: function () { if (window.navBackup) window.navBackup.restorePack(); }},
-            {id: 'settings', icon: 'fa-gear', title: '打开快捷设置', hint: '',
+            {id: 'settings', icon: 'fa-gear', titleKey: 'quick.quick-settings', titleZh: '打开快捷设置', hint: '',
              run: function () { var b = document.getElementById('navSettingsToggle'); if (b) b.click(); }},
-            {id: 'fx', icon: 'fa-wand-magic-sparkles', title: '切换背景特效', hint: '外观',
+            {id: 'all-settings', icon: 'fa-sliders', titleKey: 'quick.all_settings', titleZh: '打开全部设置', hintKey: 'cmd.all-settings-hint', hintZh: '主题 / 布局 / 壁纸',
+             run: function () { var b = document.getElementById('navOpenAllSettings'); if (b) b.click(); }},
+            {id: 'fx', icon: 'fa-wand-magic-sparkles', titleKey: 'quick.background-effects', titleZh: '切换背景特效', hintKey: 'quick.appearance', hintZh: '外观',
              run: function () { if (window.navAppearance) window.navAppearance.toggleFx(); }},
-            {id: 'ripple', icon: 'fa-hand-pointer', title: '切换点击波纹', hint: '外观',
+            {id: 'ripple', icon: 'fa-hand-pointer', titleKey: 'appearance.click-ripple', titleZh: '切换点击波纹', hintKey: 'quick.appearance', hintZh: '外观',
              run: function () { if (window.navAppearance) window.navAppearance.toggleRipple(); }},
-            {id: 'top', icon: 'fa-arrow-up', title: '回到顶部', hint: '',
+            {id: 'top', icon: 'fa-arrow-up', titleKey: 'common.back_to_top', titleZh: '回到顶部', hint: '',
              run: function () { window.scrollTo({top: 0, behavior: 'smooth'}); }}
         ];
+        return defs.map(function (c) {
+            return { id: c.id, icon: c.icon, title: cmdTitle(c), hint: cmdHint(c), run: c.run, when: c.when };
+        });
     }
 
     // 极简注册口:给以后的懒加载模块(桌宠/AI/工具等)挂一条命令,不再改这里的内置数组。
@@ -112,17 +201,23 @@
         if (!words.length) return [];
         var idx = window.navFilterIndex && window.navFilterIndex();
         var pool = (idx && idx.items) || [];
-        var out = [], seen = {};
-        for (var i = 0; i < pool.length && out.length < MAX_SITES; i++) {
+        var on = pinyinOn() && words.some(pinyinEligible);
+        var scored = [], seen = {};
+        for (var i = 0; i < pool.length; i++) {
             var it = pool[i];
-            if (!hits(it.hay || '', it.initial || '', words)) continue;
             var el = it.el;
+            if (!el) continue;
+            var sc = window.navScoreItem ? window.navScoreItem(it, words, {usePinyin: on})
+                : ((it.hay || '').indexOf(words[0]) >= 0 ? 1 : 0);
+            if (!sc) continue;
             var url = el.getAttribute('data-url') || '';
-            if (!url || seen[url]) continue;   // 同一网址重复收录时只留第一条
+            if (!url) continue;
+            if (seen[url] !== undefined) continue;   // 同一网址重复收录时只留第一条
             seen[url] = 1;
-            out.push({kind: 'site', url: url, name: el.getAttribute('data-name') || url});
+            scored.push({kind: 'site', url: url, name: el.getAttribute('data-name') || url, score: sc, i: i});
         }
-        return out;
+        scored.sort(function (a, b) { return b.score - a.score || a.i - b.i; });
+        return scored.slice(0, MAX_SITES).map(function (r) { return {kind: 'site', url: r.url, name: r.name}; });
     }
 
     function matchCommands(q) {
@@ -140,7 +235,7 @@
         var cmds = matchCommands(q);
         cmds.forEach(function (c) { out.push({kind: 'cmd', cmd: c}); });
         if (String(q || '').trim()) {
-            out.push({kind: 'web', label: '用 ' + (($('#navEngineLabel').text() || 'Google').trim()) + ' 搜索「' + q + '」'});
+            out.push({kind: 'web', label: T('search.web_engine', { engine: (($('#navEngineLabel').text() || 'Google').trim()), query: q }, '用 {engine} 搜索「{query}」')});
             siteMatches(q).forEach(function (s) { out.push(s); });
         }
         return out;
@@ -152,8 +247,11 @@
         d.className = 'nav-cmd__row';
         d.setAttribute('data-row', String(i));
         var ico = document.createElement('i');
-        ico.className = 'fas ' + (r.kind === 'cmd' ? r.cmd.icon
-            : r.kind === 'web' ? 'fa-earth-asia' : 'fa-globe');
+        var icoCls = r.kind === 'cmd' ? String(r.cmd.icon || 'fa-gear')
+            : r.kind === 'web' ? 'fa-earth-asia' : 'fa-globe';
+        // 动态注册的命令图标经 cleanIcon() 剥掉了 fa- 前缀,内置命令还带着;统一补回
+        if (icoCls.indexOf('fa-') !== 0) icoCls = 'fa-' + icoCls;
+        ico.className = 'fas ' + icoCls;
         d.appendChild(ico);
         var t = document.createElement('span');
         t.className = 'nav-cmd__t';
@@ -173,7 +271,7 @@
         if (!rows.length) {
             var empty = document.createElement('div');
             empty.className = 'nav-cmd__empty';
-            empty.textContent = '没有匹配的命令或站点';
+            empty.textContent = T('cmd.no-match', null, '没有匹配的命令或站点');
             list.appendChild(empty);
             return;
         }
@@ -255,13 +353,13 @@
         pal.setAttribute('aria-hidden', 'true');
         pal.innerHTML =
             '<div class="nav-cmd__backdrop" data-cmd-close></div>' +
-            '<div class="nav-cmd__box" role="dialog" aria-modal="true" aria-label="命令面板">' +
+            '<div class="nav-cmd__box" role="dialog" aria-modal="true" aria-label="' + T('shortcuts.command-palette', null, '命令面板') + '">' +
             '  <div class="nav-cmd__bar"><i class="fas fa-terminal"></i>' +
             '    <input id="navCmdInput" type="text" autocomplete="off" spellcheck="false" ' +
-            '           placeholder="搜站点、跑命令…(Ctrl/Cmd+K)" aria-label="命令面板输入">' +
+            '           placeholder="' + T('cmd.placeholder', null, '搜站点、跑命令…(Ctrl/Cmd+K)') + '" aria-label="' + T('cmd.input-aria', null, '命令面板输入') + '">' +
             '    <kbd>Esc</kbd></div>' +
             '  <div class="nav-cmd__list" id="navCmdList" role="listbox"></div>' +
-            '  <div class="nav-cmd__foot">↑↓ 选择 · Enter 执行 · Esc 关闭</div>' +
+            '  <div class="nav-cmd__foot">' + T('tip.select-enter-run-esc-c', null, '↑↓ 选择 · Enter 执行 · Esc 关闭') + '</div>' +
             '</div>';
         document.body.appendChild(pal);
         input = document.getElementById('navCmdInput');
@@ -272,7 +370,7 @@
             if (!input) return;
             var hk = window.navHotkeys;
             var label = hk ? hk.label('command') : 'Ctrl/Cmd+K';
-            input.setAttribute('placeholder', '搜站点、跑命令…(' + label + ')');
+            input.setAttribute('placeholder', T('cmd.placeholder-hk', { label: label }, '搜站点、跑命令…({label})'));
         }
         syncKeyHint();
         document.addEventListener('nav:hotkeys-changed', syncKeyHint);

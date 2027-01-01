@@ -7,6 +7,25 @@
     var list = document.getElementById('catOrderList');
     if (!list) return;
 
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
+
     function snapshotCatNames() {
         var names = [];
         document.querySelectorAll('#navGroups > .nav-cat[data-category]').forEach(function (el) {
@@ -61,7 +80,7 @@
         if (!order.length) {
             var empty = document.createElement('li');
             empty.className = 'small text-muted py-1';
-            empty.textContent = '本机还没有书签分类';
+            empty.textContent = T('gst.empty', null, '本机还没有书签分类');
             list.appendChild(empty);
             return;
         }
@@ -90,7 +109,7 @@
             var grip = document.createElement('span');
             grip.className = 'cat-order-handle';
             grip.setAttribute('aria-hidden', 'true');
-            grip.title = '拖拽排序';
+            grip.title = T('order.drag-sort', null, '拖拽排序');
             var gripIcon = document.createElement('i');
             gripIcon.className = 'fas fa-grip-vertical';
             grip.appendChild(gripIcon);
@@ -98,8 +117,8 @@
             left.appendChild(name);
             var ops = document.createElement('span');
             ops.className = 'd-flex gap-1 flex-shrink-0';
-            ops.appendChild(mkBtn('cat-toggle', '显示/隐藏', isHidden ? 'fa-eye-slash' : 'fa-eye'));
-            ops.appendChild(mkBtn('cat-rename', '重命名分类', 'fa-pen'));
+            ops.appendChild(mkBtn('cat-toggle', T('gst.toggle', null, '显示/隐藏'), isHidden ? 'fa-eye-slash' : 'fa-eye'));
+            ops.appendChild(mkBtn('cat-rename', T('menu.rename-category', null, '重命名分类'), 'fa-pen'));
             li.appendChild(left);
             li.appendChild(ops);
             list.appendChild(li);
@@ -120,16 +139,16 @@
                 order.push(li.getAttribute('data-cat'));
                 if (li.classList.contains('cat-hidden')) hidden.push(li.getAttribute('data-cat'));
             });
-            if (save) { save.disabled = true; save.textContent = '保存中…'; }
+            if (save) { save.disabled = true; save.textContent = T('tidy.saving', null, '保存中…'); }
             window.navGuestLocal.setCatOrder(order, hidden).then(function (ok) {
-                if (save) { save.disabled = true; save.textContent = '保存排序'; }
-                window.navGuestLocal.toast(ok ? '本机排序已保存' : '本机排序保存失败');
+                if (save) { save.disabled = true; save.textContent = T('card.save-order', null, '保存排序'); }
+                window.navGuestLocal.toast(ok ? T('tidy.order-saved', null, '本机排序已保存') : T('gst.save_failed', null, '本机排序保存失败'));
                 buildGuestCatSort();
             });
             return;
         }
         window.navGuestLocal.resetCatOrder().then(function () {
-            window.navGuestLocal.toast('已恢复本机默认排序');
+            window.navGuestLocal.toast(T('fai.sort-default', null, '已恢复本机默认排序'));
             buildGuestCatSort();
         });
     }, true);

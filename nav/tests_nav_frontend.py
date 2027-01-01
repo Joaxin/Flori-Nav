@@ -354,13 +354,13 @@ class NavRelocatedViewControlsTests(TestCase):
     def test_focus_button_lives_in_view_bar(self):
         bar = self.tpl[self.tpl.index('id="navViewBar"'):self.tpl.index('id="navLoadRing"')]
         self.assertIn('id="navFocusToggle"', bar)
-        self.assertIn('<span>专注</span>', bar)
+        self.assertIn('data-i18n="quick.mode_focus"', bar)
 
     def test_sort_toggle_lives_in_view_bar(self):
         """2026-12-13:排序改主页所见即所得,视图条「整理」是唯一开关;访客态不出现。"""
         bar = self.tpl[self.tpl.index('id="navViewBar"'):self.tpl.index('id="navLoadRing"')]
         self.assertIn('id="navSortToggle"', bar)
-        self.assertIn('<span>整理</span>', bar)
+        self.assertIn('data-i18n="tidy.tidy"', bar)
         self.assertIn('id="navSortToggle"', self.rendered)
         guest = cached_guest_page_html()
         self.assertNotIn('navSortToggle', guest)
@@ -480,9 +480,11 @@ class NavTidyModePolishTests(SimpleTestCase):
         self.assertEqual('navSubU4', tree[0]['anchor'])
 
     def test_tidy_mode_strings_have_english_entries(self):
+        from .tests_nav_i18n_cleanup import _key_entries
         js = self._js('nav-i18n.js')
-        for frag in ("'整理': 'Tidy'", "'完成': 'Done'"):
-            self.assertIn(frag, js)
+        pairs = {zh: en for _k, zh, en in _key_entries(js)}
+        self.assertEqual(pairs.get('整理'), 'Tidy')
+        self.assertEqual(pairs.get('完成'), 'Done')
 
 
 class NavUnclassifiedAnchorTests(TestCase):
@@ -1265,7 +1267,7 @@ class NavUiAuditDec21Tests(SimpleTestCase):
                             '.nav-hub.lyr-mag .site-card .site-name {',
                             '.nav-hub.lyr-mag .site-card .site-text {')
         self.assertIn('display: flex; flex-wrap: nowrap; align-items: center;', mag)
-        self.assertIn('.nav-hub .site-card .site-tags { align-items: center; }', css)
+        self.assertIn('.nav-hub .site-card-box .site-tags { align-items: center; }', css)
 
     def test_no_result_and_mobile_sheets_are_contained(self):
         css = strip_css_comments(static_text('css/nav-sites.css'))
@@ -1311,8 +1313,8 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         self.assertIn("matchMedia('(max-width: 767.98px)').matches", body)
         self.assertIn("return 'list';", body)
         html = nav_text('templates/nav/nav_sites.html')
-        self.assertIn('<option value="blank">新标签页</option>', html)
-        self.assertIn('<option value="self">当前页</option>', html)
+        self.assertIn('<option value="blank" data-i18n="order.open-new-tab">', html)
+        self.assertIn('<option value="self" data-i18n="order.open-self">', html)
         self.assertIn('nav-set-mobile-hide', html)
         self.assertIn('nav-weather-switch-row', html)
         quick = nav_text('templates/nav/partials/quick_settings.html')
@@ -1340,7 +1342,7 @@ class NavUiAuditDec21Tests(SimpleTestCase):
 
         html = nav_text('templates/nav/nav_sites.html')
         self.assertIn('data-accent="%s"' % BRAND_ZHU, html)
-        self.assertIn('title="朱砂红（品牌色）"', html)
+        self.assertIn('data-i18n-attr="title:settings.accent-brand-red"', html)
         self.assertNotIn('fa-face-meh', html)
         self.assertIn('class="nav-empty-ico"', html)
         self.assertIn('stroke-width="2"', html)
@@ -1369,17 +1371,19 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         """2026-12-21 美术细节：AI 接口标题改双行小标签，手机隐藏桌宠设置拖拽抓手。"""
         html = nav_text('templates/nav/nav_sites.html')
         self.assertIn('<div class="nav-modal-head">', html)
-        self.assertIn('<span class="nav-modal-tag">全站共用：找网站 · 分类 · 桌宠</span>', html)
+        self.assertIn('<span class="nav-modal-tag" data-i18n="settings.shared-site-finder-cla">', html)
         guest_ai = strip_comments(static_text('js/nav-guest-ai.js'))
-        self.assertIn('<span class="nav-modal-tag">仅本机 · Key 不出浏览器</span>', guest_ai)
+        self.assertIn('class="nav-modal-tag"', guest_ai)
+        self.assertIn("'ga.local_tag'", guest_ai)
+        self.assertIn('仅本机 · Key 不出浏览器', guest_ai)
         self.assertNotIn('<small class="text-muted fw-normal fs-6">仅本机：Key 不出浏览器</small>', guest_ai)
         css = strip_css_comments(static_text('css/nav-sites.css'))
         self.assertIn('.nav-modal-head {', css)
         self.assertIn('.nav-modal-tag {', css)
         self.assertIn('#navPetSettingsModal .nav-pet-resize-grip { display: none !important; }', css)
         # 标签行居中（6 项审核 1）：父容器 + 子项双重兜底，避免被「子页」胶囊拉高
-        self.assertIn('.nav-hub .site-card .site-tags { align-items: center; }', css)
-        self.assertIn('.nav-hub .site-card .site-tags > * { align-self: center; }', css)
+        self.assertIn('.nav-hub .site-card-box .site-tags { align-items: center; }', css)
+        self.assertIn('.nav-hub .site-card-box .site-tags > * { align-self: center; }', css)
 
     def test_final_pixel_polish_punctuation_topbar_icons_footer_nums_weather_night(self):
         """2026-12-21 像素级复核：全角标点、手机顶栏纯图标、宠物设置去图标、footer 右对齐、等宽数字、夜间天气情绪。"""
@@ -1418,10 +1422,10 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         self.assertNotIn('朗读气泡(浏览器语音', block)
 
         html = nav_text('templates/nav/nav_sites.html')
-        self.assertIn('用自带 Key，候选只存本机', html)
-        self.assertIn('重判本机书签，补齐标签', html)
+        self.assertIn('menu.bring-your-own-key-can', html)
+        self.assertIn('menu.re-tag-local-bookmarks', html)
         self.assertNotIn('用自带 Key,候选只存本机', html)
-        self.assertIn('随机图片（picsum 公开图库，免 Key，每次刷新换一张）', html)
+        self.assertIn('topbar.random-image-picsum-pu', html)
 
         guest_ai = strip_comments(static_text('js/nav-guest-ai.js'))
         self.assertIn('填好接口地址 / Key / 模型后直接聊；记录与记忆只存本机。', guest_ai)
@@ -1429,13 +1433,16 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         self.assertNotIn('(不指定，大类直属)', guest_ai)
         manage = static_text('js/nav-guest-manage.js')
         self.assertIn('高级选项（子网页 / 备用网址）', manage)
-        self.assertIn('placeholder="如：免费，常用，推理"', manage)
+        self.assertIn('如：免费，常用，推理', manage)
         self.assertIn('还没有标签，可在编辑书签或 AI 分类时补上', manage)
 
+        from .tests_nav_i18n_cleanup import _key_entries
         i18n = static_text('js/nav-i18n.js')
+        zh_pairs = {zh: en for _k, zh, en in _key_entries(i18n)}
         for key in ('用自带 Key，候选只存本机', '三列卡片 + 简介（默认）', '桌宠物（小鲸鱼）',
                     '高级选项（子网页 / 备用网址）', '随机图片（picsum 公开图库，免 Key，每次刷新换一张）'):
-            self.assertIn("'" + key + "':", i18n)
+            self.assertIn(key, zh_pairs, '词条缺少中文默认: ' + key)
+            self.assertTrue(zh_pairs[key].strip(), '词条缺少英文译文: ' + key)
 
     def test_modal_open_no_mobile_flash(self):
         """2026-12-21:弹窗打开不再闪：遮罩同帧变暗、入场不透明淡入、手机去掉 backdrop blur 合成层。"""
@@ -1450,7 +1457,7 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         anim = slice_between(shim, '@keyframes uiModalIn', ';')
         self.assertNotIn('opacity', anim)
         css = strip_css_comments(static_text('css/nav-sites.css'))
-        self.assertIn('@media (max-width: 767.98px), (pointer: coarse) {\n    .ui-backdrop {', css)
+        self.assertIn('@media (max-width: 1023.98px), (pointer: coarse) {\n    .ui-backdrop {', css)
         self.assertIn('backdrop-filter: none;', css)
         self.assertIn('background: rgba(6, 10, 16, .58);', css)
 
@@ -1474,7 +1481,7 @@ class NavUiAuditDec21Tests(SimpleTestCase):
         self.assertIn("document.body.classList.add('ui-modal-open');", shim)
         self.assertIn("document.body.classList.remove('ui-modal-open');", shim)
         css = strip_css_comments(static_text('css/nav-sites.css'))
-        mobile = css.split('@media (max-width: 767.98px), (pointer: coarse) {', 1)[1]
+        mobile = css.split('@media (max-width: 1023.98px), (pointer: coarse) {', 1)[1]
         self.assertIn('transition: none;', mobile)                 # 手机遮罩不做透明度过渡
         self.assertIn('backdrop-filter: none !important;', mobile)  # .modal-content/.modal-dialog 去毛玻璃
         self.assertIn('body.ui-modal-open .nav-topbar.is-stuck {', mobile)
@@ -1490,7 +1497,7 @@ class UsageOrderSolidifyTests(TestCase):
         self.assertIn("{% if not nav_guest_mode %}\n                    {% comment %} 2026-12-22", tpl)
         self.assertIn('id="navSortSolidifyRow"', tpl)
         self.assertIn('id="navSortSolidify"', tpl)
-        self.assertIn('把常用度顺序写入默认顺序', tpl)
+        self.assertIn('order.write-most-used-order-', tpl)
         self.assertIn('"usageOrder": "{% url \'nav_site_order_usage\' %}"', tpl)
         # 访客端不渲染写库入口;主人页有且只有一份
         self.assertNotIn('id="navSortSolidify"', cached_guest_page_html())
@@ -1498,7 +1505,7 @@ class UsageOrderSolidifyTests(TestCase):
         self.assertEqual(1, owner.count('id="navSortSolidify"'))
         self.assertIn('"usageOrder"', owner)
         # 按钮在「卡片排序」卡片内、紧跟在排序方式 select 之后
-        card = tpl.split('<div class="nav-set-h">卡片排序</div>', 1)[1].split('元素显隐', 1)[0]
+        card = tpl.split('quick.card-order', 1)[1].split('settings.show-hide-elements', 1)[0]
         self.assertIn('id="navSortMode"', card)
         self.assertIn('id="navSortSolidify"', card)
 
@@ -1523,7 +1530,10 @@ class UsageOrderSolidifyTests(TestCase):
         self.assertIn('navSyncSortSolidify();', js)
 
     def test_i18n_keys_present(self):
+        from .tests_nav_i18n_cleanup import _key_entries
         i18n = static_text('js/nav-i18n.js')
+        zh_pairs = {zh: en for _k, zh, en in _key_entries(i18n)}
         for key in ('把常用度顺序写入默认顺序', '写入数据库给所有设备共用，会覆盖现有手工顺序',
                     '把常用度顺序写入默认顺序？', '写入并覆盖', '写入失败，请重试'):
-            self.assertIn("'" + key + "':", i18n, key)
+            self.assertIn(key, zh_pairs, '词条缺少中文默认: ' + key)
+            self.assertTrue(zh_pairs[key].strip(), '词条缺少英文译文: ' + key)

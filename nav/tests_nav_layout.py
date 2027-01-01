@@ -205,7 +205,7 @@ class SharedGeometryTokensTests(SimpleTestCase):
 CSS_RAW = static_text('css/nav-sites.css')
 
 
-BOOTSTRAP_RAW = static_text('vendor/css/bootstrap.min.css')
+OFFCANVAS_CSS = static_text('css/tailwind.gen.css')
 
 
 def _rules(css):
@@ -260,7 +260,7 @@ def _prop(body, prop):
 
 
 def _drawer_z_index():
-    m = re.search(r'--bs-offcanvas-zindex\s*:\s*(\d+)', BOOTSTRAP_RAW)
+    m = re.search(r'\.offcanvas\s*\{[^}]*z-index\s*:\s*(\d+)', OFFCANVAS_CSS)
     if m:
         return int(m.group(1))
     return 1045
@@ -646,8 +646,8 @@ class NavNoNativeDialogsTests(SimpleTestCase):
         page = _page()
         block = slice_between(page, "on('click', '.site-del'", "on('click', '.tool-edit'")
         self.assertNotIn('navConfirm(', block, '能撤销的动作不该再问用户')
-        # 2026-12-13:文案走 delT(中/英) 包装，撤销链路本身不变
-        for marker in ("delT('撤销', 'Undo')", 'ms: 8000',
+        # 2026-12-13:文案走 i18n helper T(key, vars, 中文兜底) 包装，撤销链路本身不变
+        for marker in ("T('tidy.undo', null, '撤销')", 'ms: 8000',
                        'NAV_SITE_URLS.restore', 'data: JSON.stringify({site: row})'):
             self.assertIn(marker, block, '删站点的撤销链路断了:' + marker)
 
@@ -668,7 +668,7 @@ class NavNoNativeDialogsTests(SimpleTestCase):
         js = read_text(NAV_DIR / 'static' / 'js' / 'batch.js')
         click = slice_between(js, "querySelector('#navMsGoDel')", "querySelector('#navMsCancel')")
         self.assertIn("runBatch({action: 'delete'", click)
-        undo = slice_between(js, "label: T('全部撤销')", '// 多选模式下点卡片')
+        undo = slice_between(js, "label: T('tip.undo-all', null, '全部撤销')", '// 多选模式下点卡片')
         for marker in ("'/restore/'", 'JSON.stringify({site: row})', 'typeof window.navCsrf'):
             self.assertIn(marker, undo, '批量删除的撤销链路断了:' + marker)
 

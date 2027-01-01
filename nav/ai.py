@@ -9,7 +9,10 @@ import re
 import time
 
 import requests
+from django.utils import timezone
 
+from . import ai_spec
+from .ai_key import decrypt_persisted_key
 from .models import NavAiConfig
 
 
@@ -41,20 +44,41 @@ def get_config():
         raise AiNotConfigured('AI 尚未配置:点顶栏「🤖 AI 接口」按钮填入接口地址 / 模型名'
                               '(API Key 按接口要求填,本地接口可留空);'
                               '不接接口也能用「无 API 手动模式」。')
-    return {'base_url': cfg.base_url.rstrip('/'), 'api_key': cfg.api_key, 'model': cfg.model,
-            'model_classify': cfg.model_classify or '', 'model_pet': cfg.model_pet or ''}
+    return {'base_url': cfg.base_url.rstrip('/'),
+            'api_key': decrypt_persisted_key(cfg.api_key),
+            'model': cfg.model,
+            'model_classify': cfg.model_classify or '', 'model_pet': cfg.model_pet or '',
+            'model_fast': cfg.model_fast or '', 'model_embed': cfg.model_embed or '',
+            'embed_base_url': (cfg.embed_base_url or '').strip().rstrip('/'),
+            'embed_api_key': decrypt_persisted_key(cfg.embed_api_key)}
 
 
 # 任务级默认参数(2026-11-19):把原来散在各调用点的硬编码收成一张表。
-# 结构化任务要稳(低温、给足超时),陪伴类任务要活(高温、短超时),互不干扰。
-TASK_DEFAULTS = {
-    'site':     {'temperature': 0.5, 'timeout': 120, 'max_tokens': 4000},   # 找网站:要真实站,别发散
-    'classify': {'temperature': 0.2, 'timeout': 150, 'max_tokens': 8000},   # 分类:结果必须稳定可复核;40 条一批留足余量
-    'pet':      {'temperature': 1.0, 'timeout': 60, 'max_tokens': 800},     # 桌宠聊天:活泼一点
-    'whisper':  {'temperature': 1.0, 'timeout': 30, 'max_tokens': 120},     # 碎碎念:一句话就走
-    'repair':   {'temperature': 0.0, 'timeout': 90, 'max_tokens': 4000},    # 格式修复:只准照抄结构
-    'chat':     {'temperature': 0.6, 'timeout': 90, 'max_tokens': 1500},
+# 结构化任务要稳(低温),陪伴类任务要活(高温),互不干扰。
+# 超时必须给 Vercel 函数 60s 硬上限留余量:单次调用 + 可能的修复轮合计要落在 60s 内,
+# 否则慢模型会在平台层被强杀成裸 504,用户连友好提示都看不到。
+# 任务默认参数来自共享契约 nav/static/nav-ai-spec.json（ai_spec.py 读取）；
+# 文件缺失时用内置兜底，保证服务不因静态契约缺失而不可用。
+_TASK_FALLBACK = {
+    'site':     {'temperature': 0.5, 'timeout': 40, 'max_tokens': 4000, 'route': 'main',
+                 'structured': True},
+    'classify': {'temperature': 0.2, 'timeout': 35, 'max_tokens': 8000, 'route': 'classify',
+                 'structured': True},
+    'suggest':  {'temperature': 0.2, 'timeout': 25, 'max_tokens': 1200, 'route': 'fast',
+                 'structured': True},
+    'search':   {'temperature': 0.0, 'timeout': 20, 'max_tokens': 1200, 'route': 'fast',
+                 'structured': True},
+    'pet':      {'temperature': 1.0, 'timeout': 25, 'max_tokens': 800, 'route': 'pet',
+                 'structured': False},
+    'whisper':  {'temperature': 1.0, 'timeout': 20, 'max_tokens': 120, 'route': 'fast',
+                 'structured': False},
+    'repair':   {'temperature': 0.0, 'timeout': 15, 'max_tokens': 4000, 'route': 'inherit',
+                 'structured': False},
+    'chat':     {'temperature': 0.6, 'timeout': 30, 'max_tokens': 1500, 'route': 'main',
+                 'structured': False},
 }
+TASK_DEFAULTS = dict(_TASK_FALLBACK)
+TASK_DEFAULTS.update(ai_spec.tasks() or {})
 NAV_AI_LOG_KEEP = 50        # 保留最近多少条调用记录
 
 
@@ -72,13 +96,50 @@ def _task_max_tokens(task):
     return TASK_DEFAULTS.get(name, TASK_DEFAULTS['chat']).get('max_tokens')
 
 
+# 统一模型路由矩阵（2026-12-31）：任务 → 槽位；槽位 → NavAiConfig 字段。
+# 主模型 model / 分类 model_classify / 桌宠 model_pet / 快模型 model_fast / 可选向量 model_embed。
+TASK_ROUTES = {
+    'site': 'main', 'chat': 'main',
+    'classify': 'classify',
+    'pet': 'pet',
+    'suggest': 'fast', 'search': 'fast', 'whisper': 'fast',
+}
+ROUTE_FIELDS = {
+    'main': 'model',
+    'classify': 'model_classify',
+    'pet': 'model_pet',
+    'fast': 'model_fast',
+    'embed': 'model_embed',
+}
+
+
+def model_routes(cfg=None):
+    """当前生效的路由矩阵（每槽位已按「专属模型 → 回落主模型」解析）。"""
+    cfg = cfg or get_config()
+    base = str(cfg.get('model') or '').strip()
+    out = {}
+    for slot, field in ROUTE_FIELDS.items():
+        val = str(cfg.get(field) or '').strip()
+        out[slot] = val or (base if slot != 'embed' else '')
+    return out
+
+
+def task_route(task):
+    """把任务名归一到槽位；修复轮 *_fix 沿用原任务的槽位（不会偷偷回落主模型）。"""
+    name = str(task or 'chat')
+    if name.endswith('_fix'):
+        name = name[:-4]
+    return TASK_ROUTES.get(name, 'main')
+
+
 def resolve_model(task=None, override=None, cfg=None):
-    """按任务选模型:显式 override > 任务专属模型 > 默认模型。纯函数,便于测试。"""
+    """按任务选模型:显式 override > 槽位专属模型 > 主模型。纯函数,便于测试。"""
     if override and str(override).strip():
         return str(override).strip()
     cfg = cfg or get_config()
-    key = 'model_classify' if task == 'classify' else ('model_pet' if task in ('pet', 'whisper') else '')
-    if key:
+    slot = task_route(task)
+    key = ROUTE_FIELDS.get(slot) or 'model'
+    if key != 'model':
         val = str(cfg.get(key) or '').strip()
         if val:
             return val
@@ -101,14 +162,37 @@ def log_call(task, model, ok, elapsed_ms=None, http_status=None, message=''):
         pass
 
 
+def _normalize_tool_calls(raw):
+    """把 OpenAI 兼容接口的 tool_calls 清洗成稳定结构；坏项直接丢掉。"""
+    out = []
+    for i, tc in enumerate(raw if isinstance(raw, list) else []):
+        if not isinstance(tc, dict):
+            continue
+        fn = tc.get('function') if isinstance(tc.get('function'), dict) else {}
+        name = str(fn.get('name') or '').strip()[:64]
+        if not name:
+            continue
+        args = fn.get('arguments')
+        if not isinstance(args, str):
+            try:
+                args = json.dumps(args or {}, ensure_ascii=False)
+            except (TypeError, ValueError):
+                args = '{}'
+        out.append({'id': str(tc.get('id') or ('call_%d' % (i + 1)))[:80],
+                    'type': 'function',
+                    'function': {'name': name, 'arguments': args[:4000]}})
+    return out
+
+
 def _message_meta(body):
-    """从 OpenAI 兼容返回里取正文和推理过程；不同模型字段名可能是 reasoning_content/reasoning。"""
+    """从 OpenAI 兼容返回里取正文、推理过程与 tool_calls；推理字段名可能是 reasoning_content/reasoning。"""
     choice = body['choices'][0]
     msg_obj = choice.get('message') if isinstance(choice, dict) else {}
     msg_obj = msg_obj if isinstance(msg_obj, dict) else {}
     content = str(msg_obj.get('content') or '').strip()
     reasoning = str(msg_obj.get('reasoning_content') or msg_obj.get('reasoning') or '').strip()
-    return {'content': content, 'reasoning': reasoning}
+    tool_calls = _normalize_tool_calls(msg_obj.get('tool_calls'))
+    return {'content': content, 'reasoning': reasoning, 'tool_calls': tool_calls}
 
 
 _RETRY_STATUS = (429, 500, 502, 503, 504)
@@ -218,6 +302,20 @@ def adapt_payload_after_400(payload, resp):
     low = response_error_text(resp).lower()
     if not any(marker in low for marker in _UNSUPPORTED_MARKERS):
         return False
+    # 结构化输出 / 工具调用参数是「优先声明、400 自动降级」的可选能力：
+    # 供应商不支持时把它们从请求体拿掉再试，不拖垮整次调用。
+    for field in ('response_format', 'tools', 'tool_choice'):
+        if field not in payload:
+            continue
+        alias = {'response_format': ('response_format', 'json_object', 'json_schema', 'json'),
+                 'tools': ('tools', 'tool', 'function calling', 'functions'),
+                 'tool_choice': ('tool_choice', 'tool', 'function calling')}.get(field, (field,))
+        if any(a in low for a in alias):
+            payload.pop(field, None)
+            if field in ('tools', 'tool_choice'):
+                payload.pop('tools', None)
+                payload.pop('tool_choice', None)
+            return True
     for field in ('temperature', 'max_tokens', 'max_completion_tokens'):
         if field not in payload or field not in low:
             continue
@@ -230,41 +328,31 @@ def adapt_payload_after_400(payload, resp):
     return False
 
 
-def chat_with_meta(messages, temperature=None, timeout=None, task='chat', model=None):
-    """调一次 chat,返回正文/推理/模型名/耗时。
+def _request_with_retries(cfg, payload, timeout, task, used_model, started, stream=False):
+    """发一次 chat/completions，带 400 参数降级与 429/5xx 单次重试。
 
-    task 决定默认 temperature / 超时 / 输出上限,并决定模型覆盖(分类、桌宠可单独选模型)。
-    5xx 和短队列 429 重试一次;长冷却 429(Retry-After 很长)与硬配额直接失败；
-    4xx 参数不支持时先降级请求体一次;网络异常不重试。
+    stream=False 时请求体不带 stream 字段（兼容既有网关与测试断言）；
+    stream=True 时多传 stream=True，后续由调用方逐行读取 SSE。
     """
-    cfg = get_config()
-    temperature, timeout = _task_opts(task, temperature, timeout)
-    used_model = resolve_model(task=task, override=model, cfg=cfg)
-    started = time.monotonic()
     headers = {'Content-Type': 'application/json'}
     if cfg.get('api_key'):   # 本地 Ollama / 本机网关不验 Key,空 Key 别发 'Bearer '(有的网关会拒)
         headers['Authorization'] = f"Bearer {cfg['api_key']}"
-    payload = {'model': used_model, 'messages': messages, 'temperature': temperature}
-    max_tokens = _task_max_tokens(task)
-    if max_tokens:
-        payload['max_tokens'] = max_tokens
     resp = None
     transient_retries = 0
     param_fallbacks = 0
-    for _ in range(4):
+    for _ in range(5):
         try:
-            resp = requests.post(
-                f"{cfg['base_url']}/chat/completions",
-                headers=headers,
-                json=dict(payload),
-                timeout=timeout)
+            kwargs = {'headers': headers, 'json': dict(payload), 'timeout': timeout}
+            if stream:
+                kwargs['stream'] = True
+            resp = requests.post(f"{cfg['base_url']}/chat/completions", **kwargs)
         except requests.RequestException as exc:
             elapsed = int((time.monotonic() - started) * 1000)
             log_call(task, used_model, False, elapsed, None, f'连接失败:{exc}')
             raise AiUpstreamError(f'AI 接口连接失败（模型 {used_model} · {cfg["base_url"]}）:{exc}') from exc
         if resp.status_code == 200:
-            break
-        if param_fallbacks < 2 and adapt_payload_after_400(payload, resp):
+            return resp
+        if param_fallbacks < 3 and adapt_payload_after_400(payload, resp):
             param_fallbacks += 1
             continue
         if resp.status_code in _RETRY_STATUS and transient_retries == 0:
@@ -275,23 +363,53 @@ def chat_with_meta(messages, temperature=None, timeout=None, task='chat', model=
                     time.sleep(delay)
                 continue
         break
-    if resp.status_code != 200:
-        elapsed = int((time.monotonic() - started) * 1000)
-        detail = response_error_text(resp) or str(getattr(resp, 'text', '') or '')[:200]
-        # 把「实际用的是哪个模型」写进错误里:换模型只填了输入框没保存时,
-        # 用户只会看到 429,根本想不到后端还在用旧模型(2026-11-18 反馈)。
-        log_call(task, used_model, False, elapsed, resp.status_code, detail[:200])
-        message = f'AI 接口返回 {resp.status_code}（当前模型 {used_model}）:{detail[:200]}'
-        if resp.status_code == 429:
-            raise AiRateLimited(message, retry_after=retry_after_seconds(resp))
-        raise AiUpstreamError(message, http_status=resp.status_code)
+    elapsed = int((time.monotonic() - started) * 1000)
+    detail = response_error_text(resp) or str(getattr(resp, 'text', '') or '')[:200]
+    # 把「实际用的是哪个模型」写进错误里:换模型只填了输入框没保存时,
+    # 用户只会看到 429,根本想不到后端还在用旧模型(2026-11-18 反馈)。
+    log_call(task, used_model, False, elapsed, resp.status_code, detail[:200])
+    message = f'AI 接口返回 {resp.status_code}（当前模型 {used_model}）:{detail[:200]}'
+    if resp.status_code == 429:
+        raise AiRateLimited(message, retry_after=retry_after_seconds(resp))
+    raise AiUpstreamError(message, http_status=resp.status_code)
+
+
+def _build_payload(messages, used_model, temperature, task, response_format=None,
+                   tools=None, tool_choice=None):
+    payload = {'model': used_model, 'messages': messages, 'temperature': temperature}
+    max_tokens = _task_max_tokens(task)
+    if max_tokens:
+        payload['max_tokens'] = max_tokens
+    if response_format:
+        payload['response_format'] = response_format
+    if tools:
+        payload['tools'] = tools
+        if tool_choice:
+            payload['tool_choice'] = tool_choice
+    return payload
+
+
+def chat_with_meta(messages, temperature=None, timeout=None, task='chat', model=None,
+                   response_format=None, tools=None, tool_choice=None):
+    """调一次 chat,返回正文/推理/工具调用/模型名/耗时。
+
+    task 决定默认 temperature / 超时 / 输出上限，并按统一路由矩阵选模型。
+    response_format / tools 是「优先声明」能力：400 说不支持时自动降级重试。
+    """
+    cfg = get_config()
+    temperature, timeout = _task_opts(task, temperature, timeout)
+    used_model = resolve_model(task=task, override=model, cfg=cfg)
+    started = time.monotonic()
+    payload = _build_payload(messages, used_model, temperature, task,
+                             response_format=response_format, tools=tools, tool_choice=tool_choice)
+    resp = _request_with_retries(cfg, payload, timeout, task, used_model, started)
     try:
         meta = _message_meta(resp.json())
     except (KeyError, ValueError) as exc:
         elapsed = int((time.monotonic() - started) * 1000)
         log_call(task, used_model, False, elapsed, resp.status_code, f'返回格式异常:{exc}')
         raise AiUpstreamError(f'AI 接口返回格式异常:{str(exc)}', http_status=resp.status_code) from exc
-    if not meta['content']:
+    if not meta['content'] and not meta['tool_calls']:
         # 只有推理过程没有最终正文:记录 thinking 仍原样回传(meta 里保留 reasoning),
         # 但调用方拿到空正文会生成空推荐/空碎碎念/空记忆,这里必须按上游失败处理。
         elapsed = int((time.monotonic() - started) * 1000)
@@ -303,10 +421,12 @@ def chat_with_meta(messages, temperature=None, timeout=None, task='chat', model=
     return meta
 
 
-def chat(messages, temperature=None, timeout=None, task='chat', model=None, meta_out=None):
+def chat(messages, temperature=None, timeout=None, task='chat', model=None, meta_out=None,
+         response_format=None, tools=None, tool_choice=None):
     """纯文本返回;meta_out 传入 dict 时把本次模型/耗时/推理回写到里面(给需要展示元信息的调用方)。"""
     meta = chat_with_meta(messages, temperature=temperature, timeout=timeout,
-                          task=task, model=model)
+                          task=task, model=model, response_format=response_format,
+                          tools=tools, tool_choice=tool_choice)
     if meta_out is not None:
         meta_out.clear()
         meta_out.update(meta)
@@ -314,16 +434,22 @@ def chat(messages, temperature=None, timeout=None, task='chat', model=None, meta
 
 
 def chat_json(messages, parse, task='chat', temperature=None, timeout=None, model=None,
-              meta_out=None):
-    """结构化任务:解析失败时把原回复 + 错误原因回传给模型,只修一次格式。
+              meta_out=None, response_format=None):
+    """结构化任务:优先声明 response_format，解析失败时回传原回复只修一次格式。
 
-    模型偶尔会在 JSON 前后夹带解释、或漏掉个别字段;整批丢掉太浪费(一次调用可能
-    花掉十几秒),所以给它一次「只修格式」的机会。仍失败才把第一次的错误抛给用户。
+    - response_format 默认由共享契约决定：structured 任务传 {"type":"json_object"}；
+      供应商 400 不支持时 _request_with_retries 会自动去掉并重试，不额外耗一次修复轮。
+    - 解析仍失败才走格式修复（修复轮不再带 response_format，尽量让它贴 JSON 数组）。
     meta_out:传 dict 时回写本次模型/总耗时/是否触发过修复,供前端标注。
     """
     temperature, timeout = _task_opts(task, temperature, timeout)
+    rf = response_format
+    if rf is None:
+        task_cfg = TASK_DEFAULTS.get(task) or {}
+        if task_cfg.get('structured'):
+            rf = {'type': ai_spec.response_format_type()}
     raw = chat(messages, temperature=temperature, timeout=timeout, task=task, model=model,
-               meta_out=meta_out)
+               meta_out=meta_out, response_format=rf)
     try:
         return parse(raw)
     except (ValueError, AiNotConfigured) as exc:
@@ -332,7 +458,7 @@ def chat_json(messages, parse, task='chat', temperature=None, timeout=None, mode
                   '请只输出一个 JSON 数组，不要任何解释文字，不要 ```json 代码围栏，'
                   '字段与类型必须与上面要求完全一致。')
     repair_messages = list(messages) + [
-        {'role': 'assistant', 'content': str(raw)[:3000]},
+        {'role': 'assistant', 'content': str(raw)[:12000]},
         {'role': 'user', 'content': repair_ask},
     ]
     repair_temp, repair_timeout = _task_opts('repair')
@@ -347,6 +473,124 @@ def chat_json(messages, parse, task='chat', temperature=None, timeout=None, mode
         return parse(raw2)
     except (ValueError, AiNotConfigured):
         raise first_error
+
+
+def stream_chat(messages, temperature=None, timeout=None, task='pet', model=None,
+                tools=None, tool_choice=None, response_format=None):
+    """SSE 流式调用（OpenAI 兼容 stream:true），逐段 yield 事件字典：
+
+    - {'type': 'delta', 'text': '...'}       正文增量
+    - {'type': 'reasoning', 'text': '...'}   推理增量（reasoning_content/reasoning）
+    - {'type': 'done', 'content', 'reasoning', 'tool_calls', 'model', 'elapsed_ms'}
+
+    某些网关忽略 stream:true 仍返回整包 JSON：检测 Content-Type / 首行不是 SSE 时
+    自动按普通 chat 响应处理，一次性吐出正文和 done，调用方无需两套逻辑。
+    重试与 400 降级复用 _request_with_retries（tools/response_format 不支持会自动去掉）。
+    """
+    cfg = get_config()
+    temperature, timeout = _task_opts(task, temperature, timeout)
+    used_model = resolve_model(task=task, override=model, cfg=cfg)
+    started = time.monotonic()
+    payload = _build_payload(messages, used_model, temperature, task,
+                             response_format=response_format, tools=tools, tool_choice=tool_choice)
+    payload['stream'] = True
+    resp = _request_with_retries(cfg, payload, timeout, task, used_model, started, stream=True)
+    try:
+        ctype = ''
+        try:
+            ctype = str(resp.headers.get('Content-Type') or resp.headers.get('content-type') or '')
+        except Exception:
+            ctype = ''
+        is_sse = 'text/event-stream' in ctype.lower()
+        if not is_sse:
+            # 网关忽略 stream：按普通 JSON 响应兜底（与 chat_with_meta 同口径）
+            try:
+                meta = _message_meta(resp.json())
+            except (KeyError, ValueError) as exc:
+                elapsed = int((time.monotonic() - started) * 1000)
+                log_call(task, used_model, False, elapsed, 200, f'返回格式异常:{exc}')
+                raise AiUpstreamError(f'AI 接口返回格式异常:{exc}', http_status=200) from exc
+            if meta.get('reasoning'):
+                yield {'type': 'reasoning', 'text': meta['reasoning']}
+            if meta.get('content'):
+                yield {'type': 'delta', 'text': meta['content']}
+            if not meta.get('content') and not meta.get('tool_calls'):
+                elapsed = int((time.monotonic() - started) * 1000)
+                log_call(task, used_model, False, elapsed, 200, '返回内容为空')
+                raise AiUpstreamError('AI 接口返回内容为空', http_status=200)
+            elapsed = int((time.monotonic() - started) * 1000)
+            log_call(task, used_model, True, elapsed, 200, 'ok')
+            yield {'type': 'done', 'content': meta.get('content') or '',
+                   'reasoning': meta.get('reasoning') or '',
+                   'tool_calls': meta.get('tool_calls') or [],
+                   'model': used_model, 'elapsed_ms': elapsed}
+            return
+
+        content_parts, reasoning_parts = [], []
+        calls = {}          # index -> {'id','type','function':{'name','arguments'}}
+        saw_event = False
+        for raw_line in resp.iter_lines(decode_unicode=True):
+            if not raw_line:
+                continue
+            line = raw_line.strip() if isinstance(raw_line, str) else str(raw_line or '').strip()
+            if not line or line.startswith(':') or not line.startswith('data:'):
+                continue
+            data = line[5:].strip()
+            if data == '[DONE]':
+                break
+            try:
+                chunk = json.loads(data)
+            except (TypeError, ValueError):
+                continue
+            if not isinstance(chunk, dict):
+                continue
+            choices = chunk.get('choices')
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                continue
+            saw_event = True
+            delta = choices[0].get('delta')
+            if not isinstance(delta, dict):
+                delta = choices[0].get('message') if isinstance(choices[0].get('message'), dict) else {}
+            if delta.get('content'):
+                piece = str(delta.get('content'))
+                content_parts.append(piece)
+                yield {'type': 'delta', 'text': piece}
+            rp = delta.get('reasoning_content') or delta.get('reasoning')
+            if rp:
+                rp = str(rp)
+                reasoning_parts.append(rp)
+                yield {'type': 'reasoning', 'text': rp}
+            for tc in (delta.get('tool_calls') if isinstance(delta.get('tool_calls'), list) else []):
+                if not isinstance(tc, dict):
+                    continue
+                idx = tc.get('index')
+                if not isinstance(idx, int):
+                    idx = len(calls)
+                slot = calls.setdefault(idx, {'id': '', 'type': 'function',
+                                              'function': {'name': '', 'arguments': ''}})
+                if tc.get('id'):
+                    slot['id'] = str(tc.get('id'))[:80]
+                fn = tc.get('function') if isinstance(tc.get('function'), dict) else {}
+                if fn.get('name'):
+                    slot['function']['name'] += str(fn.get('name'))
+                if fn.get('arguments'):
+                    slot['function']['arguments'] += str(fn.get('arguments'))
+        content = ''.join(content_parts)
+        reasoning = ''.join(reasoning_parts)
+        tool_calls = _normalize_tool_calls([calls[k] for k in sorted(calls)])
+        elapsed = int((time.monotonic() - started) * 1000)
+        if not content and not tool_calls:
+            log_call(task, used_model, False, elapsed, 200,
+                     '流式返回为空' if not saw_event else '返回内容为空(只有推理过程)')
+            raise AiUpstreamError('AI 接口返回内容为空', http_status=200)
+        log_call(task, used_model, True, elapsed, 200, 'ok')
+        yield {'type': 'done', 'content': content, 'reasoning': reasoning,
+               'tool_calls': tool_calls, 'model': used_model, 'elapsed_ms': elapsed}
+    finally:
+        try:
+            resp.close()
+        except Exception:
+            pass
 
 
 def extract_json_array(text):
@@ -370,18 +614,8 @@ def extract_json_array(text):
 
 # 人设说明(2026-11-18):旧版预设了行业身份,容易让候选系统性偏向某一类站点;
 # 改为通用选站编辑,领域由用户当次的场景描述(scene)决定,人设里不再预设行业。
-SYSTEM_PROMPT = (
-    '你是导航站的选站编辑,熟悉各类互联网站点(AI 工具/开发者工具/设计素材/学习文档/'
-    '效率服务/资讯社区等),按用户给定的分类和场景推荐真实存在、长期稳定、业内常用的网站。\n'
-    '硬性要求:\n'
-    '1. 只推荐你非常确定真实存在的网站;url 填该站点真实的首页地址(https:// 开头,'
-    '到域名或一级目录为止),多域名/多分站的用主域名;绝不编造、绝不猜测域名;\n'
-    '2. 宁缺毋滥:不确定的站不要输出,输出条数可以少于用户要的条数;\n'
-    '3. description 用中文一句话(≤40 字)说明"它是干什么的、对访客有什么用";\n'
-    '4. name 用站点的通用叫法(中文或英文名,不用完整域名,除非没有更好叫法);\n'
-    '5. subcat 优先对齐用户给出的已有小分类命名;没有合适的就留空字符串;\n'
-    '6. 只输出 JSON 数组,不要输出任何其他文字。'
-)
+# 提示词统一来自共享契约 nav/static/nav-ai-spec.json（访客端读同一份，避免双写漂移）
+SYSTEM_PROMPT = ai_spec.prompt('site_system', '你是导航站的选站编辑，只输出 JSON 数组。')
 
 
 def _prompt_text(value, limit):
@@ -460,21 +694,7 @@ def generate_site_drafts(scene, category_name, sub_name='', count=8, existing_si
 # 标签受控词表种子：只收跨分类属性维度（获取成本/可达性）；加词须对应真实筛选场景，宁少勿滥
 CLASSIFY_TAG_SEED = ('免费', '开源', '需代理', '免登录', '需订阅')
 
-CLASSIFY_SYSTEM_PROMPT = (
-    '你是导航站的分类编辑。用户会给一批已有站点(名称、网址、现在的分类),'
-    '请判断每个站点最合适的大类和小分类。\n'
-    '硬性要求:\n'
-    '1. 优先复用用户给出的大类清单;清单里确实没有合适的才新建,新大类要短(≤8 字)、通用、'
-    '能装下多个同类站点,别为单个站造分类;\n'
-    '2. 小分类 ≤10 字,同一大类下命名保持一致(同类东西用同一个词);拿不准就留空字符串;\n'
-    '3. 同类服务必须归到同一个分类:同域名、同产品线、同用途的站点不要拆开,更不要一条一个分类;\n'
-    '4. 判断依据是"这个站是干什么用的",不是名字里碰巧出现的字;\n'
-    '5. 标签只描述「跨分类的属性」——获取成本(免费/需订阅)、可达性(需代理/免登录)、'
-    '能力(多模态/长文本/语音/编程);不要描述主题,主题交给分类,更不要重复分类名;\n'
-    '6. 标签只能从用户给出的标签词表里选,词表里没有合适的就输出空数组 —— 宁缺毋滥,'
-    '禁止自造词(自造词会让标签系统碎片化);每条最多 3 个;\n'
-    '7. 只输出 JSON 数组,不要任何解释文字。'
-)
+CLASSIFY_SYSTEM_PROMPT = ai_spec.prompt('classify_system', '你是导航站的分类编辑，只输出 JSON 数组。')
 
 
 def _classify_tag_vocab(tags=None):
@@ -595,25 +815,7 @@ def classify_sites(items, categories, subs_map=None, tags=None):
 
 
 # ===== 录入助手(2026-11-25):添加站点时一次给出分类/标签/图标文字,按需附子网页与备用网址 =====
-ASSIST_SYSTEM_PROMPT = (
-    '你是导航站的录入助手。用户正在添加一个新站点(可能只有名称、网址、简介中的一两项),'
-    '请一次性给出分类、标签、纯色文字图标用的短标记,按需再给子网页与备用网址。\n'
-    '硬性要求:\n'
-    '1. 大类必须从"现有大类清单"里原样选一个;清单确实装不下才新建,新大类 ≤8 字、通用、'
-    '能装多个同类站,并在 new_category 写 true、reason 写一句理由;\n'
-    '2. 二级/三级优先复用该大类下已有的小分类命名;没有合适的可给 ≤10 字的新名称,拿不准留空字符串;\n'
-    '3. 标签优先从标签词表里选,最多 3 个;词表明显没有合适维度时才允许 ≤2 个新词(每个 ≤6 字);'
-    '不要重复分类名,不要描述主题;\n'
-    '4. icon_text 是纯色文字图标上显示的 1~2 个字符:中文取能代表站点的字,英文取大写字母;'
-    '必须避开"已占用图标"清单里已有的内容,尽量和库里其他站点区分开,别都挤在同一个首字母;\n'
-    '5. 子网页/备用网址只在被要求时给,且必须是该站真实存在的地址:你不确定就不要输出,宁缺毋滥,'
-    '绝不编造路径;如果同一服务有官方国内版与国外版(或中国大陆站/国际站)两个独立入口,'
-    '优先在备用网址 alts 里各给一条,name 分别写「国内版」「国外版」(官方有固定地区名时用官方名);'
-    '主站网址若是其中一个版本,另一个版本也要放进 alts;不要拿第三方镜像冒充官方入口;'
-    '子网页最多 5 条,备用最多 3 条,url 用 https:// 开头的绝对地址;\n'
-    '6. description 给一句精炼中文简介(≤20 字),说清它是干什么的;不要抄长段元描述;\n'
-    '7. 只输出 JSON 数组,数组里只有一个对象,不要任何解释文字。'
-)
+ASSIST_SYSTEM_PROMPT = ai_spec.prompt('assist_system', '你是导航站的录入助手，只输出 JSON 数组。')
 
 
 def build_site_assist_prompts(site, categories, subs_map=None, tags=None, icon_used=None,
@@ -731,19 +933,11 @@ def assist_site(site, categories, subs_map=None, tags=None, icon_used=None,
         site, categories, subs_map, tags, icon_used, want_subs, want_alts)
     return chat_json([{'role': 'system', 'content': system_prompt},
                       {'role': 'user', 'content': user_prompt}],
-                     parse_site_assist, task='classify')
+                     parse_site_assist, task='suggest')
 
 
 # ===== 站内语义捞站(2026-12-26):字面搜索 0 命中时,让 AI 从自己库里按意图挑站 =====
-SEARCH_SITES_SYSTEM_PROMPT = (
-    '你是导航站的站内搜索助手。用户给一个搜索词,以及自己收藏的站点清单(每行带 id)。'
-    '请从清单里按「意图/用途」挑出最匹配的站点,即使站名、简介里没有出现搜索词。\n'
-    '硬性要求:\n'
-    '1. 只能从用户给出的清单里选,id 必须原样来自清单,绝不编造新站点;\n'
-    '2. 最多选 8 个,按相关度从高到低排列;没有真正匹配的就输出空数组;\n'
-    '3. 每个结果给一句 ≤30 字的中文 reason,说明为什么符合搜索词;\n'
-    '4. 只输出 JSON 数组,元素形如 {"id": 12, "reason": "..."},不要任何解释文字。'
-)
+SEARCH_SITES_SYSTEM_PROMPT = ai_spec.prompt('search_sites_system', '你是导航站的站内搜索助手，只输出 JSON 数组。')
 
 
 def build_search_sites_prompts(query, sites):
@@ -802,16 +996,13 @@ def search_sites(query, sites):
     system_prompt, user_prompt = build_search_sites_prompts(query, sites)
     return chat_json([{'role': 'system', 'content': system_prompt},
                       {'role': 'user', 'content': user_prompt}],
-                     lambda raw: parse_search_sites(raw, valid_ids), task='classify')
+                     lambda raw: parse_search_sites(raw, valid_ids), task='search')
 
 
 # ===== 桌宠 AI(移植 dsh-pet:人设 + 时间上下文 + 记忆轮数 + 表情包配图协议) =====
 
-PET_DEFAULT_PERSONA = (
-    '你是主人浏览器里的Q版蓝发小女仆(小鲸鱼),会时不时碎碎念一句。'
-    '说话要自然随意、短短一句(20字以内),温柔乖巧带点俏皮,说人话不啰嗦,'
-    '不要解释你自己,不要提你是AI。'
-)
+PET_DEFAULT_PERSONA = ai_spec.prompt('pet_default_persona', '你是主人浏览器里的Q版蓝发小女仆(小鲸鱼)。')
+
 
 # 与前端 PET_MEMES 同源(nav/static/pet/memes/*.png);给模型看的一句话描述,
 # 让它回复结尾可挑一张配图(协议 [图:名称],名称不在池内即丢弃,防幻觉)。
@@ -834,8 +1025,9 @@ PET_MEME_DESCRIPTIONS = {
 
 def pet_time_context():
     """时间背景行(dsh-pet time-context 思路):日期/星期/时段,给模型当下感。"""
-    from datetime import datetime
-    now = datetime.now()
+    # 用项目本地时区(settings.TIME_ZONE)取时间,别用朴素 datetime.now():Vercel 跑在 UTC,
+    # 会把北京时间上午 10 点说成凌晨 2 点深夜。
+    now = timezone.localtime()
     hour = now.hour
     if 5 <= hour < 9:
         period = '清晨'
@@ -853,11 +1045,15 @@ def pet_time_context():
     return f'现在是{now.year}年{now.month}月{now.day}日 {week} {period}。'
 
 
-def build_pet_messages(text, persona='', memory=None):
-    """拼桌宠对话消息。memory: [{'role','content'}...](已截好轮数的历史)。"""
+def build_pet_messages(text, persona='', memory=None, with_tools=False):
+    """拼桌宠对话消息。memory: [{'role','content'}...](已截好轮数的历史)。
+
+    with_tools=True 时追加受控工具使用说明（契约里的 pet_tool_appendix）。"""
     cfg = NavAiConfig.get_solo()
     persona_text = (persona or cfg.pet_persona or PET_DEFAULT_PERSONA).strip()
     system = (persona_text + f'\n你的名字是"小鲸鱼"。\n' + pet_time_context())
+    if with_tools:
+        system += ai_spec.prompt('pet_tool_appendix', '')
     messages = [{'role': 'system', 'content': system}]
     for m in (memory or [])[-40:]:
         if isinstance(m, dict) and m.get('role') in ('user', 'assistant') and m.get('content'):
@@ -941,11 +1137,16 @@ def deepseek_balance():
         raise AiUpstreamError('余额查询返回的不是 JSON')
     infos = data.get('balance_infos') or []
     total = ''
+    picked = None
     for it in infos:
         if it.get('currency') == 'CNY':
-            total = it.get('total_balance', '')
+            picked = it
             break
+    if picked is None and infos:
+        picked = infos[0]                 # 非人民币账户(如 USD)回落首项币种,别返回空串
+    if picked is not None:
+        total = picked.get('total_balance', '')
     return {'is_available': bool(data.get('is_available')),
             'total_balance': total,
-            'currency': (infos[0].get('currency') if infos else 'CNY'),
+            'currency': (picked.get('currency') if picked else 'CNY'),
             'raw': infos}

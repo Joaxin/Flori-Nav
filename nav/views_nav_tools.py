@@ -4,14 +4,16 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import NAV_META_READ_MAX, _json_body, _parse_tool_meta, logger, owner_only
+from .views_nav_base import (NAV_META_READ_MAX, NAV_URL_MAX, _json_body, _normalize_nav_url,
+                             _parse_tool_meta, logger, owner_only)
 from django.views.decorators.http import require_POST, require_http_methods
 
 from .models import NavTool
 from django.db import IntegrityError
-from django.http import HttpResponse, JsonResponse
+from django.http import HttpResponse, HttpResponseRedirect, JsonResponse
 from django.shortcuts import get_object_or_404
 from django.urls import reverse
+from urllib.parse import urlencode
 import json
 import re
 import uuid
@@ -41,6 +43,7 @@ def _nav_tool_sanitize_text(raw_bytes):
 
 
 @require_POST
+@owner_only
 def nav_tool_upload(request):
     file = request.FILES.get('tool_file')
     if not file:
@@ -91,6 +94,7 @@ def nav_tool_upload(request):
 
 
 @require_POST
+@owner_only
 def nav_tool_edit(request):
     """改工具的名称/大类/简介(不碰文件与 pk):托管页 URL 不变,工具自己存在
     localStorage 里的数据不会因为"重命名"而丢。"""
@@ -148,6 +152,7 @@ def nav_tool_open(request, pk):
 
 
 @require_POST
+@owner_only
 def nav_tool_delete(request):
     data, err = _json_body(request)
     if err:
@@ -189,6 +194,13 @@ def nav_manifest(request):
         'start_url': start,
         'scope': start if start.endswith('/') else start.rsplit('/', 1)[0] + '/',
         'display': 'standalone',
+        # PWA 分享目标（2026-12-31）：手机系统分享菜单选「寻花集」→ GET /nav/share/ → 预填添加弹窗
+        'share_target': {
+            'action': reverse('nav_share'),
+            'method': 'GET',
+            'enctype': 'application/x-www-form-urlencoded',
+            'params': {'title': 'title', 'text': 'text', 'url': 'url'},
+        },
         # 2026-12-21 启动页状态栏对比度修复：background_color 与 theme_color 同用品牌砖红。
         # 之前 background_color 是近白 #f8f9fa、theme_color 是砖红，安卓启动窗口可能出现
         # 白底 + 白色状态栏图标的组合（时间/信号/电量几乎隐形），两色统一后白图标压在砖红上清晰可见。
@@ -265,3 +277,29 @@ self.addEventListener('fetch', (e) => {
 """.strip()
     return HttpResponse(js, content_type='application/javascript')
 
+
+
+@require_http_methods(['GET'])
+def nav_share(request):
+    """PWA share_target 落点（2026-12-31）：把系统分享的标题/链接转成 /nav/?add=1 预填参数。
+
+    只接受 http(s)；分享文本里没有 url 参数时从 text 里提取第一个链接；
+    非法 scheme / 没带链接就只回首页，不把任意字符串塞进地址栏。"""
+    title = (request.GET.get('title') or '').strip()[:120]
+    text = (request.GET.get('text') or '').strip()
+    raw_url = (request.GET.get('url') or '').strip()
+    if not raw_url and text:
+        m = re.search(r'https?://\S+', text)
+        if m:
+            raw_url = m.group(0)
+    url = _normalize_nav_url(raw_url)[:NAV_URL_MAX] if raw_url else ''
+    target = reverse('nav_sites')
+    if not url:
+        return HttpResponseRedirect(target)
+    query = {'add': '1', 'url': url}
+    if title:
+        query['name'] = title
+    desc = re.sub(r'https?://\S+', '', text).strip()[:300] if text else ''
+    if desc:
+        query['desc'] = desc
+    return HttpResponseRedirect(target + '?' + urlencode(query))

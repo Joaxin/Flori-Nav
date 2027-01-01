@@ -46,15 +46,18 @@ from .views_nav_check import (
     _nav_is_same_site, _nav_link_param, _nav_site_key, _nav_split_subcat, _parse_moved_urls,
     _read_html_capped, _record_link_checks, nav_link_adopt, nav_link_check, nav_link_fix,
 )  # noqa: F401
+from .views_nav_insights import (
+    api_nav_directory_audit, api_nav_weekly_report,
+)  # noqa: F401
 from .views_nav_export import (
-    _bookmark_a_line, nav_export, nav_export_bookmark, nav_import, nav_reset,
+    _bookmark_a_line, nav_export, nav_export_bookmark, nav_import, api_nav_import_clean, nav_reset,
 )  # noqa: F401
 from .views_nav_guest import nav_guest  # noqa: F401
 from .views_nav_quiz import api_nav_quiz_config, nav_quiz  # noqa: F401
 from .nav_access import nav_login, nav_logout  # noqa: F401
 from .views_nav_tools import (
     NAV_TOOL_MAX_BYTES, _HTML_TAG_RE, _nav_tool_sanitize_text, nav_manifest, nav_pwa_icon,
-    nav_sw, nav_tool_delete, nav_tool_edit, nav_tool_open, nav_tool_upload,
+    nav_share, nav_sw, nav_tool_delete, nav_tool_edit, nav_tool_open, nav_tool_upload,
 )  # noqa: F401
 from .views_nav_ai import (
     _nav_fetch_meta_map, _nav_meta_best_effort, api_nav_ai_config, api_nav_ai_generate,
@@ -62,12 +65,22 @@ from .views_nav_ai import (
     api_nav_ai_import, api_nav_ai_parse, api_nav_ai_prompt,
     api_nav_ai_classify_items, api_nav_ai_classify_batch, api_nav_ai_classify_prompt,
     api_nav_ai_classify_parse, api_nav_ai_classify_apply, api_nav_ai_suggest, api_nav_ai_search,
-    api_nav_ai_endpoint_delete,
+    api_nav_ai_endpoint_delete, api_nav_ai_embed, api_nav_ai_skin, api_nav_ai_rag,
+    api_nav_ai_replace,
 )  # noqa: F401
 from .views_nav_pet import (
     _PET_GEO_CACHE_TTL, _PET_GEO_TIMEOUT, _pet_ai_status, _pet_geo_pick, _pet_geo_score,
     _pet_geo_strip_suffix, api_nav_pet_ai_config, api_nav_pet_balance, api_nav_pet_brief,
-    api_nav_pet_chat, api_nav_pet_quick, api_nav_pet_daily_en, api_nav_pet_geo,
+    api_nav_pet_chat, api_nav_pet_chat_stream, api_nav_pet_tool_apply,
+    api_nav_pet_quick, api_nav_pet_daily_en, api_nav_pet_geo,
     api_nav_pet_ip_geo, api_nav_pet_weather, api_nav_pet_forecast,
     api_nav_pet_whisper,
 )  # noqa: F401
+from .views_nav_sync import api_nav_sync  # noqa: F401
+from .views_nav_rest import (  # noqa: F401
+    api_nav_rest_site_detail, api_nav_rest_site_list,
+)
+from .views_nav_collections import (  # noqa: F401
+    api_nav_collection_detail, api_nav_collection_list,
+    api_nav_collection_preview, api_nav_collection_sites,
+)

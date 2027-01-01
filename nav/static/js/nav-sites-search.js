@@ -5,6 +5,24 @@ jQuery(function ($) {
     const B = window.NavSitesBridge || {};
     function showToast(msg, action) { if (window.navToast) window.navToast(msg, action); }
     function navHistorySave(q) { if (B.navHistorySave) B.navHistorySave(q); }
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) {}
+        return i18nApply(zh, vars);
+    }
     // 顶部搜索引擎框:引擎选择记住在本机,{query} 占位替换后新标签页打开
     const $engineSel = $('#navEngineSel');
     const ENGINE_KEY = 'navEngines';
@@ -76,7 +94,7 @@ jQuery(function ($) {
         const $list = $('#engCustomList').empty();
         const all = navAllEngItems();
         const hidden = navEngineHiddenGet();
-        if (!all.length) { $list.append('<div class="text-muted">暂无引擎</div>'); return; }
+        if (!all.length) { $list.append('<div class="text-muted">' + T('eng.no-engines', null, '暂无引擎') + '</div>'); return; }
         all.forEach(function (el) {
             const url = String(el.dataset.url || '');
             const name = String(el.dataset.name || url);
@@ -91,7 +109,7 @@ jQuery(function ($) {
             paintEngChip($chip[0], name, url);
             $row.append($chip);
             $row.append($('<span class="flex-grow-1 text-truncate">').text(name));
-            $row.append($('<span class="badge text-bg-light">').text(custom ? '自定义' : '内置'));
+            $row.append($('<span class="badge text-bg-light">').text(custom ? T('quick.custom', null, '自定义') : T('eng.builtin', null, '内置')));
             if (custom) {
                 $('<button type="button" class="btn btn-sm btn-outline-danger py-0 px-1 eng-del">×</button>')
                     .attr('data-url', url).appendTo($row);
@@ -99,7 +117,7 @@ jQuery(function ($) {
             $list.append($row);
         });
         const shown = all.length - hidden.filter(function (u) { return all.some(function (el) { return el.dataset.url === u; }); }).length;
-        $('#engVisibleHint').text('显示 ' + shown + ' / ' + all.length + '，至少保留一个');
+        $('#engVisibleHint').text(T('eng.visible-count', { shown: shown, total: all.length }, '显示 {shown} / {total}，至少保留一个'));
     }
     function applyEngineVisibility() {
         const before = navEngineHiddenGet();
@@ -273,18 +291,18 @@ jQuery(function ($) {
         let url = $('#engUrl').val().trim();
         const $err = $('#engError');
         function fail(msg) { $err.text(msg).removeClass('d-none'); }
-        if (!name || !url) return fail('名称和网址模板都要填');
+        if (!name || !url) return fail(T('eng.name-url-required', null, '名称和网址模板都要填'));
         if (/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(url)) {
-            if (!/^https?:\/\//i.test(url)) return fail('只支持 http/https 搜索地址');
+            if (!/^https?:\/\//i.test(url)) return fail(T('eng.http-only', null, '只支持 http/https 搜索地址'));
         } else {
             url = 'https://' + url;
         }
-        if (url.indexOf('{query}') < 0) return fail('网址模板里必须包含 {query} 占位符,例如 https://www.so.com/s?q={query}');
+        if (url.indexOf('{query}') < 0) return fail(T('eng.query-placeholder', null, '网址模板里必须包含 {query} 占位符,例如 https://www.so.com/s?q={query}'));
         // 查重要同时看内置菜单项和本机自定义列表;旧代码 $engineSel.find('option') 是
         // select 时代残留,hidden input 没有 option,查重永远不命中
         const dup = navEnginesGet().some(function(en) { return en.url === url; }) ||
             $('#navEngineMenu .dropdown-item').toArray().some(function(el) { return el.dataset.url === url; });
-        if (dup) return fail('该引擎已在列表里(内置或已添加过)');
+        if (dup) return fail(T('eng.duplicate', null, '该引擎已在列表里(内置或已添加过)'));
         $err.addClass('d-none');
         const list = navEnginesGet();
         list.push({name: name, url: url});
@@ -295,7 +313,7 @@ jQuery(function ($) {
         // 旧写法只写 $engineSel.val(url),左侧显示的仍是上一个引擎(误以为没添加成功)
         navEngineSelect(url);
         $('#engName,#engUrl').val('');
-        showToast('已添加引擎「' + name + '」');
+        showToast(T('eng.added', { name: name }, '已添加引擎「{name}」'));
     });
     $('#engCustomList').on('click', '.eng-del', function() {
         const url = String($(this).data('url') || '');
@@ -317,7 +335,7 @@ jQuery(function ($) {
         if (!checked) {
             if (navVisibleEngItems().length <= 1) {
                 this.checked = true;
-                showToast('至少保留一个搜索引擎');
+                showToast(T('eng.keep-one-engine', null, '至少保留一个搜索引擎'));
                 return;
             }
             if (hidden.indexOf(url) < 0) hidden.push(url);
@@ -377,14 +395,14 @@ jQuery(function ($) {
     $('#navWebSearch').on('submit', function(e) {
         e.preventDefault();
         const typed = $('#navEngineQ').val().trim();
-        if (!typed) { showToast('先输入要搜索的内容'); $('#navEngineQ').trigger('focus'); return; }
+        if (!typed) { showToast(T('eng.empty-query', null, '先输入要搜索的内容')); $('#navEngineQ').trigger('focus'); return; }
         // 前缀命中就临时换引擎,但不改用户已选的引擎(下拉里保持原样)
         const bang = navBangParse(typed);
         const q = bang ? bang.q : typed;
         navHistorySave(typed);
         try { localStorage.setItem('navSearchEngine', $engineSel.val()); } catch (e) {}
         const tpl = bang ? bang.url : ($engineSel.val() || '');
-        if (window.navPetState) { navPetState('work'); navPetSay('我帮你搜「' + (q.length > 18 ? q.slice(0, 18) + '…' : q) + '」!', 2200); }   // 任务联动
+        if (window.navPetState) { navPetState('work'); navPetSay(T('eng.pet-search', { q: q.length > 18 ? q.slice(0, 18) + '…' : q }, '我帮你搜「{q}」!'), 2200); }   // 任务联动
         window.open(tpl.replace('{query}', encodeURIComponent(q)), '_blank', 'noopener');
     });
     // Shift+回车一键三开前三个可见引擎；必须拦 keydown（submit 事件没有 shiftKey）；开关走 window.navHotkeys。

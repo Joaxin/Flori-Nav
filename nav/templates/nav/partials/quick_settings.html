@@ -1,61 +1,61 @@
+{% load nav_i18n %}
             <div class="dropdown-menu dropdown-menu-end p-2 shadow" id="navQuickSettingsMenu" style="width: min(292px, calc(100vw - 24px));">
                     <div class="nav-quick-sec">
-                        <div class="form-text small mb-1">外观</div>
-                        <div class="form-text small mb-1 text-muted">明暗</div>
-                        <div class="d-flex align-items-center gap-2 mb-2" id="navColorModeGroup">
-                            <div class="form-check form-switch mb-0">
-                                <input class="form-check-input" type="checkbox" id="setColorModeAuto">
-                                <label class="form-check-label small" for="setColorModeAuto">跟随系统明暗</label>
-                            </div>
-                            <span class="small text-muted" data-tip="关掉就固定浅色；想要深色请选「极光」皮肤">?</span>
+                        <div class="form-text small mb-1" data-i18n="quick.appearance">{% tr 'quick.appearance' %}</div>
+                        <div class="form-text small mb-1 text-muted" data-i18n="quick.theme_mode">{% tr 'quick.theme_mode' %}</div>
+                        <div class="btn-group btn-group-sm w-100 mb-1" role="group" id="navColorModeGroup" aria-label="{% tr 'quick.group_color_mode' %}" data-i18n-attr="aria-label:quick.group_color_mode">
+                            <button type="button" class="btn btn-outline-secondary" data-nav-color-mode="auto" title="{% tr 'tip.auto_follow_system' %}" data-i18n="quick.auto" data-i18n-attr="title:tip.auto_follow_system">{% tr 'quick.auto' %}</button>
+                            <button type="button" class="btn btn-outline-secondary" data-nav-color-mode="light" title="{% tr 'tip.always_light' %}" data-i18n="quick.light" data-i18n-attr="title:tip.always_light">{% tr 'quick.light' %}</button>
+                            <button type="button" class="btn btn-outline-secondary" data-nav-color-mode="dark" title="{% tr 'tip.always_dark' %}" data-i18n="quick.dark" data-i18n-attr="title:tip.always_dark">{% tr 'quick.dark' %}</button>
                         </div>
-                        <div class="form-text small mb-1 text-muted">皮肤</div>
-                        <div id="navThemeMenu" class="nav-quick-theme-grid mb-2" role="group" aria-label="主题皮肤">
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="default" title="默认蓝灰">默认</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="aurora" title="冷色渐变、轻发光">极光</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="paper" title="米白纸感、柔边框">纸质</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="ink" title="黑白墨色、强对比">水墨</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="study" title="深木色、暖黄光">书房</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="custom" title="自定义颜色 / CSS（到 ⚙ 设置 → 外观 里调）">自定义</button>
+                        <div class="form-text small text-muted mb-2 d-none" id="navColorModeHint" data-i18n="tip.aurora_locked">{% tr 'tip.aurora_locked' %}</div>
+                        <div class="form-text small mb-1 text-muted" data-i18n="quick.skin">{% tr 'quick.skin' %}</div>
+                        <div id="navThemeMenu" class="nav-quick-theme-grid mb-2" role="group" aria-label="{% tr 'settings.theme-skins' %}" data-i18n-attr="aria-label:settings.theme-skins">
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="default" title="{% tr 'tip.skin_default_hint' %}" data-i18n="quick.skin_default" data-i18n-attr="title:tip.skin_default_hint">{% tr 'quick.skin_default' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="aurora" title="{% tr 'tip.aurora_hint' %}" data-i18n="quick.aurora" data-i18n-attr="title:tip.aurora_hint">{% tr 'quick.aurora' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="paper" title="{% tr 'tip.paper_hint' %}" data-i18n="quick.paper" data-i18n-attr="title:tip.paper_hint">{% tr 'quick.paper' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="ink" title="{% tr 'tip.ink_hint' %}" data-i18n="quick.ink" data-i18n-attr="title:tip.ink_hint">{% tr 'quick.ink' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="study" title="{% tr 'tip.study_hint' %}" data-i18n="quick.study" data-i18n-attr="title:tip.study_hint">{% tr 'quick.study' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-nav-theme="custom" title="{% tr 'tip.custom_hint' %}" data-i18n="quick.custom" data-i18n-attr="title:tip.custom_hint">{% tr 'quick.custom' %}</button>
                         </div>
                     </div>
                     <hr class="my-2">
                     <div class="nav-quick-sec">
-                        <div class="form-text small mb-1">排列</div>
+                        <div class="form-text small mb-1" data-i18n="quick.layout">{% tr 'quick.layout' %}</div>
                         <div class="nav-quick-layout-grid mb-2" role="group" id="navQuickLayoutGroup">
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="card" title="三列卡片 + 简介（默认）">卡片</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="icon" title="无边框大图标，悬停浮起（类 Flame）">大图标</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="list" title="左图标 + 站名 / 简介两行（类音乐播放器列表）">媒体行</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="mag" title="两列宽卡，大图标 + 完整简介（杂志风）">杂志</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="min" title="纯文字一行一项，超紧凑">极简</button>
-                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="cols" title="分类成列，条目单行图标 + 名称（类 booky）">分栏</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="card" title="{% tr 'tip.layout_card_hint' %}" data-i18n="quick.layout_card" data-i18n-attr="title:tip.layout_card_hint">{% tr 'quick.layout_card' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="icon" title="{% tr 'tip.layout_icon_hint' %}" data-i18n="quick.layout_icon" data-i18n-attr="title:tip.layout_icon_hint">{% tr 'quick.layout_icon' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="list" title="{% tr 'tip.layout_list_hint' %}" data-i18n="quick.layout_list" data-i18n-attr="title:tip.layout_list_hint">{% tr 'quick.layout_list' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="mag" title="{% tr 'tip.layout_mag_hint' %}" data-i18n="quick.layout_mag" data-i18n-attr="title:tip.layout_mag_hint">{% tr 'quick.layout_mag' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="min" title="{% tr 'tip.layout_min_hint' %}" data-i18n="quick.layout_min" data-i18n-attr="title:tip.layout_min_hint">{% tr 'quick.layout_min' %}</button>
+                            <button type="button" class="btn btn-sm btn-outline-secondary" data-layout="cols" title="{% tr 'tip.layout_cols_hint' %}" data-i18n="quick.layout_cols" data-i18n-attr="title:tip.layout_cols_hint">{% tr 'quick.layout_cols' %}</button>
                         </div>
                     </div>
                     <hr class="my-2">
                     <div class="nav-quick-sec">
-                        <div class="form-text small mb-1">显隐</div>
+                        <div class="form-text small mb-1" data-i18n="quick.visibility">{% tr 'quick.visibility' %}</div>
                         <div class="btn-group btn-group-sm w-100 mb-2" role="group" id="navQuickUiModeGroup">
-                            <button type="button" class="btn btn-outline-secondary" data-ui-mode="browse" title="时钟 / 目录 / 搜索框 / 最近使用全露出，卡片网址与操作按钮收起">浏览</button>
-                            <button type="button" class="btn btn-outline-secondary" data-ui-mode="zen" title="只留卡片本身">专注</button>
+                            <button type="button" class="btn btn-outline-secondary" data-ui-mode="browse" title="{% tr 'tip.mode_browse_hint' %}" data-i18n="quick.mode_browse" data-i18n-attr="title:tip.mode_browse_hint">{% tr 'quick.mode_browse' %}</button>
+                            <button type="button" class="btn btn-outline-secondary" data-ui-mode="zen" title="{% tr 'tip.mode_focus_hint' %}" data-i18n="quick.mode_focus" data-i18n-attr="title:tip.mode_focus_hint">{% tr 'quick.mode_focus' %}</button>
                         </div>
                         <div class="form-check form-switch mb-1">
                             <input class="form-check-input" type="checkbox" id="navQuickShowToc">
-                            <label class="form-check-label small" for="navQuickShowToc">左侧目录</label>
-                            <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="和设置里的「显示左侧目录」是同一个开关；关掉目录后，这个入口也会一起隐藏。" aria-label="说明"></i>
+                            <label class="form-check-label small" for="navQuickShowToc" data-i18n="quick.show_toc">{% tr 'quick.show_toc' %}</label>
+                            <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="{% tr 'tip.show_toc_hint' %}" aria-label="{% tr 'common.info' %}" data-i18n-attr="data-tip:tip.show_toc_hint,aria-label:common.info"></i>
                         </div>
                         <div class="form-check form-switch mb-1 nav-weather-switch-row">
                             <input class="form-check-input" type="checkbox" id="navQuickShowWeather">
-                            <label class="form-check-label small" for="navQuickShowWeather">搜索框右侧天气</label>
-                            <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="搜索框旁边的小天气按钮（图标 + 温度 + 城市，有预警会带 ⚠），点一下打开完整天气卡片；和全部设置里的开关同步，关掉只是收起按钮，不影响桌宠问天气。" aria-label="说明"></i>
+                            <label class="form-check-label small" for="navQuickShowWeather" data-i18n="quick.show_weather">{% tr 'quick.show_weather' %}</label>
+                            <i class="fas fa-circle-question nav-help" role="button" tabindex="0" data-tip="{% tr 'tip.show_weather_hint' %}" aria-label="{% tr 'common.info' %}" data-i18n-attr="data-tip:tip.show_weather_hint,aria-label:common.info"></i>
                         </div>
                     </div>
                     <hr class="my-2">
-                    <button type="button" class="btn btn-sm btn-outline-primary w-100" id="navOpenAllSettings" title="主题色、图标布局细节、壁纸、页面宽度、元素显隐、顺序整理、内置站点维护">
-                        <i class="fas fa-sliders me-1"></i>全部设置<i class="fas fa-arrow-right ms-1" style="font-size:.8em"></i>
+                    <button type="button" class="btn btn-sm btn-outline-primary w-100" id="navOpenAllSettings" title="{% tr 'tip.all_settings_hint' %}" data-i18n-attr="title:tip.all_settings_hint">
+                        <i class="fas fa-sliders me-1"></i><span data-i18n="quick.all_settings">{% tr 'quick.all_settings' %}</span><i class="fas fa-arrow-right ms-1" style="font-size:.8em"></i>
                     </button>
                     {% if not nav_guest_mode %}
-                    <a href="{% url 'nav_guest' %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary w-100 mt-2" id="navQuickGuestPreview" title="打开只读访客端，查看别人眼中的页面">
-                        <i class="fas fa-user me-1"></i>查看访客端
+                    <a href="{% url 'nav_guest' %}" target="_blank" rel="noopener" class="btn btn-sm btn-outline-secondary w-100 mt-2" id="navQuickGuestPreview" title="{% tr 'tip.guest_preview_hint' %}" data-i18n-attr="title:tip.guest_preview_hint">
+                        <i class="fas fa-user me-1"></i><span data-i18n="quick.guest_preview">{% tr 'quick.guest_preview' %}</span>
                     </a>
                     {% endif %}
                 </div>

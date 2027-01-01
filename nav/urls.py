@@ -4,6 +4,12 @@ from django.urls import path
 from . import views
 from .views_nav_check import nav_link_fix
 from .views_nav_quiz import api_nav_quiz_config, nav_quiz
+from .views_nav_sync import api_nav_sync
+from .views_nav_rest import api_nav_rest_site_detail, api_nav_rest_site_list
+from .views_nav_collections import (
+    api_nav_collection_detail, api_nav_collection_list,
+    api_nav_collection_preview, api_nav_collection_sites,
+)
 
 urlpatterns = [
     # `/nav/` 单入口:带令牌=主人全量页,不带=访客只读页(见 nav/nav_access.py)
@@ -34,11 +40,15 @@ urlpatterns = [
     path('api/nav/batch/', views.api_nav_batch, name='api_nav_batch'),
     path('api/nav/archive/', views.api_nav_archive, name='api_nav_archive'),
     path('api/nav/hygiene/', views.api_nav_hygiene, name='api_nav_hygiene'),
+    # 目录架构体检师 + 寻花周报（2026-12-31，纯本地统计，不调 AI）
+    path('api/nav/insights/audit/', views.api_nav_directory_audit, name='api_nav_directory_audit'),
+    path('api/nav/insights/weekly/', views.api_nav_weekly_report, name='api_nav_weekly_report'),
     path('api/nav/duplicates/', views.api_nav_duplicates, name='api_nav_duplicates'),
     path('api/nav/link-adopt/', views.nav_link_adopt, name='nav_link_adopt'),
     path('api/nav/export/', views.nav_export, name='nav_export'),
     path('api/nav/export-bookmark/', views.nav_export_bookmark, name='api_nav_export_bookmark'),
     path('api/nav/import/', views.nav_import, name='nav_import'),
+    path('api/nav/import/clean/', views.api_nav_import_clean, name='api_nav_import_clean'),
     path('api/nav/reset/', views.nav_reset, name='nav_reset'),
     path('api/nav/category-order/', views.nav_category_order, name='nav_category_order'),
     path('api/nav/category-unhide/', views.api_nav_category_unhide, name='api_nav_category_unhide'),
@@ -61,6 +71,15 @@ urlpatterns = [
     path('api/nav/guest-scope/', views.api_nav_guest_scope, name='api_nav_guest_scope'),
     # 访客准入答题的配置读写(主人):题目/可接受答案/提示/开关
     path('api/nav/quiz-config/', api_nav_quiz_config, name='api_nav_quiz_config'),
+
+    # --- 跨端同步(星标/最近/偏好) + 站点 REST API + 智能集合规则（2026-12-31） ---
+    path('api/nav/sync/', api_nav_sync, name='api_nav_sync'),
+    path('api/nav/rest/sites/', api_nav_rest_site_list, name='api_nav_rest_sites'),
+    path('api/nav/rest/sites/<int:pk>/', api_nav_rest_site_detail, name='api_nav_rest_site_detail'),
+    path('api/nav/smart-collections/', api_nav_collection_list, name='api_nav_collections'),
+    path('api/nav/smart-collections/preview/', api_nav_collection_preview, name='api_nav_collection_preview'),
+    path('api/nav/smart-collections/<int:pk>/', api_nav_collection_detail, name='api_nav_collection_detail'),
+    path('api/nav/smart-collections/<int:pk>/sites/', api_nav_collection_sites, name='api_nav_collection_sites'),
     path('nav/tools/<int:pk>/', views.nav_tool_open, name='nav_tool_open'),
     path('api/nav/tools/upload/', views.nav_tool_upload, name='nav_tool_upload'),
     path('api/nav/tools/edit/', views.nav_tool_edit, name='nav_tool_edit'),
@@ -68,6 +87,8 @@ urlpatterns = [
 
     # --- PWA 壳(仅独立 nav/base.html 引用;宿主模式不会加载,零影响) ---
     path('nav/manifest.webmanifest', views.nav_manifest, name='nav_manifest'),
+    # PWA share_target 落点：系统分享菜单 → 预填添加站点弹窗
+    path('nav/share/', views.nav_share, name='nav_share'),
     path('nav/icon.svg', views.nav_pwa_icon, name='nav_pwa_icon'),
     path('nav-sw.js', views.nav_sw, name='nav_sw'),
 
@@ -85,6 +106,10 @@ urlpatterns = [
     # --- AI 分类 + 标签(给已有站点重判大类/小分类并补标签;未配置 AI 时走提示词手动模式) ---
     path('api/nav/ai/suggest/', views.api_nav_ai_suggest, name='api_nav_ai_suggest'),
     path('api/nav/ai/search/', views.api_nav_ai_search, name='api_nav_ai_search'),
+    path('api/nav/ai/embed/', views.api_nav_ai_embed, name='api_nav_ai_embed'),
+    path('api/nav/ai/skin/', views.api_nav_ai_skin, name='api_nav_ai_skin'),
+    path('api/nav/ai/rag/', views.api_nav_ai_rag, name='api_nav_ai_rag'),
+    path('api/nav/ai/replace/', views.api_nav_ai_replace, name='api_nav_ai_replace'),
     path('api/nav/ai/classify-items/', views.api_nav_ai_classify_items, name='api_nav_ai_classify_items'),
     path('api/nav/ai/classify-batch/', views.api_nav_ai_classify_batch, name='api_nav_ai_classify_batch'),
     path('api/nav/ai/classify-prompt/', views.api_nav_ai_classify_prompt, name='api_nav_ai_classify_prompt'),
@@ -99,6 +124,8 @@ urlpatterns = [
     # --- 桌宠 AI(移植 dsh-pet):配置 / 对话 / AI 碎碎念 / DeepSeek 余额 ---
     path('api/nav/pet-ai/config/', views.api_nav_pet_ai_config, name='api_nav_pet_ai_config'),
     path('api/nav/pet-ai/chat/', views.api_nav_pet_chat, name='api_nav_pet_chat'),
+    path('api/nav/pet-ai/chat/stream/', views.api_nav_pet_chat_stream, name='api_nav_pet_chat_stream'),
+    path('api/nav/pet-ai/tool-apply/', views.api_nav_pet_tool_apply, name='api_nav_pet_tool_apply'),
     path('api/nav/pet-quick/', views.api_nav_pet_quick, name='api_nav_pet_quick'),
     path('api/nav/pet-ai/whisper/', views.api_nav_pet_whisper, name='api_nav_pet_whisper'),
     path('api/nav/pet-ai/balance/', views.api_nav_pet_balance, name='api_nav_pet_balance'),

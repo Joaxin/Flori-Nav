@@ -3,6 +3,25 @@
 (function () {
     'use strict';
 
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) {}
+        return i18nApply(zh, vars);
+    }
+
     var cfgEl = document.getElementById('navSiteUrls');
     var endpoint = '';
     try {
@@ -46,7 +65,7 @@
         if (hubEl) {
             if (hubEl.classList.contains('nav-preset-portal')) {
                 if (window.matchMedia('(max-width: 575.98px)').matches) return 2;
-                if (window.matchMedia('(max-width: 767.98px)').matches) return 3;
+                if (window.matchMedia('(max-width: 1023.98px)').matches) return 3;
                 if (window.matchMedia('(max-width: 1199.98px)').matches) return 4;
                 return 6;
             }
@@ -156,13 +175,13 @@
 
         var text = document.createElement('span');
         text.className = 'nav-lazy-text';
-        text.textContent = '「' + catName(cat) + '」加载失败';
+        text.textContent = T('lazy.cat-failed', { cat: catName(cat) }, '「{cat}」加载失败');
         box.appendChild(text);
 
         var btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'nav-lazy-retry';
-        btn.textContent = '重试';
+        btn.textContent = T('care.retry', null, '重试');
         btn.addEventListener('click', function () {
             cat.removeAttribute('data-lazy-error');
             loadCategory(cat).catch(function () { /* 失败会再次显示错误块 */ });
@@ -242,7 +261,7 @@
         if (!queue.length) return Promise.resolve();
         if (!toastShown && queue.length > 3 && typeof window.navToast === 'function') {
             toastShown = true;
-            window.navToast('正在加载全部分类…');
+            window.navToast(T('lazy.loading-all', null, '正在加载全部分类…'));
         }
         var failed = 0;
         function runBatch() {
@@ -254,7 +273,7 @@
         }
         allPromise = runBatch().then(function () {
             if (failed && typeof window.navToast === 'function') {
-                window.navToast(failed + ' 个分类加载失败，可点分类内「重试」');
+                window.navToast(T('lazy.failed-n', { n: failed }, '{n} 个分类加载失败，可点分类内「重试」'));
             }
             // 搜索建议面板在输入那一刻只看到已加载卡片；补齐后让它按同一个词重画一次，
             // 否则会出现「站内没有匹配」但实际过滤后有命中的矛盾。

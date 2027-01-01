@@ -17,8 +17,23 @@
     var selected = {};
     var bulkBar = null;
 
-    function T(zh) {
-        return (window.NavI18n && typeof window.NavI18n.t === 'function') ? window.NavI18n.t(zh) : zh;
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
     }
 
     function toast(msg) {
@@ -77,7 +92,7 @@
         saveParentOrder(parent);
         col.classList.add('site-moved');
         setTimeout(function () { col.classList.remove('site-moved'); }, 900);
-        toast(T('顺序已保存到本机，只影响这台浏览器'));
+        toast(T('gss.order_saved', null, '顺序已保存到本机，只影响这台浏览器'));
     }
     /* 载入/刷新后按本机顺序表重排;只处理有记录的父容器,不碰没动过的分组 */
     function applySnapshotOrder() {
@@ -191,12 +206,12 @@
         cur.order.splice(i, 1);
         cur.order.splice(j, 0, cat);
         window.navGuestLocal.setCatOrder(cur.order, cur.hidden).then(function (ok) {
-            toast(ok ? '本机分类顺序已更新' : '排序保存失败');
+            toast(ok ? T('gss.order_updated', null, '本机分类顺序已更新') : T('gss.order_save_failed', null, '排序保存失败'));
         });
     }
     function promptRenameCat(old) {
         if (!old || !window.navPrompt) return;
-        window.navPrompt({ title: '重命名分类（只改本机显示）', value: renameMap[old] || old, placeholder: '新分类名（最多 50 字）' })
+        window.navPrompt({ title: T('gss.rename_cat_title', null, '重命名分类（只改本机显示）'), value: renameMap[old] || old, placeholder: T('gss.rename_ph', null, '新分类名（最多 50 字）') })
             .then(function (input) {
                 if (input === null) return;
                 var next = String(input).trim().slice(0, 50);
@@ -204,7 +219,7 @@
                 renameMap[old] = next;
                 saveRename();
                 applyRenames();
-                toast('分类已改名，只影响这台浏览器');
+                toast(T('gss.rename_done', null, '分类已改名，只影响这台浏览器'));
             });
     }
     function promptRename(el) {
@@ -220,9 +235,9 @@
         var isLeaf = level === 3;
         var current = subRenameMap[key] || (isLeaf ? leaf : parent);
         var title = isLeaf
-            ? '重命名三级分类「' + parent + ' / ' + leaf + '」（只改本机显示）'
-            : '重命名二级分类「' + current + '」（只改本机显示）';
-        window.navPrompt({ title: title, value: current, placeholder: '新分类名（最多 50 字）' })
+            ? T('gss.rename_sub3_title', { parent: parent, leaf: leaf }, '重命名三级分类「{parent} / {leaf}」（只改本机显示）')
+            : T('gss.rename_sub2_title', { current: current }, '重命名二级分类「{current}」（只改本机显示）');
+        window.navPrompt({ title: title, value: current, placeholder: T('gss.rename_ph', null, '新分类名（最多 50 字）') })
             .then(function (input) {
                 if (input === null) return;
                 var next = String(input).trim().slice(0, 50);
@@ -230,7 +245,7 @@
                 subRenameMap[key] = next;
                 saveSubRename();
                 applySubRenames();
-                toast('分类已改名，只影响这台浏览器');
+                toast(T('gss.rename_done', null, '分类已改名，只影响这台浏览器'));
             });
     }
     function addSiteToCat(el, presetCat) {
@@ -249,8 +264,8 @@
         var key = cardKey(col);
         if (!key) return;
         var data = window.navGuestLocal.snapshotCardData(key);
-        if (!data) { toast('这张卡片的数据读不到，刷新后再试'); return; }
-        if (!window.navGuestEdit) { toast('访客编辑组件未加载'); return; }
+        if (!data) { toast(T('gss.card_data_unreadable', null, '这张卡片的数据读不到，刷新后再试')); return; }
+        if (!window.navGuestEdit) { toast(T('gss.editor_not_loaded', null, '访客编辑组件未加载')); return; }
         window.navGuestEdit(key, { snapshot: true, data: data });
     }
     function hideSnapshot(col) {
@@ -259,16 +274,16 @@
         var name = String(col.getAttribute('data-name') || key);
         function doHide() {
             Promise.resolve(window.navGuestLocal.deleteSnapshot(key)).then(function (ok) {
-                if (!ok) { toast('隐藏失败，请重试'); return; }
-                toast('已从访客页隐藏「' + name + '」，只影响这台浏览器');
+                if (!ok) { toast(T('gss.hide_retry', null, '隐藏失败，请重试')); return; }
+                toast(T('gss.hidden_name', { name: name }, '已从访客页隐藏「{name}」，只影响这台浏览器'));
                 renderHiddenBar();
             });
         }
         if (window.navConfirm) {
             window.navConfirm({
-                title: '从访客页隐藏站点',
-                body: '只隐藏这台浏览器里的「' + name + '」；主人分享的原始站点和服务器数据都不受影响。',
-                danger: true, confirmLabel: '隐藏'
+                title: T('gss.hide_title', null, '从访客页隐藏站点'),
+                body: T('gss.hide_body', { name: name }, '只隐藏这台浏览器里的「{name}」；主人分享的原始站点和服务器数据都不受影响。'),
+                danger: true, confirmLabel: T('tip.hide', null, '隐藏')
             }).then(function (ok) { if (ok) doHide(); });
         } else { doHide(); }
     }
@@ -321,7 +336,7 @@
         var allBtn = bulkBar.querySelector('[data-ngs-all]');
         if (!allBtn) return;
         var n = visibleCards().length;
-        var label = (allVisibleSelected() ? T('取消全选当前可见') : T('全选当前可见')) + T('（{n} 项）').replace('{n}', String(n));
+        var label = (allVisibleSelected() ? T('tip.deselect-all-visible', null, '取消全选当前可见') : T('tip.select-all-visible', null, '全选当前可见')) + T('tip.n', { n: n }, '（{n} 项）');
         allBtn.textContent = label;
         allBtn.setAttribute('aria-label', label);
         allBtn.disabled = !n;
@@ -330,7 +345,7 @@
         if (!bulkBar) return;
         var n = Object.keys(selected).length;
         var count = bulkBar.querySelector('[data-ngs-count]');
-        if (count) count.textContent = n ? T('已选 {n} 项').replace('{n}', String(n)) : T('已选 0 项');
+        if (count) count.textContent = n ? T('tip.n-selected', { n: n }, '已选 {n} 项') : T('tip.0-selected', null, '已选 0 项');
         var hideBtn = bulkBar.querySelector('[data-ngs-hide]');
         if (hideBtn) hideBtn.disabled = !n;
         var openBtn = bulkBar.querySelector('[data-ngs-open]');
@@ -350,20 +365,20 @@
         bulkBar = document.createElement('div');
         bulkBar.id = 'ngSnapBulkBar';
         bulkBar.className = 'ng-bulkbar';
-        bulkBar.innerHTML = '<span class="small text-muted" data-ngs-count>' + T('已选 0 项') + '</span>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ngs-all aria-label="' + T('全选当前可见') + '">' + T('全选当前可见') + '</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-ngs-open disabled>' + T('打开所选') + '</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ngs-hide disabled>' + T('隐藏所选') + '</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-auto" data-ngs-exit>' + T('退出多选') + '</button>'
-            + '<span class="small text-muted">' + T('只作用于这台浏览器；主人库不变') + '</span>';
+        bulkBar.innerHTML = '<span class="small text-muted" data-ngs-count>' + T('tip.0-selected', null, '已选 0 项') + '</span>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ngs-all aria-label="' + T('tip.select-all-visible', null, '全选当前可见') + '">' + T('tip.select-all-visible', null, '全选当前可见') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-ngs-open disabled>' + T('tip.open-selected-2', null, '打开所选') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-danger py-0 px-2" data-ngs-hide disabled>' + T('tip.hide-selected', null, '隐藏所选') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2 ms-auto" data-ngs-exit>' + T('tip.exit-multi-select-2', null, '退出多选') + '</button>'
+            + '<span class="small text-muted">' + T('tip.affects-this-browser-o', null, '只作用于这台浏览器；主人库不变') + '</span>';
         bulkBar.querySelector('[data-ngs-all]').addEventListener('click', function () {
             var cards = visibleCards();
             if (!cards.length) return;
             if (!allVisibleSelected() && cards.length > 10 && window.navConfirm) {
                 window.navConfirm({
-                    title: T('一次选中 {n} 个站点？').replace('{n}', String(cards.length)),
-                    body: T('当前可见结果共 {n} 个站点，全选后可以批量打开或隐藏。').replace('{n}', String(cards.length)),
-                    confirmLabel: T('全选')
+                    title: T('tip.select-n-sites-at-once', { n: cards.length }, '一次选中 {n} 个站点？'),
+                    body: T('tip.there-are-n-visible-si', { n: cards.length }, '当前可见结果共 {n} 个站点，全选后可以批量打开或隐藏。'),
+                    confirmLabel: T('tip.select-all', null, '全选')
                 }).then(function (ok) { if (ok) selectAllVisible(); });
                 return;
             }
@@ -383,11 +398,11 @@
                 chain.then(function () {
                     selected = {};
                     mountChecks(); paintBulkBar(); renderHiddenBar();
-                    toast(T('已隐藏 {n} 个站点（只影响这台浏览器）').replace('{n}', String(urls.length)));
+                    toast(T('tip.hid-n-sites-this-brows', { n: urls.length }, '已隐藏 {n} 个站点（只影响这台浏览器）'));
                 });
             }
             if (window.navConfirm) {
-                window.navConfirm({ title: T('批量隐藏站点'), body: T('把这 {n} 个站点从这台浏览器的访客页移除；主人库不受影响。').replace('{n}', String(urls.length)), danger: true, confirmLabel: T('隐藏') })
+                window.navConfirm({ title: T('tip.hide-sites-in-bulk', null, '批量隐藏站点'), body: T('tip.remove-these-n-sites-f', { n: urls.length }, '把这 {n} 个站点从这台浏览器的访客页移除；主人库不受影响。'), danger: true, confirmLabel: T('tip.hide', null, '隐藏') })
                     .then(function (ok) { if (ok) run(); });
             } else { run(); }
         });
@@ -454,15 +469,15 @@
             hiddenBar.id = 'ngSnapHiddenBar';
             hiddenBar.className = 'ng-bulkbar';
             hiddenBar.innerHTML = '<span class="small text-muted"></span>'
-                + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2">恢复全部</button>';
+                + '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2">' + T('gss.restore_all', null, '恢复全部') + '</button>';
             hiddenBar.querySelector('button').addEventListener('click', function () {
                 if (window.navConfirm) {
-                    window.navConfirm({ title: '恢复快照站点', body: '清除这台浏览器里对快照站点的所有编辑和隐藏，主人分享的原始内容不变。', confirmLabel: '恢复' })
+                    window.navConfirm({ title: T('gss.restore_snap_title', null, '恢复快照站点'), body: T('gss.restore_snap_body', null, '清除这台浏览器里对快照站点的所有编辑和隐藏，主人分享的原始内容不变。'), confirmLabel: T('card.restore', null, '恢复') })
                         .then(function (ok) { if (ok) window.navGuestLocal.restoreSnapshots(); });
                 } else { window.navGuestLocal.restoreSnapshots(); }
             });
         }
-        hiddenBar.querySelector('span').textContent = '本机覆盖 ' + total + ' 项' + (n ? '（已隐藏 ' + n + '）' : '');
+        hiddenBar.querySelector('span').textContent = T('gss.cover_total', { total: total }, '本机覆盖 {total} 项') + (n ? T('gss.cover_hidden', { n: n }, '（已隐藏 {n}）') : '');
         groups.insertBefore(hiddenBar, groups.firstChild);
     }
 
@@ -510,7 +525,7 @@
             if (act === 'rename') { promptRename(catBtn); return; }
             if (act === 'hide') {
                 window.navGuestLocal.setCatHidden(cat, true).then(function (ok) {
-                    toast(ok ? '已隐藏「' + (renameMap[cat] || cat) + '」，只影响这台浏览器' : '隐藏失败');
+                    toast(ok ? T('gss.group_hidden_line', { name: renameMap[cat] || cat }, '已隐藏「{name}」，只影响这台浏览器') : T('tip.hide-failed', null, '隐藏失败'));
                 });
                 return;
             }

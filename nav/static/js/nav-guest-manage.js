@@ -14,6 +14,24 @@
             return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
         });
     }
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
     function toast(msg) {
         if (window.navToast) window.navToast(msg);
         else if (window.console) console.warn('[nav-guest-manage] ' + msg);
@@ -49,12 +67,12 @@
         editModal.tabIndex = -1;
         editModal.innerHTML =
             '<div class="modal-dialog modal-lg"><div class="modal-content">' +
-            '<div class="modal-header"><h5 class="modal-title" id="ngeTitle">编辑本机书签</h5>' +
-            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+            '<div class="modal-header"><h5 class="modal-title" id="ngeTitle">' + T('gm.edit_local', null, '编辑本机书签') + '</h5>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('card.close', null, '关闭') + '"></button></div>' +
             '<div class="modal-body">' +
             '<div class="d-flex align-items-end gap-1 mb-3">' +
             '<ul class="nav nav-tabs small flex-nowrap sf-tabs" id="ngeTabs" role="tablist"></ul>' +
-            '<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="ngeAddTab" title="再加一个站点表单（批量添加，最多 20 个）"><i class="fas fa-plus"></i></button>' +
+            '<button type="button" class="btn btn-sm btn-outline-primary flex-shrink-0" id="ngeAddTab" title="' + T('form.add-another-site-form-', null, '再加一个站点表单（批量添加，最多 20 个）') + '"><i class="fas fa-plus"></i></button>' +
             '<datalist id="ngeCatList"></datalist>' +
             '</div>' +
             '<div class="tab-content" id="ngePanes"></div>' +
@@ -63,9 +81,9 @@
             '<div class="modal-footer flex-wrap gap-2">' +
             '<div class="form-check form-switch me-auto mb-0">' +
             '<input class="form-check-input" type="checkbox" id="ngeKeepOpen">' +
-            '<label class="form-check-label small" for="ngeKeepOpen">保存后继续添加</label></div>' +
-            '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>' +
-            '<button type="button" class="btn btn-primary" id="ngeSave">保存</button>' +
+            '<label class="form-check-label small" for="ngeKeepOpen">' + T('form.keep-adding-after-save', null, '保存后继续添加') + '</label></div>' +
+            '<button type="button" class="btn btn-secondary" data-bs-dismiss="modal">' + T('common.cancel', null, '取消') + '</button>' +
+            '<button type="button" class="btn btn-primary" id="ngeSave">' + T('card.save', null, '保存') + '</button>' +
             '</div></div></div>';
         document.body.appendChild(editModal);
         document.getElementById('ngeSave').addEventListener('click', saveEdit);
@@ -83,43 +101,43 @@
     function ngeFormHtml() {
         return '<div class="sf-form">' +
             '<div class="row g-2">' +
-            '<div class="col-12"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>' +
-            '<div class="input-group input-group-sm"><input class="form-control form-control-sm font-monospace nge-url" maxlength="300" placeholder="dhl.com（自动加 https://）">' +
-            '<button type="button" class="btn btn-outline-secondary nge-meta" title="抓取对方首页的标题、图标和简介">' +
-            '<i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div></div>' +
-            '<div class="col-7"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>' +
+            '<div class="col-12"><label class="form-label small mb-1">' + T('form.url', null, '网址') + ' <span class="text-danger">*</span></label>' +
+            '<div class="input-group input-group-sm"><input class="form-control form-control-sm font-monospace nge-url" maxlength="2048" placeholder="' + T('form.dhl-com-https-added-au', null, 'dhl.com（自动加 https://）') + '">' +
+            '<button type="button" class="btn btn-outline-secondary nge-meta" title="' + T('gm.meta_title', null, '抓取对方首页的标题、图标和简介') + '">' +
+            '<i class="fas fa-wand-magic-sparkles me-1"></i>' + T('gm.auto_recognize', null, '智能识别') + '</button></div></div>' +
+            '<div class="col-7"><label class="form-label small mb-1">' + T('form.name', null, '名称') + ' <span class="text-danger">*</span></label>' +
             '<div class="d-flex align-items-center gap-2">' +
-            '<button type="button" class="sf-icon-preview nge-icon" title="点击更换图标"><img class="site-fav nge-fav d-none" alt=""><span class="site-fav fav-letter nge-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>' +
-            '<input class="form-control form-control-sm nge-name" maxlength="100" placeholder="例如：DHL Express"></div></div>' +
-            '<div class="col-5"><label class="form-label small mb-1">简介 ' +
-            '<button type="button" class="btn btn-link btn-sm p-0 nge-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>' +
-            '<input class="form-control form-control-sm nge-desc" maxlength="200" placeholder="一句话说明用途">' +
+            '<button type="button" class="sf-icon-preview nge-icon" title="' + T('gm.icon_change', null, '点击更换图标') + '"><img class="site-fav nge-fav d-none" alt=""><span class="site-fav fav-letter nge-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>' +
+            '<input class="form-control form-control-sm nge-name" maxlength="100" placeholder="' + T('form.e-g-dhl-express', null, '例如：DHL Express') + '"></div></div>' +
+            '<div class="col-5"><label class="form-label small mb-1">' + T('menu.description', null, '简介') + ' ' +
+            '<button type="button" class="btn btn-link btn-sm p-0 nge-fetch-desc" title="' + T('form.fetch-the-site-s-meta-', null, '按网址抓取对方网站的 meta description') + '">' + T('form.fetch', null, '抓取') + '</button></label>' +
+            '<input class="form-control form-control-sm nge-desc" maxlength="200" placeholder="' + T('form.one-line-on-what-it-is', null, '一句话说明用途') + '">' +
             '<div class="small text-muted mt-1 nge-status" aria-live="polite"></div></div>' +
             '</div>' +
             '<div class="d-flex align-items-center gap-2 my-2 flex-wrap nge-ai-row">' +
-            '<button type="button" class="btn btn-sm btn-outline-primary nge-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从本机现有清单里挑">' +
-            '<i class="fas fa-robot me-1"></i>AI 推荐</button>' +
-            '<label class="form-check form-check-inline small text-muted mb-0" title="勾上才让 AI 一起给子网页、备用网址和官方国内版/国外版入口；它只给确定存在的地址，不确定就留空">' +
-            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">顺带生成子页/备用/国内外入口</span></label></div>' +
+            '<button type="button" class="btn btn-sm btn-outline-primary nge-ai" title="' + T('gm.ai_btn_title', null, '按名称/网址让 AI 推荐分类、标签和图标文字；分类只从本机现有清单里挑') + '">' +
+            '<i class="fas fa-robot me-1"></i>' + T('gm.ai_suggest', null, 'AI 推荐') + '</button>' +
+            '<label class="form-check form-check-inline small text-muted mb-0" title="' + T('gm.ai_links_title', null, '勾上才让 AI 一起给子网页、备用网址和官方国内版/国外版入口；它只给确定存在的地址，不确定就留空') + '">' +
+            '<input class="form-check-input nge-ai-links" type="checkbox"><span class="ms-1">' + T('gm.ai_links_label', null, '顺带生成子页/备用/国内外入口') + '</span></label></div>' +
             '<div class="row g-2 mb-2">' +
-            '<div class="col-4"><label class="form-label small mb-1">大类</label>' +
-            '<input class="form-control form-control-sm nge-cat" maxlength="50" list="ngeCatList" placeholder="输入新名称即新建"></div>' +
-            '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">（可空）</span></label>' +
-            '<input class="form-control form-control-sm nge-sub" maxlength="24" placeholder="如:视频"></div>' +
-            '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">（可选）</span></label>' +
-            '<input class="form-control form-control-sm nge-sub2" maxlength="24" placeholder="如:图生视频"></div>' +
+            '<div class="col-4"><label class="form-label small mb-1">' + T('menu.category', null, '大类') + '</label>' +
+            '<input class="form-control form-control-sm nge-cat" maxlength="50" list="ngeCatList" placeholder="' + T('form.type-a-new-name-to-cre', null, '输入新名称即新建') + '"></div>' +
+            '<div class="col-4"><label class="form-label small mb-1">' + T('form.subcategory', null, '二级分类') + ' <span class="text-muted">（可空）</span></label>' +
+            '<input class="form-control form-control-sm nge-sub" maxlength="24" placeholder="' + T('gm.sub_placeholder', null, '如:视频') + '"></div>' +
+            '<div class="col-4"><label class="form-label small mb-1">' + T('form.level-3', null, '三级') + ' <span class="text-muted">（可选）</span></label>' +
+            '<input class="form-control form-control-sm nge-sub2" maxlength="24" placeholder="' + T('gm.sub2_placeholder', null, '如:图生视频') + '"></div>' +
             '</div>' +
-            '<div class="mb-2"><label class="form-label small mb-1">标签 <span class="text-muted">（可选，逗号分隔，最多 8 个；点卡片上的标签可按标签筛选）</span></label>' +
-            '<input class="form-control form-control-sm nge-tags" maxlength="120" placeholder="如：免费，常用，推理"></div>' +
+            '<div class="mb-2"><label class="form-label small mb-1">' + T('form.tags', null, '标签') + ' <span class="text-muted">' + T('form.optional-comma-separat', null, '（可选，逗号分隔，最多 8 个；点卡片上的标签可按标签筛选）') + '</span></label>' +
+            '<input class="form-control form-control-sm nge-tags" maxlength="120" placeholder="' + T('form.e-g-free-common-reason', null, '如：免费，常用，推理') + '"></div>' +
             '<button type="button" class="btn btn-sm btn-link p-0 mb-1 nge-adv-toggle" aria-expanded="false">' +
-            '<i class="fas fa-chevron-down me-1"></i>高级选项（子网页 / 备用网址）</button>' +
+            '<i class="fas fa-chevron-down me-1"></i>' + T('form.advanced-sub-pages-alt', null, '高级选项（子网页 / 备用网址）') + '</button>' +
             '<div class="collapse nge-adv mb-1">' +
-            '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">（可选，点卡片底部的「子页 / 备用」胶囊选择；每行可填标签，同标签自动分 Tab）</span></label>' +
+            '<label class="form-label small mb-1">' + T('form.sub-pages-sub-sites', null, '子网页 / 子站点') + ' <span class="text-muted">' + T('gm.children_note', null, '（可选，点卡片底部的「子页 / 备用」胶囊选择；每行可填标签，同标签自动分 Tab）') + '</span></label>' +
             '<div class="nge-children"></div>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-child"><i class="fas fa-plus me-1"></i>添加子页</button>' +
-            '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">（可选，同一站点的资源站 / 备份 / 新域名 / 国内版 / 国外版等，点胶囊选择；同标签自动分 Tab）</span></label>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-child"><i class="fas fa-plus me-1"></i>' + T('form.add-sub-page', null, '添加子页') + '</button>' +
+            '<label class="form-label small mb-1 mt-2 d-block">' + T('form.alternate-urls-mirrors', null, '备用网址 / 镜像') + ' <span class="text-muted">' + T('gm.alts_note', null, '（可选，同一站点的资源站 / 备份 / 新域名 / 国内版 / 国外版等，点胶囊选择；同标签自动分 Tab）') + '</span></label>' +
             '<div class="nge-alts"></div>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-alt"><i class="fas fa-plus me-1"></i>添加备用网址</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 nge-add-alt"><i class="fas fa-plus me-1"></i>' + T('form.add-alternate-url', null, '添加备用网址') + '</button>' +
             '<input type="hidden" class="nge-title"><input type="hidden" class="nge-favicon">' +
             '<input type="hidden" class="nge-icontext"><input type="hidden" class="nge-iconcolor"><input type="hidden" class="nge-iconsize">' +
             '</div>' +
@@ -148,11 +166,11 @@
     }
     function renumberTabs() {
         editModal.querySelectorAll('#ngeTabs .nge-tab .sf-label').forEach(function (el, i) {
-            el.textContent = '站点 ' + (i + 1);
+            el.textContent = T('gm.tab_index', { n: i + 1 }, '站点 {n}');
         });
     }
     function addPane(src) {
-        if (paneList().length >= NGE_MAX) { toast('最多 20 个站点表单'); return null; }
+        if (paneList().length >= NGE_MAX) { toast(T('gm.max_panes', null, '最多 20 个站点表单')); return null; }
         ensureEditModal();
         var id = 'ngePane' + (++ngeSeq);
         var li = document.createElement('li');
@@ -164,11 +182,11 @@
         btn.setAttribute('data-pane', '#' + id);
         var label = document.createElement('span');
         label.className = 'sf-label text-nowrap';
-        label.textContent = '站点';
+        label.textContent = T('form.site', null, '站点');
         var x = document.createElement('span');
         x.className = 'sf-x text-muted nge-tab-x';
         x.style.cssText = 'cursor:pointer;padding:0 2px';
-        x.title = '关闭此表单';
+        x.title = T('form.close-this-form', null, '关闭此表单');
         x.textContent = '×';
         btn.appendChild(label); btn.appendChild(x);
         li.appendChild(btn);
@@ -191,7 +209,7 @@
         return pane;
     }
     function removePane(pane) {
-        if (paneList().length <= 1) { toast('至少保留一个表单'); return; }
+        if (paneList().length <= 1) { toast(T('gm.keep_one', null, '至少保留一个表单')); return; }
         var btn = editModal.querySelector('#ngeTabs .nge-tab[data-pane="#' + pane.id + '"]');
         if (btn && btn.parentNode) btn.parentNode.remove();
         pane.remove();
@@ -264,18 +282,18 @@
         var urlEl = paneField(pane, 'nge-url');
         var status = paneField(pane, 'nge-status');
         var url = (urlEl.value || '').trim();
-        if (!url) { status.textContent = '先填写网址'; return; }
+        if (!url) { status.textContent = T('form.fill-in-the-url-first', null, '先填写网址'); return; }
         var btn = pane.querySelector(mode === 'desc' ? '.nge-fetch-desc' : '.nge-meta');
         var tok = (document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/) || [])[1] || '';
         if (btn) {
             if (btn.dataset.busy === '1') return;
             btn.dataset.busy = '1';
             btn.disabled = true;
-            if (mode === 'desc') btn.textContent = '抓取中…';
+            if (mode === 'desc') btn.textContent = T('gm.fetching', null, '抓取中…');
         }
         // 2026-12-19:手机端点「抓取」没反应——状态文字原来放在 .nge-ai-row 里,访客未配置 AI 时整行被隐藏,
         // 抓取中/成功/失败都看不见。状态挪到简介输入框下方常显,按钮自身也给即时文案,并加 12s 超时兜底。
-        status.textContent = mode === 'desc' ? '抓取简介中…' : '识别中…';
+        status.textContent = mode === 'desc' ? T('gm.fetching_desc', null, '抓取简介中…') : T('gm.recognizing', null, '识别中…');
         var ctrl = window.AbortController ? new AbortController() : null;
         var timer = ctrl ? setTimeout(function () { ctrl.abort(); }, 12000) : null;
         fetch('/api/nav/fetch-meta/', {
@@ -288,7 +306,7 @@
             return r.json().catch(function () { return {}; })
                 .then(function (d) { return { ok: r.ok, d: d || {} }; });
         }).then(function (res) {
-            if (!res.ok) throw new Error(res.d.message || '识别失败');
+            if (!res.ok) throw new Error(res.d.message || T('gm.recognize_failed', null, '识别失败'));
             var nameEl = paneField(pane, 'nge-name');
             var descEl = paneField(pane, 'nge-desc');
             var favEl = paneField(pane, 'nge-favicon');
@@ -298,7 +316,7 @@
                     descEl.value = res.d.description.slice(0, 200);
                     pane.dataset.metaDesc = descEl.value;
                 }
-                status.textContent = res.d.description ? '简介已抓取，可修改' : '没解析到简介，可手动填写';
+                status.textContent = res.d.description ? T('gm.desc_ok', null, '简介已抓取，可修改') : T('gm.desc_missing', null, '没解析到简介，可手动填写');
             } else {
                 if (res.d.title && !nameEl.value.trim()) nameEl.value = res.d.title.slice(0, 80);
                 if (res.d.title && !titleEl.value.trim()) titleEl.value = res.d.title.slice(0, 80);
@@ -309,16 +327,16 @@
                 if (res.d.favicon && !favEl.value.trim()) favEl.value = res.d.favicon;
                 paintFav(pane);
                 status.textContent = (res.d.title || res.d.favicon || res.d.description)
-                    ? '已识别，可修改' : '没解析到标题 / 图标 / 简介，可手动填写';
+                    ? T('gm.meta_ok', null, '已识别，可修改') : T('gm.meta_missing', null, '没解析到标题 / 图标 / 简介，可手动填写');
             }
             maybeAutoAiSuggest(pane);
         }).catch(function (err) {
-            if (err && err.name === 'AbortError') status.textContent = '抓取超时，可手动填写';
-            else status.textContent = (err && err.message) || '识别失败，可手动填写';
+            if (err && err.name === 'AbortError') status.textContent = T('gm.fetch_timeout', null, '抓取超时，可手动填写');
+            else status.textContent = (err && err.message) || T('gm.recognize_failed_manual', null, '识别失败，可手动填写');
             maybeAutoAiSuggest(pane);
         }).then(function () {
             if (timer) clearTimeout(timer);
-            if (btn) { btn.disabled = false; btn.dataset.busy = ''; if (mode === 'desc') btn.textContent = '抓取'; }
+            if (btn) { btn.disabled = false; btn.dataset.busy = ''; if (mode === 'desc') btn.textContent = T('form.fetch', null, '抓取'); }
         });
     }
 
@@ -340,23 +358,24 @@
         var desc = paneField(pane, 'nge-desc').value;
         var wantLinks = !auto && !!pane.querySelector('.nge-ai-links').checked;
         if (!window.navGuestAi || !window.navGuestAi.suggest) {
-            if (!auto) st.textContent = 'AI 模块还没加载';
+            if (!auto) st.textContent = T('gm.ai_not_loaded', null, 'AI 模块还没加载');
             return;
         }
         if (!(name || url).trim()) {
-            if (!auto) st.textContent = '先填名称或网址';
+            if (!auto) st.textContent = T('gm.need_name_url', null, '先填名称或网址');
             return;
         }
         var btn = pane.querySelector('.nge-ai');
         btn.disabled = true;
-        st.textContent = auto ? 'AI 自动推荐中…' : 'AI 推荐中…';
+        pane.dataset.aiBusy = '1';
+        st.textContent = auto ? T('gm.ai_auto_loading', null, 'AI 自动推荐中…') : T('gm.ai_loading', null, 'AI 推荐中…');
         window.navGuestAi.suggest({ name: name, url: url, description: desc, links: wantLinks }).then(function (sug) {
             var notes = [];
             var catEl = paneField(pane, 'nge-cat');
-            if (sug.category && (!auto || !(catEl.value || '').trim())) { catEl.value = sug.category; notes.push('分类'); }
+            if (sug.category && (!auto || !(catEl.value || '').trim())) { catEl.value = sug.category; notes.push(T('menu.category', null, '分类')); }
             var parts = splitSubParts(sug.subcat || '');
             var subEl = paneField(pane, 'nge-sub');
-            if (parts[0] && (!auto || !(subEl.value || '').trim())) { subEl.value = parts[0]; notes.push('小分类'); }
+            if (parts[0] && (!auto || !(subEl.value || '').trim())) { subEl.value = parts[0]; notes.push(T('fai.label-sub', null, '小分类')); }
             var sub2El = paneField(pane, 'nge-sub2');
             if (parts[1] && (!auto || !(sub2El.value || '').trim())) sub2El.value = parts[1];
             if (sug.description) {
@@ -366,7 +385,7 @@
                 if (!curDesc || curDesc === (pane.dataset.metaDesc || '')) {
                     descEl.value = String(sug.description).slice(0, 200);
                     pane.dataset.metaDesc = descEl.value;
-                    notes.push('简介');
+                    notes.push(T('menu.description', null, '简介'));
                 }
             }
             if (sug.tags && sug.tags.length) {
@@ -376,7 +395,7 @@
                 if (!auto || !cur.length) {
                     var merged = cur.concat(sug.tags.filter(function (t) { return cur.indexOf(t) < 0; })).slice(0, 8);
                     tagsEl.value = merged.join(',');
-                    notes.push('标签');
+                    notes.push(T('form.tags', null, '标签'));
                 }
             }
             var hasIcon = !!(paneField(pane, 'nge-icontext').value || '').trim()
@@ -385,12 +404,12 @@
                 paneField(pane, 'nge-icontext').value = sug.icon_text;
                 paneField(pane, 'nge-favicon').value = '';
                 paintFav(pane);
-                notes.push('图标 ' + sug.icon_text);
+                notes.push(T('gm.note_icon', { text: sug.icon_text }, '图标 {text}'));
             }
             if (wantLinks && sug.children && sug.children.length) {
                 var box = pane.querySelector('.nge-children');
                 sug.children.forEach(function (c) { addLinkRow(box, 'child', c); });
-                notes.push('子网页 ' + sug.children.length);
+                notes.push(T('gm.note_child', { n: sug.children.length }, '子网页 {n}'));
             }
             var addedAlts = 0;
             if (wantLinks && sug.alternates && sug.alternates.length) {
@@ -400,25 +419,27 @@
                     addLinkRow(abox, 'alt', a);
                     addedAlts++;
                 });
-                if (addedAlts) notes.push('入口/备用 ' + addedAlts);
+                if (addedAlts) notes.push(T('gm.note_alt', { n: addedAlts }, '入口/备用 {n}'));
             }
             if (wantLinks && ((sug.children && sug.children.length) || addedAlts)) {
                 setAdv(pane, true);
             }
-            st.textContent = notes.length ? 'AI 已填：' + notes.join(' / ') : (auto ? '' : 'AI 没给出建议');
+            st.textContent = notes.length ? T('gm.ai_filled', null, 'AI 已填：') + notes.join(' / ') : (auto ? '' : T('gm.ai_no_suggest', null, 'AI 没给出建议'));
+            pane.dataset.aiBusy = '';
         }).catch(function (err) {
             if (auto) {
-                if (st.textContent.indexOf('AI 自动推荐中') === 0) st.textContent = '';
+                if (pane.dataset.aiBusy === '1') st.textContent = '';
+                pane.dataset.aiBusy = '';
                 return;
             }
-            var msg = (err && err.message) || 'AI 推荐失败';
-            if (err && err.kind === 'config') msg = '还没填 AI 接口：菜单 → AI 接口，填好地址和模型';
+            var msg = (err && err.message) || T('gm.ai_failed', null, 'AI 推荐失败');
+            if (err && err.kind === 'config') msg = T('gm.ai_config_missing', null, '还没填 AI 接口：菜单 → AI 接口，填好地址和模型');
             st.textContent = '✗ ' + msg;
         }).then(function () { btn.disabled = false; });
     }
 
     function pickIcon(pane) {
-        if (!window.navIconPickerOpen) { toast('图标选择器还没加载'); return; }
+        if (!window.navIconPickerOpen) { toast(T('gm.picker_not_loaded', null, '图标选择器还没加载')); return; }
         var url = (paneField(pane, 'nge-url').value || '').trim();
         var name = (paneField(pane, 'nge-name').value || '').trim();
         var textVal = paneField(pane, 'nge-icontext').value.trim();
@@ -456,7 +477,7 @@
         var name = document.createElement('input');
         name.className = 'form-control form-control-sm';
         name.maxLength = 80;
-        name.placeholder = kind === 'child' ? '子网页名称' : '备用名称（可空）';
+        name.placeholder = kind === 'child' ? T('gm.child_name_ph', null, '子网页名称') : T('gm.alt_name_ph', null, '备用名称（可空）');
         name.value = (data && data.name) || '';
         var url = document.createElement('input');
         url.className = 'form-control form-control-sm font-monospace';
@@ -465,18 +486,18 @@
         var desc = document.createElement('input');
         desc.className = 'form-control form-control-sm';
         desc.maxLength = 200;
-        desc.placeholder = '简介（可空）';
+        desc.placeholder = T('gm.link_desc_ph', null, '简介（可空）');
         desc.value = (data && data.description) || '';
         var tag = document.createElement('input');
         tag.className = 'form-control form-control-sm';
         tag.maxLength = 20;
-        tag.placeholder = '标签（可选）';
-        tag.title = '自定义标签: 相同标签会在子页弹窗里分到同一个 Tab';
+        tag.placeholder = T('gm.link_tag_ph', null, '标签（可选）');
+        tag.title = T('gm.link_tag_title', null, '自定义标签: 相同标签会在子页弹窗里分到同一个 Tab');
         tag.value = (data && data.tag) || '';
         var del = document.createElement('button');
         del.type = 'button';
         del.className = 'btn btn-sm btn-outline-danger py-0 px-2';
-        del.title = '删除此行';
+        del.title = T('gm.link_del_title', null, '删除此行');
         del.innerHTML = '<i class="fas fa-times"></i>';
         del.addEventListener('click', function () { row.remove(); });
         row.appendChild(name); row.appendChild(url); row.appendChild(desc); row.appendChild(tag); row.appendChild(del);
@@ -514,12 +535,12 @@
             var desc = inputs[2].value.trim();
             var tag = inputs[3] ? inputs[3].value.replace(/\s+/g, ' ').trim().slice(0, 20) : '';
             if (!name && !rawUrl && !desc) continue;
-            if (!rawUrl) return { error: '第 ' + (i + 1) + ' 条链接缺少网址' };
+            if (!rawUrl) return { error: T('gm.link_need_url', { n: i + 1 }, '第 {n} 条链接缺少网址') };
             var url = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://' + rawUrl;
             var parsed = null;
             try { parsed = new URL(url); } catch (e) { parsed = null; }
             if (!parsed || !/^https?:$/.test(parsed.protocol) || !parsed.hostname) {
-                return { error: '第 ' + (i + 1) + ' 条链接网址无效,需要 http/https' };
+                return { error: T('gm.link_bad_url', { n: i + 1 }, '第 {n} 条链接网址无效,需要 http/https') };
             }
             var item = { url: parsed.href, description: desc.slice(0, 200) };
             if (kind === 'child') item.name = (name || parsed.hostname).slice(0, 80);
@@ -533,15 +554,15 @@
         var s = String(v == null ? '' : v).trim();
         if (!s) return { value: '', error: '' };
         if (/^data:/i.test(s)) {
-            if (!/^data:image\//i.test(s)) return { value: '', error: 'data URI 必须是图片（data:image/...）' };
-            if (s.length > FAV_DATA_MAX) return { value: '', error: '图标 data URI 超过 100KB，请改用外链或文字图标' };
+            if (!/^data:image\//i.test(s)) return { value: '', error: T('gm.fav_data_image', null, 'data URI 必须是图片（data:image/...）') };
+            if (s.length > FAV_DATA_MAX) return { value: '', error: T('gm.fav_data_too_big', null, '图标 data URI 超过 100KB，请改用外链或文字图标') };
             return { value: s, error: '' };
         }
         if (/^https?:\/\//i.test(s)) {
-            if (s.length > FAV_URL_MAX) return { value: '', error: '图标外链过长' };
+            if (s.length > FAV_URL_MAX) return { value: '', error: T('gm.fav_url_too_long', null, '图标外链过长') };
             return { value: s, error: '' };
         }
-        return { value: '', error: '图标只支持 http/https 外链或图片 data URI' };
+        return { value: '', error: T('gm.fav_invalid', null, '图标只支持 http/https 外链或图片 data URI') };
     }
     function cleanColorInput(v) {
         var s = String(v == null ? '' : v).trim();
@@ -600,8 +621,8 @@
         var src = snapshot ? (opts.data || {}) : (it || {});
         if (!snapshot && !url && opts.category) src = Object.assign({}, src, { category: opts.category });
         document.getElementById('ngeTitle').textContent = snapshot
-            ? '编辑访客视图（只存本机）'
-            : (it ? '编辑本机书签' : '添加本机书签');
+            ? T('gm.edit_snapshot', null, '编辑访客视图（只存本机）')
+            : (it ? T('gm.edit_local', null, '编辑本机书签') : T('gm.add_local', null, '添加本机书签'));
         addPane(src);
         bootstrap.Modal.getOrCreateInstance(editModal).show();
     }
@@ -610,7 +631,7 @@
     function collectPane(pane, requireUrl) {
         var name = paneField(pane, 'nge-name').value.trim();
         var rawUrl = paneField(pane, 'nge-url').value.trim();
-        var cat = paneField(pane, 'nge-cat').value.trim() || '我的导入';
+        var cat = paneField(pane, 'nge-cat').value.trim() || T('tip.my-imports', null, '我的导入');
         var sub = paneField(pane, 'nge-sub').value.trim();
         var sub2 = paneField(pane, 'nge-sub2').value.trim();
         var tags = paneField(pane, 'nge-tags').value;
@@ -621,14 +642,14 @@
                 !pane.querySelector('.nge-children .nge-link-row') && !pane.querySelector('.nge-alts .nge-link-row')) {
                 return { empty: true };
             }
-            return { error: '网址不能为空' };
+            return { error: T('gm.url_required', null, '网址不能为空') };
         }
         var url = /^https?:\/\//i.test(rawUrl) ? rawUrl : 'https://' + rawUrl;
         var parsed = null;
         try {
             parsed = new URL(url);
             if (!/^https?:$/.test(parsed.protocol) || !parsed.hostname) throw new Error('bad');
-        } catch (e) { return { error: '网址无效，需要 http / https 链接' }; }
+        } catch (e) { return { error: T('gm.url_invalid', null, '网址无效，需要 http / https 链接') }; }
         var children = collectLinks('child', pane.querySelector('.nge-children'));
         if (children.error) return { error: children.error };
         var alternates = collectLinks('alt', pane.querySelector('.nge-alts'));
@@ -641,7 +662,7 @@
         var iconSize = 0;
         if (sizeRaw) {
             var sz = Number(sizeRaw);
-            if (!(sz >= 8 && sz <= 48)) return { error: '图标字号需在 8–48 px 之间' };
+            if (!(sz >= 8 && sz <= 48)) return { error: T('gm.icon_size_range', null, '图标字号需在 8–48 px 之间') };
             iconSize = Math.floor(sz);
         }
         name = name || parsed.hostname;
@@ -667,31 +688,31 @@
             var one = collectPane(panes[0], true);
             btn.disabled = false;
             if (one.error) { err.textContent = one.error; return; }
-            if (one.empty) { err.textContent = '网址不能为空'; return; }
+            if (one.empty) { err.textContent = T('gm.url_required', null, '网址不能为空'); return; }
             window.navGuestLocal.patch(editOldUrl, one.payload).then(function (res) {
-                if (res && res.ok === false) { err.textContent = res.message || '保存失败'; return; }
+                if (res && res.ok === false) { err.textContent = res.message || T('nail.save-failed', null, '保存失败'); return; }
                 bootstrap.Modal.getOrCreateInstance(editModal).hide();
-                toast('已保存本机修改');
+                toast(T('gm.saved_local_edit', null, '已保存本机修改'));
                 window.dispatchEvent(new CustomEvent('nav-guest-site-changed', { detail: { oldUrl: editOldUrl, newUrl: one.payload.url } }));
-            }).catch(function (e2) { err.textContent = (e2 && e2.message) || '保存失败'; });
+            }).catch(function (e2) { err.textContent = (e2 && e2.message) || T('nail.save-failed', null, '保存失败'); });
             return;
         }
         var payloads = [], errors = [];
         panes.forEach(function (pane, i) {
             var r = collectPane(pane, false);
-            if (r.error) errors.push('第 ' + (i + 1) + ' 个：' + r.error);
+            if (r.error) errors.push(T('gm.pane_error', { n: i + 1 }, '第 {n} 个：') + r.error);
             else if (r.payload) payloads.push(r.payload);
         });
         if (errors.length) { btn.disabled = false; err.textContent = errors[0]; return; }
-        if (!payloads.length) { btn.disabled = false; err.textContent = '至少填一个站点'; return; }
+        if (!payloads.length) { btn.disabled = false; err.textContent = T('gm.at_least_one', null, '至少填一个站点'); return; }
         var task = snapshot
             ? window.navGuestLocal.updateSnapshot(editOldUrl, payloads[0])
             : window.navGuestLocal.addSites(payloads);
         Promise.resolve(task).then(function (res) {
-            if (res && res.ok === false) { btn.disabled = false; err.textContent = res.message || '保存失败'; return; }
+            if (res && res.ok === false) { btn.disabled = false; err.textContent = res.message || T('nail.save-failed', null, '保存失败'); return; }
             if (snapshot) {
                 bootstrap.Modal.getOrCreateInstance(editModal).hide();
-                toast('已保存到本机视图，主人分享的原始站点不受影响');
+                toast(T('gm.saved_snapshot', null, '已保存到本机视图，主人分享的原始站点不受影响'));
                 btn.disabled = false;
                 return;
             }
@@ -699,7 +720,7 @@
             if (!added) {
                 btn.disabled = false;
                 var reason = res && res.skipped && res.skipped[0] && res.skipped[0].reason;
-                err.textContent = reason || '没有写入';
+                err.textContent = reason || T('gm.nothing_written', null, '没有写入');
                 return;
             }
             var keep = document.getElementById('ngeKeepOpen').checked;
@@ -708,23 +729,23 @@
                 editModal.querySelector('#ngeTabs').innerHTML = '';
                 addPane();
                 err.textContent = '';
-                toast(added > 1 ? ('已添加 ' + added + ' 个书签，可继续填') : '已添加到本机书签，可继续填下一个');
+                toast(added > 1 ? T('gm.added_n_more', { n: added }, '已添加 {n} 个书签，可继续填') : T('gm.added_one_more', null, '已添加到本机书签，可继续填下一个'));
             } else {
                 bootstrap.Modal.getOrCreateInstance(editModal).hide();
-                toast(added > 1 ? ('已添加 ' + added + ' 个书签') : '已添加到本机书签');
+                toast(added > 1 ? T('gm.added_n', { n: added }, '已添加 {n} 个书签') : T('gm.added_one', null, '已添加到本机书签'));
             }
             btn.disabled = false;
             window.dispatchEvent(new CustomEvent('nav-guest-site-changed', { detail: { added: added } }));
         }).catch(function (e2) {
             btn.disabled = false;
-            err.textContent = (e2 && e2.message) || '保存失败';
+            err.textContent = (e2 && e2.message) || T('nail.save-failed', null, '保存失败');
         });
     }
 
     // ===== 图标本地化(best-effort,纯浏览器直连;缓存只进本机 IDB,不回写书签) =====
     function localizeAll() {
         var urls = window.navGuestLocal.list().map(function (s) { return s.url; });
-        if (!urls.length) { toast('本机还没有书签'); return; }
+        if (!urls.length) { toast(T('gm.no_bookmarks', null, '本机还没有书签')); return; }
         var btn = document.querySelector('[data-nav-localize-all]');
         if (btn) btn.disabled = true;
         Promise.resolve(window.navGuestLocal.localizeFavicons(urls, {})).then(function (results) {
@@ -736,10 +757,10 @@
                 else if (r.reason === 'data 链接跳过' || r.reason === '非 http/https') skip += 1;
                 else fail += 1;
             });
-            toast('图标本地化完成:成功 ' + ok + ' / 失败 ' + fail + '(CORS 受限 ' + cors + ') / 跳过 ' + skip);
+            toast(T('gm.localize_done', { ok: ok, fail: fail, cors: cors, skip: skip }, '图标本地化完成:成功 {ok} / 失败 {fail}(CORS 受限 {cors}) / 跳过 {skip}'));
         }).catch(function () {
             if (btn) btn.disabled = false;
-            toast('图标本地化失败:本机存储读取异常');
+            toast(T('gm.localize_failed', null, '图标本地化失败:本机存储读取异常'));
         });
     }
 
@@ -770,11 +791,11 @@
         bar.className = 'nav-guest-tagbar';
         var label = document.createElement('span');
         label.className = 'nav-guest-tagbar__label';
-        label.textContent = '标签';
+        label.textContent = T('form.tags', null, '标签');
         bar.appendChild(label);
         var all = document.createElement('button');
         all.type = 'button'; all.className = 'nav-guest-tag' + (activeTag ? '' : ' on');
-        all.textContent = '全部';
+        all.textContent = T('menu.all', null, '全部');
         all.addEventListener('click', function () { activeTag = ''; applyTagFilter(); paintTagBar(); });
         bar.appendChild(all);
         tags.slice(0, 20).forEach(function (t) {
@@ -792,7 +813,7 @@
         });
         var hint = document.createElement('span');
         hint.className = 'nav-guest-tagbar__hint';
-        hint.textContent = '再点一次取消';
+        hint.textContent = T('gm.tag_hint', null, '再点一次取消');
         bar.appendChild(hint);
         root.insertBefore(bar, root.firstChild);
         paintTagBar();
@@ -822,7 +843,7 @@
             });
             var menu = document.querySelector('[data-nav-basket]');
             if (menu && menu.classList.contains('dropdown-item')) {
-                menu.innerHTML = '<i class="fas fa-basket-shopping"></i> 体检篮（本机）' + (n ? '(' + n + ')' : '');
+                menu.innerHTML = '<i class="fas fa-basket-shopping"></i> ' + T('tip.health-basket-local', null, '体检篮（本机）') + (n ? '(' + n + ')' : '');
             }
             // 抽屉里的「死链篮」页签跟主人一样带条数
             var badge = document.getElementById('ngbTabCount');
@@ -842,24 +863,24 @@
         basketModal.setAttribute('data-no-resize', '1');
         basketModal.innerHTML =
             '<div class="offcanvas-header pb-1">' +
-            '<h5 class="offcanvas-title"><i class="fas fa-basket-shopping me-2"></i>体检篮 ' +
-            '<small class="text-muted fw-normal fs-6 ms-1">本机</small></h5>' +
-            '<button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button></div>' +
+            '<h5 class="offcanvas-title"><i class="fas fa-basket-shopping me-2"></i>' + T('tip.health-basket', null, '体检篮') + ' '
+            + '<small class="text-muted fw-normal fs-6 ms-1">' + T('gm.local', null, '本机') + '</small></h5>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="' + T('card.close', null, '关闭') + '"></button></div>' +
             '<div class="offcanvas-body pt-1">' +
             /* 页签与主人 navBasketDrawer 逐字对齐:死链篮 / 保养 / URL 卫生,三颗等宽 btn-sm,
                当前页签 btn-primary、其余 btn-outline-secondary(主人同款)。 */
             '<div class="d-flex gap-2 mb-2">' +
             '<button type="button" class="btn btn-sm btn-primary flex-grow-1" id="ngbTabBasket">' +
-            '<i class="fas fa-basket-shopping me-1"></i>死链篮<span id="ngbTabCount" class="ms-1"></span></button>' +
+            '<i class="fas fa-basket-shopping me-1"></i>' + T('tip.dead-links', null, '死链篮') + '<span id="ngbTabCount" class="ms-1"></span></button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="ngbTabCare" ' +
-            'title="体检 + 使用情况：打不开、没测过、从没点开、很久没访问、休眠"><i class="fas fa-stethoscope me-1"></i>保养</button>' +
+            'title="' + T('gm.care_title', null, '体检 + 使用情况：打不开、没测过、从没点开、很久没访问、休眠') + '"><i class="fas fa-stethoscope me-1"></i>' + T('tip.maintenance', null, '保养') + '</button>' +
             '<button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="ngbTabHygiene" ' +
-            'title="扫描本机书签可清理的 URL：跟踪参数、尾斜杠、域名大写、重复斜杠、http 升级"><i class="fas fa-broom me-1"></i>URL 卫生</button>' +
+            'title="' + T('gm.hygiene_title', null, '扫描本机书签可清理的 URL：跟踪参数、尾斜杠、域名大写、重复斜杠、http 升级') + '"><i class="fas fa-broom me-1"></i>' + T('tip.url-hygiene', null, 'URL 卫生') + '</button>' +
             '</div>' +
             '<div id="ngbPaneBasket">' +
             '<div class="d-flex gap-1 mb-2">' +
-            '<button type="button" class="btn btn-sm btn-primary flex-grow-1" id="ngbScan">体检本机书签</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="ngbRecheck">重测篮内地址</button>' +
+            '<button type="button" class="btn btn-sm btn-primary flex-grow-1" id="ngbScan">' + T('gm.scan_local', null, '体检本机书签') + '</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary flex-grow-1" id="ngbRecheck">' + T('gm.recheck_basket', null, '重测篮内地址') + '</button>' +
             '</div>' +
             '<div class="small text-muted mb-2" id="ngbStatus"></div>' +
             '<div id="ngbList"></div>' +
@@ -906,13 +927,13 @@
             });
         });
     });
-    function errorLabel(err) { return String(err || '连不上'); }
+    function errorLabel(err) { return String(err || T('gm.unreachable', null, '连不上')); }
     function renderBasket() {
         var box = document.getElementById('ngbList');
         if (!box) return;
         basketGet().then(function (list) {
             if (!list.length) {
-                box.innerHTML = '<div class="alert alert-light border py-3 small mb-0">篮子是空的。点「体检本机书签」会把连不上的书签叼进来。</div>';
+                box.innerHTML = '<div class="alert alert-light border py-3 small mb-0">' + T('gm.basket_empty', null, '篮子是空的。点「体检本机书签」会把连不上的书签叼进来。') + '</div>';
                 return;
             }
             var html = '';
@@ -920,11 +941,11 @@
                 html += '<div class="ngb-row" data-ngb="' + i + '">'
                     + '<div class="ngb-main"><b class="text-truncate" title="' + esc(it.url) + '">' + esc(it.name || it.url) + '</b>'
                     + '<span class="ngb-ops">'
-                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="open">打开</button>'
-                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="edit">修改</button>'
-                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="recheck">重测</button>'
-                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="ignore">忽略</button>'
-                    + '<button type="button" class="btn btn-sm btn-link p-0 text-danger" data-ngb-act="del">删除</button>'
+                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="open">' + T('tip.open', null, '打开') + '</button>'
+                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="edit">' + T('hs.edit', null, '修改') + '</button>'
+                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="recheck">' + T('gm.recheck', null, '重测') + '</button>'
+                    + '<button type="button" class="btn btn-sm btn-link p-0" data-ngb-act="ignore">' + T('hs.ignore', null, '忽略') + '</button>'
+                    + '<button type="button" class="btn btn-sm btn-link p-0 text-danger" data-ngb-act="del">' + T('card.delete', null, '删除') + '</button>'
                     + '</span></div>'
                     + '<div class="ngb-sub"><span class="text-truncate">' + esc(it.url.replace(/^https?:\/\//i, '').replace(/\/.*$/, '')) + '</span>'
                     + '<span class="ngb-tag">' + esc(errorLabel(it.error)) + '</span></div></div>';
@@ -946,33 +967,33 @@
             if (act === 'edit') { openEdit(it.url); return; }
             if (act === 'ignore') {
                 list.splice(i, 1);
-                return basketSet(list).then(function () { basketRefreshLabels(); renderBasket(); toast('已从篮子忽略'); });
+                return basketSet(list).then(function () { basketRefreshLabels(); renderBasket(); toast(T('gm.ignored', null, '已从篮子忽略')); });
             }
             if (act === 'del') {
                 function doDel() {
                     window.navGuestLocal.remove(it.url).then(function () {
                         list.splice(i, 1);
-                        basketSet(list).then(function () { basketRefreshLabels(); renderBasket(); toast('已删除本机书签'); });
+                        basketSet(list).then(function () { basketRefreshLabels(); renderBasket(); toast(T('gm.deleted_local', null, '已删除本机书签')); });
                     });
                 }
                 if (window.navConfirm) {
-                    window.navConfirm({ title: '删除本机书签', body: '只删这台浏览器里的「' + (it.name || it.url) + '」。', danger: true, confirmLabel: '删除' })
+                    window.navConfirm({ title: T('tip.delete-local-bookmark', null, '删除本机书签'), body: T('gm.del_body', { name: it.name || it.url }, '只删这台浏览器里的「{name}」。'), danger: true, confirmLabel: T('card.delete', null, '删除') })
                         .then(function (ok) { if (ok) doDel(); });
                 } else { doDel(); }
                 return;
             }
             if (act === 'recheck') {
                 btn.disabled = true;
-                statusText('正在重测 1 条…');
+                statusText(T('gm.recheck_one', null, '正在重测 1 条…'));
                 probe(it.url).then(function (r) {
                     btn.disabled = false;
                     writeCheck(it.url, r);
                     if (r.ok) {
                         list.splice(i, 1);
-                        basketSet(list).then(function () { basketRefreshLabels(); renderBasket(); statusText('这条已能连上,移出篮子'); });
+                        basketSet(list).then(function () { basketRefreshLabels(); renderBasket(); statusText(T('gm.recheck_ok', null, '这条已能连上,移出篮子')); });
                     } else {
                         it.error = r.error;
-                        basketSet(list).then(function () { renderBasket(); statusText('仍然连不上:' + r.error); });
+                        basketSet(list).then(function () { renderBasket(); statusText(T('gm.recheck_still', { error: r.error }, '仍然连不上:{error}')); });
                     }
                 });
             }
@@ -1002,7 +1023,7 @@
     function scanAll() {
         if (basketBusy) return;
         var sites = window.navGuestLocal.list().filter(function (s) { return !s.archived; });
-        if (!sites.length) { statusText('本机还没有书签'); return; }
+        if (!sites.length) { statusText(T('gm.no_bookmarks', null, '本机还没有书签')); return; }
         basketBusy = true;
         var scanBtn = document.getElementById('ngbScan');
         scanBtn.disabled = true;
@@ -1011,7 +1032,7 @@
         function one() {
             if (idx >= sites.length) return Promise.resolve();
             var site = sites[idx++];
-            statusText('体检中 ' + done + '/' + sites.length + '…');
+            statusText(T('gm.scanning', { done: done, total: sites.length }, '体检中 {done}/{total}…'));
             return probe(site.url).then(function (r) {
                 done += 1;
                 writeCheck(site.url, r);
@@ -1042,19 +1063,19 @@
                 scanBtn.disabled = false;
                 basketRefreshLabels();
                 renderBasket();
-                statusText('体检完成:' + alive + ' 条可连,' + dead.length + ' 条打不开' + (added ? '，新叼进 ' + added + ' 条' : '') + '。');
-                if (added && window.navPetSay) window.navPetSay('我把 ' + added + ' 个打不开的书签叼回篮子了~', 3600);
+                statusText(T('gm.scan_done', { alive: alive, dead: dead.length, added: added }, '体检完成:{alive} 条可连,{dead} 条打不开') + (added ? T('gm.scan_done_added', { added: added }, '，新叼进 {added} 条') : '') + '。');
+                if (added && window.navPetSay) window.navPetSay(T('gm.pet_dropped', { added: added }, '我把 {added} 个打不开的书签叼回篮子了~'), 3600);
             });
         }).catch(function () {
             basketBusy = false;
             scanBtn.disabled = false;
-            statusText('体检中断，请重试');
+            statusText(T('gm.scan_interrupted', null, '体检中断，请重试'));
         });
     }
     function recheckBasket() {
         if (basketBusy) return;
         basketGet().then(function (list) {
-            if (!list.length) { statusText('篮子是空的'); return; }
+            if (!list.length) { statusText(T('gm.basket_empty_short', null, '篮子是空的')); return; }
             basketBusy = true;
             var btn = document.getElementById('ngbRecheck');
             btn.disabled = true;
@@ -1063,7 +1084,7 @@
                 return p.then(function () {
                     return probe(it.url).then(function (r) {
                         done += 1;
-                        statusText('重测中 ' + done + '/' + list.length + '…');
+                        statusText(T('gm.rechecking', { done: done, total: list.length }, '重测中 {done}/{total}…'));
                         writeCheck(it.url, r);
                         if (r.ok) { alive += 1; return; }
                         it.error = r.error;
@@ -1077,12 +1098,12 @@
                     btn.disabled = false;
                     basketRefreshLabels();
                     renderBasket();
-                    statusText(alive ? (alive + ' 条已恢复,移出篮子') : '还是没有能连上的');
+                    statusText(alive ? T('gm.recheck_done_n', { n: alive }, '{n} 条已恢复,移出篮子') : T('gm.recheck_none', null, '还是没有能连上的'));
                 });
             }).catch(function () {
                 basketBusy = false;
                 btn.disabled = false;
-                statusText('重测失败，请重试');
+                statusText(T('gm.recheck_failed', null, '重测失败，请重试'));
             });
         });
     }
@@ -1106,10 +1127,10 @@
         statsModal.setAttribute('aria-hidden', 'true');
         statsModal.innerHTML =
             '<div class="nav-foot__backdrop" data-ngs-close></div>' +
-            '<div class="nav-foot__box" role="dialog" aria-modal="true" aria-label="本机统计">' +
-            '<div class="nav-foot__head"><i class="fas fa-chart-simple"></i><b>本机统计</b>' +
-            '<span class="nav-foot__tag">仅本机</span>' +
-            '<button type="button" class="btn-close ms-auto" aria-label="关闭" data-ngs-close></button></div>' +
+            '<div class="nav-foot__box" role="dialog" aria-modal="true" aria-label="' + T('card.local-stats', null, '本机统计') + '">' +
+            '<div class="nav-foot__head"><i class="fas fa-chart-simple"></i><b>' + T('card.local-stats', null, '本机统计') + '</b>' +
+            '<span class="nav-foot__tag">' + T('gm.stats_local_only', null, '仅本机') + '</span>' +
+            '<button type="button" class="btn-close ms-auto" aria-label="' + T('card.close', null, '关闭') + '" data-ngs-close></button></div>' +
             '<div class="nav-foot__top" id="ngsBody" style="max-height: calc(100vh - 160px);"></div>' +
             '</div>';
         document.body.appendChild(statsModal);
@@ -1138,7 +1159,7 @@
         statsModal.setAttribute('aria-hidden', 'false');
         document.body.classList.add('nav-foot-open');
         var body = document.getElementById('ngsBody');
-        body.innerHTML = '<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm"></div> 读取本机数据…</div>';
+        body.innerHTML = '<div class="text-center text-muted py-3"><div class="spinner-border spinner-border-sm"></div> ' + T('gm.stats_loading', null, '读取本机数据…') + '</div>';
         var sites = window.navGuestLocal.list();
         var visible = sites.filter(function (s) { return !s.archived; });
         var archived = sites.filter(function (s) { return s.archived; });
@@ -1181,40 +1202,40 @@
             var maxCat = Math.max(1, Math.max.apply(null, Object.keys(cats).map(function (c) { return cats[c]; }).concat([1])));
             var maxTag = Math.max(1, Math.max.apply(null, Object.keys(tagCounts).map(function (t) { return tagCounts[t]; }).concat([1])));
             var html = '<div class="ngs-grid">'
-                + statCard('本机书签', visible.length, '归档 ' + archived.length)
-                + statCard('大类', Object.keys(cats).length, '标签 ' + Object.keys(tagCounts).length + ' 种')
-                + statCard('本机工具', tools.length, '')
-                + statCard('累计点击', clicks, '星标 ' + stars.filter(Boolean).length)
-                + statCard('近 7 天打开', last7, '足迹累计 ' + (fp.total || 0))
-                + statCard('AI 对话', Math.floor(aiHist.length / 2), '只存本机')
+                + statCard(T('gm.stat_local_bookmarks', null, '本机书签'), visible.length, T('gm.stat_archive_n', { n: archived.length }, '归档 {n}'))
+                + statCard(T('menu.category', null, '大类'), Object.keys(cats).length, T('gm.stat_tags_n', { n: Object.keys(tagCounts).length }, '标签 {n} 种'))
+                + statCard(T('menu.local-tools', null, '本机工具'), tools.length, '')
+                + statCard(T('gm.stat_clicks', null, '累计点击'), clicks, T('gm.stat_starred_n', { n: stars.filter(Boolean).length }, '星标 {n}'))
+                + statCard(T('gm.stat_last7', null, '近 7 天打开'), last7, T('gm.stat_footprint_n', { n: fp.total || 0 }, '足迹累计 {n}'))
+                + statCard(T('gm.stat_ai_chat', null, 'AI 对话'), Math.floor(aiHist.length / 2), T('gm.stats_local_only', null, '只存本机'))
                 + '</div>';
             html += '<div class="ngs-grid mt-2">'
-                + statCard('坏链', deadCount, '最近体检打不开')
-                + statCard('未测', untestedCount, '还没有体检记录')
-                + statCard('未点击', neverCount, '导入后未打开过')
-                + statCard('久未访问', staleCount, '按时间戳估算超 ' + STALE_DAYS + ' 天')
+                + statCard(T('gm.stat_dead', null, '坏链'), deadCount, T('gm.stat_dead_sub', null, '最近体检打不开'))
+                + statCard(T('menu.untested', null, '未测'), untestedCount, T('gm.stat_untested_sub', null, '还没有体检记录'))
+                + statCard(T('gm.stat_never', null, '未点击'), neverCount, T('gm.stat_never_sub', null, '导入后未打开过'))
+                + statCard(T('gm.stat_stale', null, '久未访问'), staleCount, T('gm.stat_stale_sub', { n: STALE_DAYS }, '按时间戳估算超 {n} 天'))
                 + '</div>';
-            html += '<div class="row g-3 mt-1"><div class="col-md-6"><div class="ngs-block"><div class="ngs-block-title">分类分布</div>';
+            html += '<div class="row g-3 mt-1"><div class="col-md-6"><div class="ngs-block"><div class="ngs-block-title">' + T('insights.category_dist', null, '分类分布') + '</div>';
             Object.keys(cats).sort(function (a, b) { return cats[b] - cats[a]; }).slice(0, 8).forEach(function (c) {
                 html += '<div class="ngs-bar-row"><span class="ngs-bar-label text-truncate" title="' + esc(c) + '">' + esc(c) + '</span>'
                     + '<span class="ngs-bar"><i style="width:' + Math.round(cats[c] / maxCat * 100) + '%"></i></span>'
                     + '<span class="ngs-bar-num">' + cats[c] + '</span></div>';
             });
-            if (!Object.keys(cats).length) html += '<div class="small text-muted">还没有书签</div>';
-            html += '</div></div><div class="col-md-6"><div class="ngs-block"><div class="ngs-block-title">标签分布</div>';
+            if (!Object.keys(cats).length) html += '<div class="small text-muted">' + T('gm.no_bookmarks_short', null, '还没有书签') + '</div>';
+            html += '</div></div><div class="col-md-6"><div class="ngs-block"><div class="ngs-block-title">' + T('gm.tag_dist', null, '标签分布') + '</div>'
             Object.keys(tagCounts).sort(function (a, b) { return tagCounts[b] - tagCounts[a]; }).slice(0, 8).forEach(function (t) {
                 html += '<div class="ngs-bar-row"><span class="ngs-bar-label text-truncate" title="' + esc(t) + '">' + esc(t) + '</span>'
                     + '<span class="ngs-bar"><i style="width:' + Math.round(tagCounts[t] / maxTag * 100) + '%"></i></span>'
                     + '<span class="ngs-bar-num">' + tagCounts[t] + '</span></div>';
             });
-            if (!Object.keys(tagCounts).length) html += '<div class="small text-muted">还没有标签，可在编辑书签或 AI 分类时补上</div>';
+            if (!Object.keys(tagCounts).length) html += '<div class="small text-muted">' + T('gm.no_tags', null, '还没有标签，可在编辑书签或 AI 分类时补上') + '</div>';
             html += '</div></div></div>';
-            html += '<div class="ngs-block mt-3"><div class="ngs-block-title">点得最多的书签</div>';
-            if (!top.length) html += '<div class="small text-muted">还没有书签</div>';
+            html += '<div class="ngs-block mt-3"><div class="ngs-block-title">' + T('gm.top_used', null, '点得最多的书签') + '</div>'
+            if (!top.length) html += '<div class="small text-muted">' + T('gm.no_bookmarks_short', null, '还没有书签') + '</div>';
             top.forEach(function (s) {
                 html += '<div class="ngs-top-row"><span class="text-truncate">' + esc(s.name) + '</span>'
                     + '<span class="text-muted small">' + esc(s.category) + '</span>'
-                    + '<span class="badge text-bg-secondary">' + (s.clicks || 0) + ' 次</span></div>';
+                    + '<span class="badge text-bg-secondary">' + T('gm.clicks_n', { n: s.clicks || 0 }, '{n} 次') + '</span></div>';
             });
             html += '</div>';
             body.innerHTML = html;
@@ -1232,21 +1253,21 @@
         toolModal.tabIndex = -1;
         toolModal.innerHTML =
             '<div class="modal-dialog"><div class="modal-content">' +
-            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-pen me-2 acc-ico"></i>编辑工具</h5>' +
-            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-pen me-2 acc-ico"></i>' + T('settings.edit-tool', null, '编辑工具') + '</h5>'
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('card.close', null, '关闭') + '"></button></div>'
             '<div class="modal-body">' +
-            '<div class="mb-3"><label class="form-label" for="tgeName">工具名称 <span class="text-danger">*</span></label>' +
+            '<div class="mb-3"><label class="form-label" for="tgeName">' + T('menu.tool-name', null, '工具名称') + ' <span class="text-danger">*</span></label>'
             '<input id="tgeName" class="form-control" maxlength="100"></div>' +
-            '<div class="mb-3"><label class="form-label" for="tgeCat">分类</label>' +
-            '<input id="tgeCat" class="form-control" maxlength="50" placeholder="我的工具"></div>' +
-            '<div class="mb-3"><label class="form-label" for="tgeDesc">简介</label>' +
+            '<div class="mb-3"><label class="form-label" for="tgeCat">' + T('menu.categories', null, '分类') + '</label>'
+            '<input id="tgeCat" class="form-control" maxlength="50" placeholder="' + T('gm.tool_cat_ph', null, '我的工具') + '"></div>'
+            '<div class="mb-3"><label class="form-label" for="tgeDesc">' + T('menu.description', null, '简介') + '</label>'
             '<input id="tgeDesc" class="form-control" maxlength="200"></div>' +
-            '<div class="form-text">只改这几项：托管地址与文件本身不动，工具存在本机的数据照常保留。</div>' +
+            '<div class="form-text">' + T('tip.only-these-fields-chan', null, '只改这几项：托管地址与文件本身不动，工具存在本机的数据照常保留。') + '</div>'
             '<div class="text-danger small" id="tgeErr"></div>' +
             '<input type="hidden" id="tgeIconText"><input type="hidden" id="tgeIconColor">' +
             '</div>' +
-            '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>' +
-            '<button type="button" class="btn btn-primary" id="tgeSave"><i class="fas fa-check me-1"></i>保存</button></div>' +
+            '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">' + T('common.cancel', null, '取消') + '</button>'
+            '<button type="button" class="btn btn-primary" id="tgeSave"><i class="fas fa-check me-1"></i>' + T('card.save', null, '保存') + '</button></div>'
             '</div></div>';
         document.body.appendChild(toolModal);
         document.getElementById('tgeSave').addEventListener('click', saveToolEdit);
@@ -1254,11 +1275,11 @@
     }
     function openToolEdit(id) {
         var meta = window.navGuestLocal.toolMeta(id);
-        if (!meta) { toast('工具不在本机工具里'); return; }
+        if (!meta) { toast(T('gm.tool_not_found', null, '工具不在本机工具里')); return; }
         ensureToolModal();
         toolCtxId = id;
         document.getElementById('tgeName').value = meta.name || '';
-        document.getElementById('tgeCat').value = meta.category || '我的工具';
+        document.getElementById('tgeCat').value = meta.category || T('gm.tool_cat_ph', null, '我的工具');
         document.getElementById('tgeDesc').value = meta.description || '';
         document.getElementById('tgeIconText').value = meta.iconText || '';
         document.getElementById('tgeIconColor').value = meta.iconColor || '';
@@ -1268,11 +1289,11 @@
     function saveToolEdit() {
         var err = document.getElementById('tgeErr');
         var name = document.getElementById('tgeName').value.trim();
-        var cat = document.getElementById('tgeCat').value.trim() || '我的工具';
+        var cat = document.getElementById('tgeCat').value.trim() || T('gm.tool_cat_ph', null, '我的工具');
         var desc = document.getElementById('tgeDesc').value.trim();
         var iconText = document.getElementById('tgeIconText').value.trim().slice(0, 2);
         var iconColor = cleanColorInput(document.getElementById('tgeIconColor').value);
-        if (!name) { err.textContent = '名称不能为空'; return; }
+        if (!name) { err.textContent = T('gm.name_required', null, '名称不能为空'); return; }
         var btn = document.getElementById('tgeSave');
         btn.disabled = true;
         window.navGuestLocal.updateToolMeta(toolCtxId, {
@@ -1280,12 +1301,12 @@
             iconText: iconText, iconColor: iconColor
         }).then(function (res) {
             btn.disabled = false;
-            if (res && res.ok === false) { err.textContent = res.message || '保存失败'; return; }
+            if (res && res.ok === false) { err.textContent = res.message || T('nail.save-failed', null, '保存失败'); return; }
             bootstrap.Modal.getOrCreateInstance(toolModal).hide();
-            toast('已保存本机工具');
+            toast(T('gm.tool_saved', null, '已保存本机工具'));
         }).catch(function (e2) {
             btn.disabled = false;
-            err.textContent = (e2 && e2.message) || '保存失败';
+            err.textContent = (e2 && e2.message) || T('nail.save-failed', null, '保存失败');
         });
     }
     window.navGuestToolEdit = openToolEdit;
@@ -1294,7 +1315,7 @@
     function syncGuestAiUi() {
         var on = !!(window.navGuestAi && window.navGuestAi.configured());
         document.querySelectorAll('[data-ai-badge]').forEach(function (el) {
-            el.textContent = on ? '' : '未配置';
+            el.textContent = on ? '' : T('menu.ai_unconfigured', null, '未配置');
             el.classList.remove('is-warn');
         });
         document.querySelectorAll('.nge-ai-row').forEach(function (row) {

@@ -4,6 +4,11 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
+# 站点 URL / favicon 上限（2026-12-31 审计第八节：长查询串书签不再被 300 字截断）
+NAV_URL_MAX = 2048
+NAV_FAVICON_MAX = 2048
+
+
 
 from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavTombstone
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
@@ -377,16 +382,16 @@ def _normalize_nav_url(url):
         return ''
     low = url.lower()
     if low.startswith(('http://', 'https://')):
-        return url[:300]
+        return url[:NAV_URL_MAX]
     if '://' in url or url.startswith('//'):
         return ''
     m = re.match(r'^[a-zA-Z][a-zA-Z0-9+.-]*:(.*)$', url)
     if m and not re.match(r'^\d+(?:[/?#]|$)', m.group(1)):
         return ''       # mailto:/javascript:/data:/ftp: 等无 // 的 scheme
-    return ('https://' + url)[:300]
+    return ('https://' + url)[:NAV_URL_MAX]
 
 
-def _clean_nav_favicon(raw, limit=300):
+def _clean_nav_favicon(raw, limit=NAV_FAVICON_MAX):
     """站点图标地址清洗:只允许 http(s)、本地 /nav-fav/、data:image/;其余(含 javascript:)清空。"""
     v = str(raw or '').strip()[:limit]
     low = v.lower()
@@ -740,7 +745,7 @@ def _parse_site_meta(final_url, raw_bytes):
     href = parser.icon_href.strip()
     if href.lower().startswith('data:'):
         href = ''
-    favicon = urljoin(final_url, href)[:300] if href else ''
+    favicon = urljoin(final_url, href)[:NAV_FAVICON_MAX] if href else ''
     desc = parser.description or parser.og_description
     description = re.sub(r'\s+', ' ', desc).strip()[:200]
     return {'title': title, 'favicon': favicon, 'description': description}

@@ -4,6 +4,7 @@
 内置种子保护、分类索引/三级树纯逻辑、链接修复端点、简介文本清洗。
 """
 
+import re
 import pathlib
 import json
 import os
@@ -134,7 +135,7 @@ class NavSiteTests(TestCase):
         for label in ('语言', '配色', '主题皮肤', '壁纸', '动效与桌宠', '卡片布局', '卡片密度', '卡片排序',
                       '元素显隐', '目录与页面',
                       '服务端数据', '本机数据', '游客页内容', '访客准入', '图标资产', '内置站点'):
-            self.assertIn('class="nav-set-h">' + label, html)
+            self.assertRegex(html, r'class="nav-set-h"[^>]*>' + re.escape(label))
         self.assertEqual(16, html.count('class="nav-set-h"'))
         # 2026-12-18 精简:空「交互」卡删除;页面效果+桌宠合并;显示内容+首页模块合并
         self.assertNotIn('class="nav-set-h">交互', html)
@@ -186,10 +187,11 @@ class NavSiteTests(TestCase):
         self.assertIn('#navSettingsMenu:not(.nav-set-center) .nav-set-grid > .nav-set-card', css)
 
     def test_pinyin_initial_is_server_rendered_with_toggle(self):
-        """首字母不再依赖手动刷新静态表:服务端随卡片渲染写 data-initial;前端可开关且 ≥3 个字母才参与。"""
-        from .pinyin import name_initial
+        """首字母/全拼随卡片渲染写 data-initial、data-pinyin;前端可开关,2026-12-31 起 ≥2 个字母即参与。"""
+        from .pinyin import name_initial, name_pinyin
         self.assertEqual('db', name_initial('豆包'))
         self.assertEqual('abc123', name_initial('abc123'))
+        self.assertEqual('doubao', name_pinyin('豆包'))
 
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         stars = _stars_js()
@@ -198,10 +200,10 @@ class NavSiteTests(TestCase):
         self.assertIn('data-initial="', html)
         self.assertNotIn('pinyin-init.js', html)
         self.assertIn('navPinyinSearch', stars)
-        self.assertIn('PINYIN_MIN_LEN = 3', stars)
+        self.assertIn('PINYIN_MIN_LEN = 2', stars)
         self.assertIn('q.length >= PINYIN_MIN_LEN', stars)
         self.assertIn('data-initial', stars)
-        self.assertIn('it.initial', suggest)
+        self.assertIn("getAttribute('data-pinyin')", suggest)
 
     def test_drawer_push_is_recomputed(self):
         """常驻↔抽屉切换必须重算推开量,否则抽屉盖住卡片。"""
@@ -344,7 +346,7 @@ class NavSiteTests(TestCase):
     def test_toc_jump_keeps_wide_drawer_and_realigns_after_push_close(self):
         """≥992 推开式不收起抽屉；窄桌面收抽屉后等 margin 过渡结束再校一次落点。"""
         js = static_text('js/nav-sites-nav.js')
-        self.assertIn('if (window.innerWidth < 992 && typeof bridge.tocCloseDrawer', js)
+        self.assertIn('if (window.innerWidth < 1024 && typeof bridge.tocCloseDrawer', js)
         self.assertIn('closingPush', js)
         self.assertIn("e.propertyName === 'margin-left'", js)
         self.assertIn('setTimeout(realign, 320)', js)
@@ -409,8 +411,8 @@ class NavSiteTests(TestCase):
         js = static_text('js/nav-sites.js')
         self.assertIn("bindShowSwitch('#setShowBuiltinCat', 'hide-builtin', 'navShowBuiltinCat')", js)
         self.assertIn('navCatNavRefreshHooks', js)
-        self.assertIn("matchMedia('(max-width: 991.98px)')", js)
-        self.assertIn("matchMedia('(min-width: 992px)')", js)
+        self.assertIn("matchMedia('(max-width: 1023.98px)')", js)
+        self.assertIn("matchMedia('(min-width: 1024px)')", js)
 
     def test_page_renders_toc_and_sort_buttons(self):
         # 内置站点现在平铺(无二级分类),目录里的 toc-sub 需要一个带小分类的站点
@@ -1576,7 +1578,7 @@ class NavTagsTests(TestCase):
                                description='desc', tags=['设计素材'])
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         # data-tags 用 JSON 数组(2026-10-16 起):空格分隔无法表示含空格标签("设计 素材"),
-        # 单引号包属性 + Django 自动转义,前端 JSON.parse
+        # 单引号包属性 + json_attr 过滤器序列化,前端 JSON.parse
         self.assertIn("""data-tags='["设计素材"]'""", html)
         self.assertIn('#设计素材', html)          # data-search 带 #标签:顶栏搜索框即可按标签过滤
         self.assertIn('site-tagchip', html)
@@ -1932,7 +1934,7 @@ class NavArchiveTests(TestCase):
                      'function archiveUiSync', 'window.navArchiveUiSync',
                      'window.navArchiveUiQueue', 'window.navRefreshCard',
                      'data: JSON.stringify({id: id, on: on})',
-                     "mp-arch", "label: '撤销'", "#navArchiveWrap", '已休眠', '不是删除'):
+                     "mp-arch", "label: navTr('tidy.undo', '撤销')", "#navArchiveWrap", '已休眠', '不是删除'):
             self.assertIn(frag, js, frag)
         cb = static_text('js/card-menu.js')
         for frag in ("item('hide'", 'fa-eye-slash', 'function ownerHide',

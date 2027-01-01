@@ -4,11 +4,19 @@
 公共常量与站点字段工具在 `views_nav_base`;`views.py` 只是回填门面。
 """
 
-from .views_nav_base import NAV_AI_IMPORT_MAX, owner_only, _NAV_META_UA, _clean_nav_tags, _json_body, _normalize_nav_url, _parse_site_meta, _safe_get, logger
+from .views_nav_base import (NAV_AI_IMPORT_MAX, NAV_META_READ_MAX, NAV_URL_MAX, owner_only, _NAV_META_UA,
+                             _clean_nav_tags, _json_body, _normalize_nav_url, _parse_site_meta,
+                             _read_response_capped, _safe_get, logger)
 from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_check import NAV_LINK_TOTAL_TIMEOUT, _nav_check_links, _nav_is_same_site, _nav_site_key
 
 from . import ai as ai_pipeline
+from . import ai_cache
+from . import ai_search
+from . import ai_skin
+from . import ai_rag
+from . import ai_replace
+from .ai_key import decrypt_or_blank, encrypt_persisted_key
 from .ai import (  # noqa: E402  置于模块底部导入区之后,保持依赖方向干净
     AI_RETRY_AFTER_MAX, AiNotConfigured, AiRateLimited, AiUpstreamError,
     adapt_payload_after_400, response_error_text, response_has_hard_quota,
@@ -20,6 +28,7 @@ from django.db import IntegrityError, transaction
 from django.http import JsonResponse
 from django.utils import timezone
 from urllib.parse import urlparse
+import json
 import requests
 import time
 import math
@@ -97,6 +106,15 @@ def _nav_ai_last_check(cfg):
             'last_check_message': cfg.last_check_message}
 
 
+def _ai_config_snapshot():
+    """当前接口/模型配置快照（供结果缓存指纹用：配置变了不返回旧结果）。"""
+    c = NavAiConfig.get_solo()
+    return {'base_url': c.base_url, 'model': c.model,
+            'model_classify': c.model_classify, 'model_pet': c.model_pet,
+            'model_fast': c.model_fast, 'model_embed': c.model_embed,
+            'embed_base_url': c.embed_base_url}
+
+
 def _nav_ai_key_hint(key):
     """Key 末四位:前端用它告诉用户「这条档案里存的是哪把 Key」。"""
     key = str(key or '').strip()
@@ -106,8 +124,10 @@ def _nav_ai_key_hint(key):
 
 
 def _nav_ai_endpoint_brief(ep):
+    # 先解密再出脱敏标记/末四位;密文损坏视为无 Key,绝不把密文回给浏览器。
+    plain = decrypt_or_blank(ep.api_key)
     return {'id': ep.id, 'base_url': ep.base_url, 'model': ep.model,
-            'api_key_set': bool(ep.api_key), 'api_key_hint': ep.key_hint(),
+            'api_key_set': bool(plain), 'api_key_hint': _nav_ai_key_hint(plain),
             'last_ok_at': ep.last_ok_at.isoformat() if ep.last_ok_at else ''}
 
 
@@ -132,13 +152,14 @@ def _nav_ai_key_for(base, api_key='', endpoint_id=None):
     if endpoint_id:
         ep = qs.filter(pk=endpoint_id).first()
         if ep:
-            return ep.api_key or ''
+            return decrypt_or_blank(ep.api_key)
     ep = qs.first()
     if ep:
-        return ep.api_key or ''
+        return decrypt_or_blank(ep.api_key)
     cfg = NavAiConfig.get_solo()
     if str(cfg.base_url or '').strip().rstrip('/') == base:
-        return cfg.api_key or ''
+        # 与端点档案路径一致:损坏/解密失败视为无 Key,不把错误抛给上游请求。
+        return decrypt_or_blank(cfg.api_key)
     return ''
 
 
@@ -150,7 +171,8 @@ def _nav_ai_remember_endpoint(base_url, model='', api_key=''):
     ep = NavAiEndpoint.objects.filter(base_url=base).first() or NavAiEndpoint(base_url=base)
     key = str(api_key or '').strip()
     if key:
-        ep.api_key = key[:300]
+        # 截断/列宽自检统一在 ai_key 内按字节完成;密文上不做截断(破坏 MAC)。
+        ep.api_key = encrypt_persisted_key(key)
     if model:
         ep.model = str(model)[:100]
     ep.last_ok_at = timezone.now()
@@ -159,11 +181,21 @@ def _nav_ai_remember_endpoint(base_url, model='', api_key=''):
 
 
 def _nav_ai_config_payload(cfg):
+    cfg_dict = {'model': cfg.model, 'model_classify': cfg.model_classify,
+                'model_pet': cfg.model_pet, 'model_fast': cfg.model_fast,
+                'model_embed': cfg.model_embed}
     return {'status': 'ok',
             'configured': NavAiConfig.is_configured(),
             'base_url': cfg.base_url, 'model': cfg.model,
-            'api_key_set': bool(cfg.api_key), 'api_key_hint': _nav_ai_key_hint(cfg.api_key),
+            'api_key_set': bool(cfg.api_key),
+            'api_key_hint': _nav_ai_key_hint(decrypt_or_blank(cfg.api_key)),
             'model_classify': cfg.model_classify, 'model_pet': cfg.model_pet,
+            'model_fast': cfg.model_fast, 'model_embed': cfg.model_embed,
+            'embed_base_url': cfg.embed_base_url,
+            'embed_api_key_set': bool(cfg.embed_api_key),
+            'embed_api_key_hint': _nav_ai_key_hint(decrypt_or_blank(cfg.embed_api_key)),
+            'routes': ai_pipeline.model_routes(cfg_dict),
+            'embedding': ai_search.embedding_coverage(),
             'endpoints': _nav_ai_endpoint_list(),
             **_nav_ai_last_check(cfg)}
 
@@ -182,8 +214,10 @@ def api_nav_ai_config(request):
         cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')[:300]
     if 'api_key' in data:
         # 留空 = 沿用同地址档案里的 Key;换地址时不再借用旧接口的 Key。
-        cfg.api_key = _nav_ai_key_for(cfg.base_url, data.get('api_key'),
-                                      data.get('endpoint_id'))[:300]
+        # 字节截断与列宽自检在加密函数内统一完成。
+        plain_key = _nav_ai_key_for(cfg.base_url, data.get('api_key'),
+                                    data.get('endpoint_id'))
+        cfg.api_key = encrypt_persisted_key(plain_key)
     if 'model' in data:
         cfg.model = str(data.get('model') or '').strip()[:100]
     # 只有前端真的带了这些字段才覆盖:局部保存(例如只改分类模型)不该清空别的
@@ -191,11 +225,61 @@ def api_nav_ai_config(request):
         cfg.model_classify = str(data.get('model_classify') or '').strip()[:100]
     if 'model_pet' in data:
         cfg.model_pet = str(data.get('model_pet') or '').strip()[:100]
+    if 'model_fast' in data:
+        cfg.model_fast = str(data.get('model_fast') or '').strip()[:100]
+    if 'model_embed' in data:
+        cfg.model_embed = str(data.get('model_embed') or '').strip()[:100]
+    if 'embed_base_url' in data:
+        cfg.embed_base_url = str(data.get('embed_base_url') or '').strip().rstrip('/')[:300]
+    if 'embed_api_key' in data:
+        # 留空 = 保持原有 Embedding Key（不因局部保存清空）
+        new_ek = str(data.get('embed_api_key') or '').strip()
+        if new_ek:
+            cfg.embed_api_key = encrypt_persisted_key(new_ek)
     cfg.save()
     # 保存接口(而不是只改分类模型)就把这份接口记成档案,下拉里下次能直接选
     if ('base_url' in data or 'model' in data or 'api_key' in data) and cfg.base_url and cfg.model:
-        _nav_ai_remember_endpoint(cfg.base_url, cfg.model, cfg.api_key)
+        _nav_ai_remember_endpoint(cfg.base_url, cfg.model, decrypt_or_blank(cfg.api_key))
     return JsonResponse(_nav_ai_config_payload(cfg))
+
+
+@require_http_methods(['GET', 'POST'])
+@owner_only
+def api_nav_ai_embed(request):
+    """可选 Embedding 向量索引：GET 查状态；POST {action:'index', limit:64} 增量构建。
+
+    前端/运维分批调用直到 remaining=0；未配置 Embedding 模型时返回明确提示，
+    站内检索自动沿用无向量的关键词/拼音/Old-LLM 路径。"""
+    if request.method == 'GET':
+        state = ai_search.embedding_coverage()
+        return JsonResponse({'status': 'ok', **state})
+    data, err = _json_body(request)
+    if err:
+        return err
+    action = str(data.get('action') or 'index').strip()
+    if action != 'index':
+        state = ai_search.embedding_coverage()
+        return JsonResponse({'status': 'ok', **state})
+    try:
+        limit = int(data.get('limit') or ai_search.EMBED_BATCH_MAX)
+    except (TypeError, ValueError):
+        limit = ai_search.EMBED_BATCH_MAX
+    try:
+        result = ai_search.index_embeddings(limit=limit)
+    except AiNotConfigured as exc:
+        return _nav_ai_error_response(exc)
+    except Exception as exc:
+        logger.warning('nav_ai_embed failed: %s', exc)
+        return JsonResponse({'status': 'error',
+                             'message': 'Embedding 索引构建失败（%s）' % str(exc)[:140]}, status=502)
+    state = ai_search.embedding_coverage()
+    # indexed/remaining 在 coverage 里已有同名字段：coverage 的 indexed 是总覆盖数，
+    # processed 才是本次批量真正向量化的条数，二者不能互相覆盖。
+    payload = {'status': 'ok'}
+    payload.update(state)
+    payload.update({'processed': result['indexed'], 'remaining': result['remaining'],
+                    'batch_model': result.get('model') or ''})
+    return JsonResponse(payload)
 
 
 @require_POST
@@ -258,23 +342,31 @@ def api_nav_ai_models(request):
     resp = None
     for url in urls:
         try:
-            resp = requests.get(url, headers=headers, timeout=6)
+            # 流式读取 + 封顶,别把超大模型列表整包缓冲进内存;禁用跳转,防被引到内网/超长重定向链
+            resp = requests.get(url, headers=headers, timeout=6, stream=True, allow_redirects=False)
         except requests.RequestException as exc:
             return JsonResponse({'status': 'error', 'message': f'连不上接口:{exc}'}, status=502)
         if resp.status_code == 200:
             break
         if resp.status_code in (401, 403):
+            _read_response_capped(resp, 4096)
             return JsonResponse({'status': 'error', 'message': '鉴权失败,检查 API Key'}, status=502)
+        if 300 <= resp.status_code < 400:
+            _read_response_capped(resp, 4096)
+            return JsonResponse({'status': 'error',
+                                 'message': '接口地址发生跳转,请直接填写跳转后的地址'}, status=502)
+        _read_response_capped(resp, 4096)
         resp = None
     if resp is None:
         return JsonResponse({'status': 'error',
                              'message': '这个接口没有 /models,不支持自动检测(手动填模型名即可)'},
                             status=502)
-    if len(resp.content or b'') > 2_000_000:
+    raw = _read_response_capped(resp, 2_000_000 + 1)
+    if len(raw) > 2_000_000:
         return JsonResponse({'status': 'error', 'message': '模型列表过大,拒绝解析'}, status=502)
     try:
-        body = resp.json()
-    except ValueError:
+        body = json.loads(raw.decode('utf-8'))
+    except (ValueError, UnicodeDecodeError):
         return JsonResponse({'status': 'error', 'message': '接口返回的不是 JSON'}, status=502)
     items = body.get('data') if isinstance(body, dict) else None
     if not isinstance(items, list):
@@ -463,12 +555,25 @@ def api_nav_ai_generate(request):
     cool = _ai_cooldown_response('generate')
     if cool:
         return cool
-    try:
+
+    def _produce_drafts():
         meta = {}
         drafts = ai_pipeline.generate_site_drafts(
             scene=scene, category_name=category,
             sub_name=subcat, count=count,
             existing_sites=existing, sub_options=sub_options, meta_out=meta)
+        return {'drafts': drafts, 'meta': meta}
+
+    fingerprint = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+        _ai_config_snapshot())
+    cache_key = ai_cache.make_key('generate', '', {
+        'category': category, 'subcat': subcat, 'scene': scene, 'count': count,
+        'existing': [(s['name'], s['url']) for s in existing],
+        'sub_options': list(sub_options)}, fingerprint)
+    try:
+        cached, was_cached = ai_cache.result_get_or_set(cache_key, _produce_drafts)
+        drafts = cached['drafts']
+        meta = cached['meta']
     except AiNotConfigured as exc:
         return _nav_ai_error_response(exc)
     # 同域名过滤:库里已有该域(含子域)的候选剔除
@@ -488,7 +593,8 @@ def api_nav_ai_generate(request):
                          # 换模型后一眼能看出这次到底用的哪个、花了多久
                          'model': meta.get('model', ''),
                          'elapsed_ms': meta.get('elapsed_ms'),
-                         'repaired': bool(meta.get('repaired'))})
+                         'repaired': bool(meta.get('repaired')),
+                         'cached': bool(was_cached)})
 
 
 @require_POST
@@ -623,6 +729,17 @@ def api_nav_ai_import(request):
     if not isinstance(raw_sites, list) or not raw_sites:
         return JsonResponse({'status': 'error', 'message': 'sites 须为非空数组'}, status=400)
 
+    # 幂等复用：客户端重试可带 request_id/idempotency_key；短期缓存内直接回放上次结果，
+    # 避免重试重复入库/重复测活。不传 key 时行为与原来完全一致。
+    request_id = str(data.get('request_id') or data.get('idempotency_key')
+                     or data.get('requestId') or '').strip()
+    idem_key = ''
+    if request_id:
+        idem_key = ai_cache.make_key('import', '', {'request_id': request_id}, '')
+        prior = ai_cache.idemp_get(idem_key)
+        if prior is not None:
+            return JsonResponse({'status': 'ok', **prior})
+
     # 1) 归一化 + 去重(库内同域 + 批内同域)
     db_urls = set(NavSite.objects.values_list('url', flat=True))
     db_hosts = [_nav_site_key(urlparse(u).hostname) for u in db_urls]
@@ -658,10 +775,11 @@ def api_nav_ai_import(request):
     if not candidates:
         return JsonResponse({'status': 'error', 'message': '没有可导入的候选(全部重复或无效)'}, status=400)
 
-    # 2) 并发测活(复用链接测活的底层函数),同一套总时长预算覆盖这一整单
+    # 2) 并发测活(复用链接测活的底层函数),同一套总时长预算覆盖这一整单。
+    # Serverless 函数 60s 硬上限:导入整单上限收到 40s,给 Vercel 与返回留余量。
     started = time.monotonic()
-    check_map = _nav_check_links([c['url'] for c in candidates], proxy,
-                                 NAV_LINK_TOTAL_TIMEOUT)
+    import_budget = min(NAV_LINK_TOTAL_TIMEOUT, 40)
+    check_map = _nav_check_links([c['url'] for c in candidates], proxy, import_budget)
     # 3) 通过测活的:并发抓 meta(尽力而为)→ 入库;预算是整单共用的,测活用掉多少就少多少
     imported, dead, alive = [], [], []
     for c in candidates:
@@ -674,7 +792,7 @@ def api_nav_ai_import(request):
             dead.append({'name': c['name'], 'url': c['url'], 'reason': reason})
             continue
         alive.append(c)
-    meta_budget = NAV_LINK_TOTAL_TIMEOUT - (time.monotonic() - started)
+    meta_budget = import_budget - (time.monotonic() - started)
     meta_map = _nav_fetch_meta_map([c['url'] for c in alive], proxy, meta_budget)
     for c in alive:
         meta = meta_map.get(c['url'], {})
@@ -689,16 +807,19 @@ def api_nav_ai_import(request):
                     description=c['description'] or str(meta.get('description') or '')[:200],
                     # _parse_site_meta 返回的键是 title(不是 site_title),键名错了会让 AI 导入的标题永远为空
                     site_title=str(meta.get('title') or '')[:200],
-                    favicon=str(meta.get('favicon') or '')[:300])
+                    favicon=str(meta.get('favicon') or '')[:NAV_URL_MAX])
         except IntegrityError:
             duplicates.append({'name': c['name'], 'url': c['url'],
                                'reason': '导入期间已被创建(并发)'})
             continue
         imported.append({'id': obj.id, 'name': obj.name, 'url': obj.url,
                          'subcat': obj.subcat})
-    return JsonResponse({'status': 'ok', 'imported': imported, 'dead': dead,
-                         'duplicates': duplicates, 'truncated': len(overflow),
-                         'truncated_names': overflow[:10]})
+    import_payload = {'imported': imported, 'dead': dead,
+                      'duplicates': duplicates, 'truncated': len(overflow),
+                      'truncated_names': overflow[:10]}
+    if request_id:
+        ai_cache.idemp_put(idem_key, import_payload)
+    return JsonResponse({'status': 'ok', **import_payload})
 
 
 # ===== AI 分类：只给已有站点重判分类；前端只展示建议移动的条目，逐条采纳 =====
@@ -751,7 +872,7 @@ def _nav_classify_items(data, limit=NAV_AI_CLASSIFY_BATCH):
         if not isinstance(s, dict):
             continue
         name = str(s.get('name') or '').strip()[:100]
-        url = str(s.get('url') or '').strip()[:300]
+        url = str(s.get('url') or '').strip()[:NAV_URL_MAX]
         if not name and not url:
             continue
         items.append({'id': s.get('id'), 'name': name, 'url': url,
@@ -777,7 +898,8 @@ def _nav_classify_rows(parsed, items):
                      'category': r['category'],
                      'subcat': r['subcat'],
                      'tags': r.get('tags') or [],
-                     'old_tags': it.get('tags') or []})
+                     'old_tags': it.get('tags') or [],
+                     'reason': r.get('reason') or ''})
     return rows
 
 
@@ -825,7 +947,7 @@ def api_nav_ai_suggest(request):
     if err:
         return err
     name = str(data.get('name') or '').strip()[:100]
-    url = str(data.get('url') or '').strip()[:300]
+    url = str(data.get('url') or '').strip()[:NAV_URL_MAX]
     desc = str(data.get('description') or data.get('desc') or '').strip()[:200]
     if not name and not url:
         return JsonResponse({'status': 'error', 'message': '先填名称或网址'}, status=400)
@@ -838,10 +960,20 @@ def api_nav_ai_suggest(request):
     cool = _ai_cooldown_response('suggest')
     if cool:
         return cool
+    fp = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+        _ai_config_snapshot())
+    suggest_key = ai_cache.make_key('suggest', '', {
+        'name': name, 'url': url, 'description': desc,
+        'want_subs': want_subs, 'want_alts': want_alts}, fp)
+
+    def _produce_suggest():
+        return ai_pipeline.assist_site({'name': name, 'url': url, 'description': desc},
+                                        list(catalog), catalog, tags, icon_used,
+                                        want_subs=want_subs, want_alts=want_alts)
+
     try:
-        suggestion = ai_pipeline.assist_site({'name': name, 'url': url, 'description': desc},
-                                             list(catalog), catalog, tags, icon_used,
-                                             want_subs=want_subs, want_alts=want_alts)
+        cached, was_cached = ai_cache.result_get_or_set(suggest_key, _produce_suggest)
+        suggestion = cached
     except AiNotConfigured as exc:
         return _nav_ai_error_response(exc)
     except Exception as exc:   # 网络/超时/模型乱答:给人话,不抛 500
@@ -850,13 +982,19 @@ def api_nav_ai_suggest(request):
                              'message': 'AI 这次没给出可用的推荐(%s),过一会儿再试或手动填'
                                         % str(exc)[:120]}, status=502)
     return JsonResponse({'status': 'ok', 'suggestion': suggestion,
-                         'categories': list(catalog), 'subs': catalog, 'tags': tags})
+                         'categories': list(catalog), 'subs': catalog, 'tags': tags,
+                         'cached': bool(was_cached)})
 
 
 @require_POST
 @owner_only
 def api_nav_ai_search(request):
-    """站内语义捞站（2026-12-26）：字面搜索 0 命中时，让 AI 从自己库的站点里按意图挑。"""
+    """站内找站（2026-12-26 语义捞站；2026-12-31 升级为混合检索）。
+
+    - 已建 Embedding 索引：本地对全库做关键词+拼音+向量余弦融合，取 Top-40 候选，
+      再让模型只对候选做轻量 Rerank/解释（不再把 400 条硬截塞进 Prompt）。
+      向量接口挂了也能退回字面候选，模型重排失败时直接返回本地混合 Top-8（degraded）。
+    - 未建索引：保持原来的「全库最多 400 条交给模型挑」兼容路径，老库零配置可用。"""
     if not NavAiConfig.is_configured():
         return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
                              'message': '还没配置 AI 接口:先到 设置 → AI 工具 里填上接口地址与密钥'}, status=400)
@@ -866,16 +1004,70 @@ def api_nav_ai_search(request):
     query = str(data.get('query') or data.get('q') or '').strip()[:100]
     if not query:
         return JsonResponse({'status': 'error', 'message': '先输入搜索词'}, status=400)
+    coverage = ai_search.embedding_coverage()
+    if coverage['indexed'] > 0:
+        cool = _ai_cooldown_response('search')
+        if cool:
+            return cool
+        local = ai_search.hybrid_search_local(query, limit=40)
+        if not local['results']:
+            return JsonResponse({'status': 'ok', 'query': query, 'results': [],
+                                 'mode': 'hybrid', 'usedEmbedding': bool(local['used_embedding'])})
+        candidates = []
+        for r in local['results']:
+            site = dict(r['site'])
+            site['reason_hint'] = r.get('reason') or ''
+            candidates.append(site)
+        by_id = {c['id']: c for c in candidates}
+        model = ''
+        fp = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+            _ai_config_snapshot())
+        search_key = ai_cache.make_key('search', '', {'query': query, 'mode': 'hybrid',
+                                                      'candidates': [c['id'] for c in candidates]}, fp)
+        was_cached = False
+        try:
+            cached, was_cached = ai_cache.result_get_or_set(
+                search_key, lambda: ai_pipeline.search_sites(query, candidates))
+            picks = cached
+            degraded = False
+        except Exception as exc:   # 模型限流/超时/乱答:本地混合结果仍可用,如实标 degraded
+            logger.warning('nav_ai_search rerank failed, fallback local: %s', exc)
+            picks = [{'id': r['site']['id'], 'reason': r.get('reason') or ''}
+                     for r in local['results'][:8]]
+            degraded = True
+        results = []
+        for pick in picks or []:
+            site = by_id.get(pick.get('id'))
+            if not site:
+                continue
+            results.append({
+                'id': site['id'], 'name': site['name'], 'url': site['url'],
+                'category': site['category'], 'subcat': site['subcat'],
+                'description': site['description'], 'tags': site['tags'] or [],
+                'reason': pick.get('reason') or site.get('reason_hint') or '',
+                'match': site.get('reason_hint') or '',
+            })
+        return JsonResponse({'status': 'ok', 'query': query, 'results': results,
+                             'mode': 'hybrid', 'usedEmbedding': bool(local['used_embedding']),
+                             'candidates': len(candidates), 'degraded': degraded,
+                             'model': model, 'cached': bool(was_cached)})
     sites = list(NavSite.objects.filter(archived_at__isnull=True)
                  .order_by('-usage_score', '-click_count', 'id')
                  .values('id', 'name', 'url', 'category', 'subcat', 'description', 'tags')[:400])
     if not sites:
-        return JsonResponse({'status': 'ok', 'query': query, 'results': []})
+        return JsonResponse({'status': 'ok', 'query': query, 'results': [], 'mode': 'llm-catalog'})
     cool = _ai_cooldown_response('search')
     if cool:
         return cool
+    fp = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+        _ai_config_snapshot())
+    search_key = ai_cache.make_key('search', '', {'query': query, 'mode': 'catalog',
+                                                  'sites': [s['id'] for s in sites]}, fp)
+    was_cached = False
     try:
-        picks = ai_pipeline.search_sites(query, sites)
+        cached, was_cached = ai_cache.result_get_or_set(
+            search_key, lambda: ai_pipeline.search_sites(query, sites))
+        picks = cached
     except AiNotConfigured as exc:
         return _nav_ai_error_response(exc)
     except Exception as exc:
@@ -895,7 +1087,8 @@ def api_nav_ai_search(request):
             'description': site['description'], 'tags': site['tags'] or [],
             'reason': pick.get('reason') or '',
         })
-    return JsonResponse({'status': 'ok', 'query': query, 'results': results})
+    return JsonResponse({'status': 'ok', 'query': query, 'results': results,
+                         'mode': 'llm-catalog', 'cached': bool(was_cached)})
 
 
 @require_POST
@@ -909,16 +1102,26 @@ def api_nav_ai_classify_batch(request):
     if bad:
         return bad
     catalog = _nav_classify_catalog()
+    fp = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+        _ai_config_snapshot())
+    batch_key = ai_cache.make_key('classify_batch', '',
+                                  {'items': items, 'catalog': list(catalog),
+                                   'vocab': _nav_classify_tag_vocab()}, fp)
+
+    def _produce_batch():
+        return ai_pipeline.classify_sites(items, list(catalog), catalog,
+                                          _nav_classify_tag_vocab())
+
     try:
-        parsed = ai_pipeline.classify_sites(items, list(catalog), catalog,
-                                           _nav_classify_tag_vocab())
+        parsed, was_cached = ai_cache.result_get_or_set(batch_key, _produce_batch)
     except AiNotConfigured as exc:
         return _nav_ai_error_response(exc)
     except ValueError as exc:
         return JsonResponse({'status': 'error', 'message': f'AI 回复无法解析:{exc}',
                              'code': 'parse_failed'}, status=502)
     return JsonResponse({'status': 'ok', 'rows': _nav_classify_rows(parsed, items),
-                         'requested': len(items), 'got': len(parsed)})
+                         'requested': len(items), 'got': len(parsed),
+                         'cached': bool(was_cached)})
 
 
 @require_POST
@@ -955,7 +1158,10 @@ def api_nav_ai_classify_parse(request):
     if not isinstance(text, str) or not text.strip():
         return JsonResponse({'status': 'error', 'message': '请先粘贴 AI 的回复'}, status=400)
     try:
-        parsed = ai_pipeline.parse_classify_result(text, len(items))
+        # 手动粘贴模式同样套封闭标签词表(库内已有 + 种子白名单,与接口模式同源),
+        # 否则外部 AI 自造的标签会直接污染全站词表
+        vocab = ai_pipeline._classify_tag_vocab(_nav_classify_tag_vocab())
+        parsed = ai_pipeline.parse_classify_result(text, len(items), vocab)
     except ValueError as exc:
         return JsonResponse({'status': 'error',
                              'message': f'没能解析出分类结果:{exc}'}, status=400)
@@ -1015,3 +1221,131 @@ def api_nav_ai_classify_apply(request):
     return JsonResponse({'status': 'ok', 'updated': updated, 'requested': len(plan),
                          'skipped_builtin': skipped_builtin})
 
+
+
+@require_POST
+@owner_only
+def api_nav_ai_skin(request):
+    """一句话生成东方意境皮肤（2026-12-31）：AI 配色 + 后端强制 WCAG AA 校正。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    prompt = ' '.join(str(data.get('prompt') or '').split())[:120]
+    if not prompt:
+        return JsonResponse({'status': 'error', 'message': '先写一句皮肤描述，例如：烟雨青瓷、朱砂宣纸、松烟墨'}, status=400)
+    if not NavAiConfig.is_configured():
+        return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
+                             'message': '还没配置 AI 接口:先到 设置 → AI 工具 里填上接口地址与密钥'}, status=400)
+    cool = _ai_cooldown_response('skin')
+    if cool:
+        return cool
+    fp = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+        _ai_config_snapshot())
+    skin_key = ai_cache.make_key('skin', '', {'prompt': prompt}, fp)
+
+    def _produce_skin():
+        return ai_skin.generate_skin(prompt)
+
+    try:
+        result, was_cached = ai_cache.result_get_or_set(skin_key, _produce_skin)
+    except AiNotConfigured as exc:
+        return _nav_ai_error_response(exc)
+    except (AiRateLimited, AiUpstreamError) as exc:
+        return _nav_ai_error_response(exc)
+    except ValueError as exc:
+        return JsonResponse({'status': 'error',
+                             'message': 'AI 返回的皮肤格式不对（%s），换个描述再试一次' % str(exc)[:100]},
+                            status=502)
+    except Exception as exc:
+        logger.warning('nav_ai_skin failed: %s', exc)
+        return JsonResponse({'status': 'error',
+                             'message': 'AI 生成皮肤失败（%s），过一会儿再试' % str(exc)[:120]}, status=502)
+    return JsonResponse({'status': 'ok', 'cached': bool(was_cached), **result})
+
+
+@require_POST
+@owner_only
+def api_nav_ai_rag(request):
+    """私有书签库问答（2026-12-31）：默认不把私用备注发给 AI，每次提问需显式勾选授权。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    query = ' '.join(str(data.get('query') or data.get('q') or '').split())[:200]
+    if not query:
+        return JsonResponse({'status': 'error', 'message': '先输入想问的问题'}, status=400)
+    # 只认 JSON 布尔 true；字符串 "true"/"1" 一律视为未授权，避免隐私开关被误触发
+    include_notes = data.get('include_notes') is True
+    if not NavAiConfig.is_configured():
+        return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
+                             'message': '还没配置 AI 接口:先到 设置 → AI 工具 里填上接口地址与密钥'}, status=400)
+    cool = _ai_cooldown_response('rag')
+    if cool:
+        return cool
+    fp = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+        _ai_config_snapshot())
+    rag_key = ai_cache.make_key('rag', '', {'query': query, 'include_notes': include_notes}, fp)
+
+    def _produce_rag():
+        return ai_rag.answer_question(query, include_notes=include_notes)
+
+    try:
+        cached, was_cached = ai_cache.result_get_or_set(rag_key, _produce_rag)
+        result = cached
+    except AiNotConfigured as exc:
+        return _nav_ai_error_response(exc)
+    except (AiRateLimited, AiUpstreamError) as exc:
+        return _nav_ai_error_response(exc)
+    except Exception as exc:
+        logger.warning('nav_ai_rag failed: %s', exc)
+        return JsonResponse({'status': 'error',
+                             'message': '书签问答失败（%s），过一会儿再试' % str(exc)[:120]}, status=502)
+    return JsonResponse({'status': 'ok', 'query': query, 'cached': bool(was_cached), **result})
+
+
+@require_POST
+@owner_only
+def api_nav_ai_replace(request):
+    """死链替身搜索（2026-12-31）：只发站名/原网址/分类/简介，永不读取或发送私用备注。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    site = None
+    try:
+        site_id = int(data.get('site_id') or 0)
+    except (TypeError, ValueError):
+        site_id = 0
+    if site_id:
+        site = NavSite.objects.filter(pk=site_id).values(
+            'id', 'name', 'url', 'category', 'subcat', 'description').first()
+        if not site:
+            return JsonResponse({'status': 'error', 'message': '站点不存在'}, status=404)
+    info = ai_replace._safe_payload(site=site, data=data)
+    original = ai_replace._clean_url(_normalize_nav_url(info.get('url') or ''))
+    if not original:
+        return JsonResponse({'status': 'error', 'message': '缺少有效的原网址'}, status=400)
+    info['url'] = original
+    if not NavAiConfig.is_configured():
+        return JsonResponse({'status': 'error', 'code': 'ai_not_configured',
+                             'message': '还没配置 AI 接口:先到 设置 → AI 工具 里填上接口地址与密钥'}, status=400)
+    cool = _ai_cooldown_response('replace')
+    if cool:
+        return cool
+    fp = ai_cache.corpus_fingerprint() + '|' + ai_cache.config_fingerprint(
+        _ai_config_snapshot())
+    replace_key = ai_cache.make_key('replace', '', {'site_id': site_id, 'info': info}, fp)
+
+    def _produce_replace():
+        return ai_replace.suggest_replacements(info, original_url=original)
+
+    try:
+        result, was_cached = ai_cache.result_get_or_set(replace_key, _produce_replace)
+    except AiNotConfigured as exc:
+        return _nav_ai_error_response(exc)
+    except (AiRateLimited, AiUpstreamError) as exc:
+        return _nav_ai_error_response(exc)
+    except Exception as exc:
+        logger.warning('nav_ai_replace failed: %s', exc)
+        return JsonResponse({'status': 'error',
+                             'message': '替身搜索失败（%s），过一会儿再试' % str(exc)[:120]}, status=502)
+    return JsonResponse({'status': 'ok', 'original_url': original,
+                         'cached': bool(was_cached), **result})

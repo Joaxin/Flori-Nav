@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static %}{% load nav_i18n %}<!DOCTYPE html>
 <html lang="{{ nav_lang_code|default:'zh-CN' }}" data-nav-lang="{{ nav_lang|default:'zh' }}" data-bs-theme="light" class="nav-theme-freeze">
 <head>
     <meta charset="UTF-8">
@@ -47,8 +47,8 @@
     <link rel="apple-touch-icon" href="{% static 'img/pwa-192.png' %}?v={{ static_version }}">
     <!-- Bootstrap JS API 兼容垫片(样式已改为预编译 CSS,不再加载 Tailwind 运行时) -->
     <script defer src="{% static 'bootstrap-shim.js' %}?v={{ static_version }}"></script>
-    <!-- 多语言词条表(2026-11-23):中文默认;cookie nav_lang=en 时把页面文案换成英文 -->
-    <script defer src="{% static 'js/nav-i18n.js' %}?v={{ static_version }}"></script>
+    <!-- 多语言词条表(2026-11-23):中文默认不加载 78KB 词典;仅 nav_lang=en(设置/链接 ?lang=en)时下发 -->
+    {% if nav_lang == 'en' %}<script defer src="{% static 'js/nav-i18n.js' %}?v={{ static_version }}"></script>{% endif %}
     <!-- Font Awesome(复用宿主本地资源，静态目录全局可见) -->
     <link rel="stylesheet" href="{% static 'vendor/css/all.min.css' %}">
     <script>
@@ -65,26 +65,17 @@
             function read() {
                 try {
                     var v = localStorage.getItem(KEY);
-                    // 2026-11-24:三档(自动/浅/深)压成一档「跟随系统」。manual = 不跟随、固定浅色;
-                    // 想要深色交给皮肤(水墨/书房)。旧值 light/dark 由下面的 migrate 处理。
-                    return v === 'manual' ? 'manual' : 'auto';
+                    // 三档：auto 跟随系统 / light 固定浅色 / dark 固定深色；旧版 manual 等价于固定浅色
+                    if (v === 'auto' || v === 'light' || v === 'dark') return v;
+                    return v === 'manual' ? 'light' : 'auto';
                 } catch (e) { return 'auto'; }
             }
-            // 老用户迁移:存过 dark/light 的,按用户口径落到对应皮肤,再统一记 auto。
+            // 老用户迁移：旧 manual（上次「关掉跟随系统」）统一成新的显式 light 档。
             (function migrate() {
                 try {
                     var old = localStorage.getItem(KEY);
-                    if (old === 'dark') {
-                        // 极光是唯一「常驻深色」的皮肤(ink 是宣纸米白,study 只在 dark 下才转深)
-                        localStorage.setItem('navTheme', 'aurora');
-                        localStorage.setItem(KEY, 'auto');
-                    } else if (old === 'light') {
-                        // 2026-11-25:简白(plain)皮肤已移除,浅色用户落默认
-                        localStorage.setItem('navTheme', 'default');
-                        localStorage.setItem(KEY, 'auto');
-                    } else if (old !== 'auto' && old !== 'manual') {
-                        localStorage.setItem(KEY, 'auto');
-                    }
+                    if (old === 'manual') localStorage.setItem(KEY, 'light');
+                    else if (old && old !== 'auto' && old !== 'light' && old !== 'dark') localStorage.setItem(KEY, 'auto');
                 } catch (e) {}
             })();
             function readTheme() {
@@ -94,9 +85,25 @@
                 // 含已退役的 ocean/candy/glass（theme.js 里会迁到极光），别等 body 末尾迁移时再变深
                 return t === 'aurora' || t === 'ocean' || t === 'candy' || t === 'glass';
             }
+            // 自定义皮肤不看明暗档，按页面底色亮度自己决定用深色控件还是浅色控件
+            function customBgDark() {
+                try {
+                    var d = JSON.parse(localStorage.getItem('navCustomSkin') || 'null') || {};
+                    var m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(String(d.bg || '').trim());
+                    if (!m) return false;
+                    var h = m[1];
+                    if (h.length === 3) h = h[0] + h[0] + h[1] + h[1] + h[2] + h[2];
+                    var lum = (0.2126 * parseInt(h.slice(0, 2), 16)
+                             + 0.7152 * parseInt(h.slice(2, 4), 16)
+                             + 0.0722 * parseInt(h.slice(4, 6), 16)) / 255;
+                    return lum < 0.5;
+                } catch (e) { return false; }
+            }
             function syncRoot(mode, theme) {
                 var alwaysDark = isAlwaysDarkTheme(theme);
-                var dark = alwaysDark || (mode === 'auto' && !!(mq && mq.matches));
+                var customDark = theme === 'custom' && customBgDark();
+                var dark = alwaysDark || customDark || mode === 'dark'
+                    || (mode === 'auto' && !!(mq && mq.matches));
                 var root = document.documentElement;
                 root.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
                 if (alwaysDark) {
@@ -140,10 +147,10 @@
             }
         })();
     </script>
-    {% block extra_head %}{% endblock %}
     <!-- Bootstrap 兼容层：类名沿用、实现全部换成 Tailwind(已预编译进 tailwind.gen.css) -->
         <!-- Tailwind 预编译产物(2026-11-12):改样式请编辑 assets/tailwind.css 后 npm run build:css -->
     <link rel="stylesheet" href="{% static 'css/tailwind.gen.css' %}?v={{ static_version }}">
+    {% block extra_head %}{% endblock %}
 </head>
 <body>
     <script>
@@ -193,7 +200,7 @@
     <div class="nav-fx" aria-hidden="true"></div>
     <!-- 独立顶部条：点品牌即返回主页；全部工具控件收在 .nav-bar 里(样式见 nav-sites.css「顶栏」一节) -->
     <header class="nav-topbar" role="banner">
-    <a class="nav-brand" href="/" title="返回{{ nav_brand_name }}首页">
+    <a class="nav-brand" href="/" title="{% if nav_lang == 'en' %}Back to {{ nav_brand_name }} home{% else %}返回{{ nav_brand_name }}首页{% endif %}">
         <span class="nav-brand__mark" aria-hidden="true">{{ nav_brand_mark_small }}</span>
         <span class="nav-brand__name">{{ nav_brand_name }}</span>
         </a>
@@ -208,7 +215,7 @@
     <script src="{% static 'vendor/js/jquery-3.7.1.min.js' %}"></script>
     <!-- 回到顶部：固定在右下角,页面向下超过一屏后由 nav-ux.js 淡入 -->
     {% comment %} 显隐由 nav-ux.js 切换 .show，样式见 nav-sites.css #navBackTop，勿写第二套内联样式。{% endcomment %}
-    <button id="navBackTop" type="button" title="回到顶部" aria-label="回到顶部">
+    <button id="navBackTop" type="button" title="{% tr 'common.back_to_top' %}" aria-label="{% tr 'common.back_to_top' %}" data-i18n-attr="title:common.back_to_top,aria-label:common.back_to_top">
         <i class="fas fa-arrow-up"></i>
     </button>
     <script>

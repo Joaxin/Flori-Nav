@@ -12,11 +12,23 @@
 
     var $q = null, $form = null, $panel = null, $mirror = null;
 
-    function T(zh, en) {
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
         try {
-            if (window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return en;
-        } catch (e) { /* 取不到语言就中文 */ }
-        return zh;
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
     }
     function aiFindAvailable() {
         if (window.NAV_GUEST_MODE || !document.getElementById('navAiModal')) return false;
@@ -44,19 +56,6 @@
     }
 
     function pinyinOn() { return window.navPinyinSearchEnabled ? window.navPinyinSearchEnabled() : window.navStorageGet('navPinyinSearch') !== '0'; }
-    function pinyinEligible(w) { return window.navPinyinInitialEligible ? window.navPinyinInitialEligible(w) : /^[a-z0-9]+$/.test(w) && w.length >= 3; }
-
-    // 与 stars-filter.js 的 navFilterHits 同口径:小写、多词 AND;首字母只在开关打开且 ≥3 个字母时参与
-    function hitsOf(hay, initial, words) {
-        var on = pinyinOn();
-        for (var i = 0; i < words.length; i++) {
-            var w = words[i];
-            var hayHit = hay.indexOf(w) >= 0;
-            var initialHit = on && pinyinEligible(w) && initial && initial.indexOf(w) >= 0;
-            if (!hayHit && !initialHit) return false;
-        }
-        return true;
-    }
 
     /* 卡片清单：优先用 stars-filter.js 的内存索引（hay 即 data-search），缺失时退回 DOM 扫描 */
     function cardPool() {
@@ -64,30 +63,51 @@
         if (idx && idx.items && idx.items.length) return idx.items;
         var out = [];
         $('.nav-hub [data-site-item]').each(function () {
+            var url = this.getAttribute('data-url') || '';
             out.push({el: this, hay: String(this.getAttribute('data-search') || '').toLowerCase(),
-                      initial: String(this.getAttribute('data-initial') || '')});
+                      name: this.getAttribute('data-name') || '',
+                      initial: String(this.getAttribute('data-initial') || '').toLowerCase(),
+                      pinyin: String(this.getAttribute('data-pinyin') || '').toLowerCase(),
+                      host: hostOf(url),
+                      tags: [], usage: Number(this.getAttribute('data-usage')) || 0});
         });
         return out;
     }
 
+    // 相关性排序（2026-12-31）：不再扫到前 6 条就停，而是全量打分后取前 6。
+    // 打分公式在 stars-filter.js 的 navScoreItem 里（精确 > 前缀 > 域名/标签 > 全拼/首拼 > 全文 > 模糊，
+    // 再乘使用热度加成），搜索建议与 Ctrl+K 命令面板共用同一套口径。
     function findMatches(raw) {
         var words = String(raw || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
         if (!words.length) return [];
-        var out = [];
-        var seen = {};
         var pool = cardPool();
-        for (var i = 0; i < pool.length && out.length < MAX_ROWS; i++) {
+        var on = pinyinOn();
+        var scored = [];
+        var seenUrl = {};
+        for (var i = 0; i < pool.length; i++) {
             var it = pool[i];
             var el = it.el;
-            if (!hitsOf(it.hay, it.initial, words)) continue;
+            if (!el) continue;
+            var sc = window.navScoreItem
+                ? window.navScoreItem(it, words, {usePinyin: on})
+                : ((it.hay || '').indexOf(words[0]) >= 0 ? 1 : 0);
+            if (!sc) continue;
             var url = el.getAttribute('data-url') || '';
-            // 同一个网址常被重复收录(手动加一次 + 内置种子里又一次),面板里并排三条一模一样的
-            // 「Gemini / gemini.google.com」看着像 bug —— 这里按 URL 去重,保留库里第一条
-            if (seen[url]) continue;
-            seen[url] = 1;
-            out.push({name: el.getAttribute('data-name') || '', url: url});
+            if (!url) continue;
+            // 同一个网址常被重复收录(手动加一次 + 内置种子里又一次)，按 URL 去重保留分数最高的那条
+            if (seenUrl[url] !== undefined) {
+                var prev = seenUrl[url];
+                if (sc > prev.score) {
+                    prev.score = sc; prev.name = el.getAttribute('data-name') || prev.name; prev.i = i;
+                }
+                continue;
+            }
+            var rec = {name: el.getAttribute('data-name') || '', url: url, score: sc, i: i};
+            seenUrl[url] = rec;
+            scored.push(rec);
         }
-        return out;
+        scored.sort(function (a, b) { return b.score - a.score || a.i - b.i; });
+        return scored.slice(0, MAX_ROWS).map(function (r) { return {name: r.name, url: r.url}; });
     }
 
     function rowEl(icon, title, meta, idx, extra) {
@@ -118,7 +138,7 @@
         sel = -1;
 
         var $frag = $('<div>');
-        rowEl('fas fa-earth-asia', '用 ' + eng + ' 搜索「' + q + '」', 'Enter', -1, 'nav-suggest__row--web').appendTo($frag);
+        rowEl('fas fa-earth-asia', T('search.web_engine', { engine: eng, query: q }, '用 {engine} 搜索「{query}」'), 'Enter', -1, 'nav-suggest__row--web').appendTo($frag);
         if (list.length) $('<div class="nav-suggest__sep">').appendTo($frag);   // 全网搜索 / 站内命中 之间留一条分界
         list.forEach(function (it, i) {
             rowEl('fas fa-globe', it.name, hostOf(it.url), i).appendTo($frag);
@@ -126,23 +146,23 @@
         // 站内 0 命中 → ① 让 AI 从自己收藏的库里按意图捞站;② 再找外部候选(2026-12-18)
         if (!list.length && aiLibraryAvailable()) {
             $('<div class="nav-suggest__sep">').appendTo($frag);
-            $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-library-search="1">')
+            $('<button type="button" class="nav-suggest__row nav-suggest__row--ai nav-suggest__row--wrap" data-ai-library-search="1">')
                 .append($('<i>').addClass('fas fa-magnifying-glass-chart'))
-                .append($('<span class="nav-suggest__t">').text(T('从我的库里智能找「' + q + '」', 'Search my library for “' + q + '” with AI')))
-                .append($('<span class="nav-suggest__u">').text(T('按用途匹配 · 会把站点清单发给 AI 接口', 'Match by intent · sends your site list to your AI endpoint')))
-                .attr('title', T('会把站点的名称、网址、分类、标签和简介发送到你在设置里配置的 AI 接口', 'Sends each site\'s name, URL, category, tags and description to the AI endpoint configured in settings'))
+                .append($('<span class="nav-suggest__t">').text(T('search.library_intent', { query: q }, '从我的库里智能找「{query}」')))
+                .append($('<span class="nav-suggest__u nav-suggest__u--wrap">').text(T('search.library_intent_hint', null, '按用途匹配 · 会把站点清单发给 AI 接口')))
+                .attr('title', T('search.library_privacy_title', null, '会把站点的名称、网址、分类、标签和简介发送到你在设置里配置的 AI 接口'))
                 .appendTo($frag);
         }
         if (!list.length && aiFindAvailable()) {
             if (!aiLibraryAvailable()) $('<div class="nav-suggest__sep">').appendTo($frag);
             $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-find="1">')
                 .append($('<i>').addClass('fas fa-wand-magic-sparkles'))
-                .append($('<span class="nav-suggest__t">').text(T('让 AI 帮我找「' + q + '」', 'Ask AI to find “' + q + '”')))
-                .append($('<span class="nav-suggest__u">').text(T('生成候选并测活', 'Generate & verify')))
+                .append($('<span class="nav-suggest__t">').text(T('search.ai_find', { query: q }, '让 AI 帮我找「{query}」')))
+                .append($('<span class="nav-suggest__u">').text(T('search.ai_find_hint', null, '生成候选并测活')))
                 .appendTo($frag);
         }
         $('<div class="nav-suggest__hint">')
-            .text(list.length ? '↑↓ 选择 · Enter 打开 · Esc 关闭' : '站内没有匹配,Enter 直接全网搜索')
+            .text(list.length ? T('search.hint_nav', null, '↑↓ 选择 · Enter 打开 · Esc 关闭') : T('search.hint_no_match', null, '站内没有匹配,Enter 直接全网搜索'))
             .appendTo($frag);
 
         $panel.empty().append($frag.children()).prop('hidden', false);
@@ -258,8 +278,8 @@
             var $frag = $('<div>');
             $('<div class="nav-suggest__hint">').text(
                 results.length
-                    ? T('从你的库里找到 ' + results.length + ' 个相关站点', results.length + ' related bookmark(s) in your library')
-                    : T('AI 也没从你的库里找到相关站点', 'AI found no matching bookmark in your library')
+                    ? T('search.library_hit_n', { n: results.length }, '从你的库里找到 {n} 个相关站点')
+                    : T('search.library_empty', null, 'AI 也没从你的库里找到相关站点')
             ).appendTo($frag);
             results.forEach(function (it, i) {
                 var $row = $('<button type="button" class="nav-suggest__row nav-suggest__row--ai">')
@@ -272,11 +292,11 @@
             if (!results.length) {
                 $('<button type="button" class="nav-suggest__row nav-suggest__row--ai" data-ai-find="1">')
                     .append($('<i>').addClass('fas fa-wand-magic-sparkles'))
-                    .append($('<span class="nav-suggest__t">').text(T('让 AI 帮我找「' + q + '」', 'Ask AI to find “' + q + '”')))
-                    .append($('<span class="nav-suggest__u">').text(T('生成候选并测活', 'Generate & verify')))
+                    .append($('<span class="nav-suggest__t">').text(T('search.ai_find', { query: q }, '让 AI 帮我找「{query}」')))
+                    .append($('<span class="nav-suggest__u">').text(T('search.ai_find_hint', null, '生成候选并测活')))
                     .appendTo($frag);
             }
-            $('<div class="nav-suggest__hint">').text(T('点击结果直接打开 · Esc 关闭', 'Click to open · Esc to close')).appendTo($frag);
+            $('<div class="nav-suggest__hint">').text(T('search.result_hint', null, '点击结果直接打开 · Esc 关闭')).appendTo($frag);
             $panel.empty().append($frag.children()).prop('hidden', false);
             $q.attr('aria-expanded', 'true');
         }
@@ -290,7 +310,7 @@
             if (!url) return;
             var seq = ++aiSearchSeq;
             var $btn = $(this).addClass('is-busy').prop('disabled', true);
-            $btn.find('.nav-suggest__u').text(T('正在翻你的库…', 'Searching your library…'));
+            $btn.find('.nav-suggest__u').text(T('search.library_loading', null, '正在翻你的库…'));
             $.ajax({
                 url: url, type: 'POST', contentType: 'application/json', timeout: 30000,
                 headers: { 'X-CSRFToken': csrfToken() },
@@ -299,7 +319,7 @@
                     if (seq !== aiSearchSeq) return;
                     if (!res || res.status !== 'ok') {
                         $btn.removeClass('is-busy').prop('disabled', false);
-                        $btn.find('.nav-suggest__u').text((res && res.message) || T('智能找站失败，稍后再试', 'AI search failed'));
+                        $btn.find('.nav-suggest__u').text((res && res.message) || T('search.library_failed', null, '智能找站失败，稍后再试'));
                         return;
                     }
                     renderAiLibraryResults(q, Array.isArray(res.results) ? res.results : []);
@@ -309,7 +329,7 @@
                     var msg = '';
                     try { msg = JSON.parse(xhr.responseText).message || ''; } catch (err) {}
                     $btn.removeClass('is-busy').prop('disabled', false);
-                    $btn.find('.nav-suggest__u').text(msg || T('智能找站失败，稍后再试', 'AI search failed'));
+                    $btn.find('.nav-suggest__u').text(msg || T('search.library_failed', null, '智能找站失败，稍后再试'));
                 }
             });
         });

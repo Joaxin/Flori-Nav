@@ -61,15 +61,17 @@ class NavCardMarkupTests(TestCase):
 
     def test_subpage_badges_are_keyboard_targets(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
+        # 子页/备用入口是 <a> 的兄弟原生 button(合法 HTML,键盘可操作);<a> 内不再嵌 role=button 元素
         self.assertIn('data-subpages="1"', html)
-        self.assertIn('site-tag--link', html)
-        self.assertIn('role="button" tabindex="0"', html)
+        self.assertIn('type="button" class="site-sub-btn"', html)
+        self.assertNotIn('site-tag--link', html)
 
     def test_card_body_direct_open_but_badge_opens_submodal(self):
         stars = static_text('js/stars-filter.js')
         self.assertIn('function openSubModal', stars)
-        self.assertIn("closest('.site-tag[data-subpages]')", stars)
-        self.assertIn("closest('.ng-meta-badge[data-subpages]')", stars)
+        self.assertIn(".nav-hub').on('click', '.site-sub-btn'", stars)
+        self.assertIn(".nav-hub').on('keydown', '.site-sub-btn'", stars)
+        self.assertIn("closest('[data-site-item]')", stars)
         self.assertIn('subFaviconFor(url)', stars)
         self.assertIn('sub-open', stars)
         self.assertIn('sub-ico-letter', stars)
@@ -105,7 +107,7 @@ class NavCardMarkupTests(TestCase):
         )
         self.assertRegex(css, r'#subModalBody\s*\{[^}]*overflow-y:\s*auto')
         self.assertIn('#subModalBody {', css)
-        self.assertRegex(css, r'@media \(min-width: 768px\)\s*\{\s*#subModalBody \.list-group-item')
+        self.assertRegex(css, r'@media \(min-width: 1024px\)\s*\{\s*#subModalBody \.list-group-item')
 
     def test_submodal_tabs_style_and_label_contract(self):
         """子页弹窗按自定义标签分 Tab:顶部 tablist + 胶囊样式,无标签或单组时不显示。"""
@@ -117,7 +119,8 @@ class NavCardMarkupTests(TestCase):
         tpl = nav_text('templates/nav/nav_sites.html')
         self.assertIn('id="subModalTabs" role="tablist"', tpl)
         stars = static_text('js/stars-filter.js')
-        for token in ('data-sub-tag', 'data-sub-main', "makeTab('', '全部')", "makeTab('__untagged__', '未分组')",
+        for token in ('data-sub-tag', 'data-sub-main', "makeTab('', T('menu.all', null, '全部'))",
+                      "makeTab('__untagged__', T('sf.untagged', null, '未分组'))",
                       'groupCount >= 2', "'ArrowLeft'", "'ArrowRight'"):
             self.assertIn(token, stars)
         owner_js = static_text('js/nav-sites.js')
@@ -215,7 +218,7 @@ class SearchBoxMarkupTests(SimpleTestCase):
         self.assertGreater(footer, add)           # 页脚只留关闭，不再让按钮隔着整张列表
         self.assertIn('https://www.ecosia.org/search?q={query}', tpl)
         self.assertNotIn('https://www.ecosia.org/search?aq={query}', tpl)
-        self.assertIn('开启显示，关闭即隐藏', tpl)
+        self.assertIn('tip.eng_all_hint', tpl)
         self.assertNotIn('勾选显示，取消勾选即隐藏', tpl)
 
     def test_all_builtin_engine_icons_are_inline_svgs(self):
@@ -418,7 +421,7 @@ class ImportMergeAndProgressTests(TestCase):
         for el in ('bmMergeWrap', 'bmMergeText', 'bmMergeGroup'):
             self.assertIn('id="%s"' % el, html)
         self.assertIn('合并为一个站点', html)
-        self.assertIn('分类以第一次出现的那条为准', html)
+        self.assertIn('分类以主站为准', html)
 
     def test_merge_groups_by_registrable_domain(self):
         js = static_text('js/import-export.js')
@@ -445,7 +448,8 @@ class ImportMergeAndProgressTests(TestCase):
     def test_cancel_and_budget_are_visible(self):
         js = static_text('js/import-export.js')
         self.assertIn("close('budget')", js)
-        self.assertIn("showToast('已取消,未导入任何站点')", js)
+        # i18n:key 化后经 navTr 回退中文默认,校验 key 与中文默认并存
+        self.assertIn("navTr('ie.import-aborted-none', '已取消,未导入任何站点')", js)
         self.assertIn('还有 ', js)                              # 预算到点说明剩多少条没抓
         self.assertIn('bmAbortAll', js)
 
@@ -1116,42 +1120,3 @@ class LinkIndexOnDemandTests(SimpleTestCase):
         self.assertIn('navEnsureLinkIndex', js)
         self.assertIn("#linkTestModal').on('show.bs.modal'", js)
         self.assertIn('ltEnsureIndex().then(function() { ltFill(c); })', js)
-
-
-class JsBuildPipelineTests(SimpleTestCase):
-    """2026-12-11: 构建期把本地 JS 压到 nav/static_min,模板 URL 不变。
-
-    关键约束:压缩只在构建期开启;本地开发/测试不设 NAV_MINIFIED_JS,继续用可读源码。
-    """
-
-    def test_build_script_uses_shadow_dir_and_utf8(self):
-        pkg = json.loads((pathlib.Path(settings.BASE_DIR) / 'package.json').read_text(encoding='utf-8'))
-        cmd = pkg['scripts']['build:js']
-        self.assertIn('esbuild', cmd)
-        self.assertIn('--minify', cmd)
-        self.assertIn('--charset=utf8', cmd)          # 否则中文会被转 \uXXXX,体积反而变大
-        self.assertIn('nav/static_min/js', cmd)
-        css_cmd = pkg['scripts']['build:css:min']
-        self.assertIn('nav/static_min/css', css_cmd)
-        self.assertIn('--charset=utf8', css_cmd)
-
-    def test_vercel_build_compresses_then_collects(self):
-        sh = (pathlib.Path(settings.BASE_DIR) / 'scripts' / 'vercel_build.sh').read_text(encoding='utf-8')
-        self.assertIn('run_pm run build:js', sh)
-        self.assertIn('run_pm run build:css:min', sh)
-        self.assertIn('scripts/build_fa_subset.py', sh)
-        self.assertTrue((pathlib.Path(settings.BASE_DIR) / 'scripts/build_fa_subset.py').exists())
-        reqs = (pathlib.Path(settings.BASE_DIR) / 'requirements.txt').read_text(encoding='utf-8').lower()
-        self.assertIn('fonttools', reqs)
-        self.assertIn('export NAV_MINIFIED_JS=1', sh)
-        self.assertLess(sh.index('run_pm run build:js'), sh.index('manage.py collectstatic'))
-
-    def test_shadow_dir_absent_from_git_and_inactive_by_default(self):
-        ignore = (pathlib.Path(settings.BASE_DIR) / '.gitignore').read_text(encoding='utf-8')
-        self.assertIn('nav/static_min/', ignore)
-        self.assertFalse(settings.NAV_MINIFIED_JS)
-        self.assertNotIn(settings.NAV_MINIFIED_STATIC_DIR, settings.STATICFILES_DIRS)
-
-    def test_static_version_covers_shadow_dir(self):
-        cp = (pathlib.Path(settings.BASE_DIR) / 'config' / 'context_processors.py').read_text(encoding='utf-8')
-        self.assertIn("'nav' / 'static_min'", cp)

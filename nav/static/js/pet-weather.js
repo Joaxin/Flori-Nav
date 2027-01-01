@@ -18,6 +18,24 @@
         const petWeatherCacheRead = WX.cacheRead, petWxKey = WX.wxKey;
         const petWeatherFromServer = WX.fromServer;
         const petWxEsc = WX.esc, petWxKind = WX.kind, petWxIcon = WX.icon, petWxChipRender = WX.renderChip;
+        function i18nApply(tpl, vars) {
+            if (!vars || tpl == null) return tpl;
+            return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+                return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+            });
+        }
+        function T(key, vars, zh) {
+            try {
+                if (window.NavI18n) {
+                    var K = window.NavI18n.keyToZh;
+                    if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                        if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                        return i18nApply(K[key], vars);
+                    }
+                }
+            } catch (e) { /* 取不到词典就中文回退 */ }
+            return i18nApply(zh, vars);
+        }
     // ===== 导航帮手:推荐站点 / 天气 / 问候(桌宠与导航模块联动,用户点名功能) =====
     function petOpenUrl(url) {
         if (window.navOpenUrl) window.navOpenUrl(url); else window.open(url, '_blank', 'noopener');
@@ -42,7 +60,7 @@
         document.querySelectorAll('.nav-hub [data-site-item][data-url]').forEach(function(el) {
             all.push({ url: String(el.getAttribute('data-url')), name: String(el.getAttribute('data-name') || '') });
         });
-        if (!all.length) { petSay('页面上没有站点卡片可推荐', 2500); return; }
+        if (!all.length) { petSay(T('petwx.suggest_empty', {}, '页面上没有站点卡片可推荐'), 2500); return; }
         const starred = navLsGet('navStars').filter(Boolean);
         const seen = new Set(recents.map(function(x) { return x.url; }).concat(starred));
         const freshPool = all.filter(function(x) { return !seen.has(x.url); });
@@ -73,15 +91,15 @@
         if (greetPrefix) b.appendChild(mkLabel('👋 ' + greetPrefix));
         if (freqInfo) {
             const row1 = document.createElement('div');
-            row1.appendChild(mkLabel('💡 你常打开:' + (freqInfo.name || petUrlName(freqInfo.url)) + (freq.n > 1 ? '(去过 ' + freq.n + ' 次)' : '')));
-            const open1 = mkBtn('🚀 帮我打开');
+            row1.appendChild(mkLabel(T('petwx.suggest_frequent', { name: freqInfo.name || petUrlName(freqInfo.url), n: freq.n }, '💡 你常打开:{name}' + (freq.n > 1 ? T('petwx.visited_n', { n: freq.n }, '(去过 {n} 次)') : ''))));
+            const open1 = mkBtn(T('petwx.open_help', {}, '🚀 帮我打开'));
             open1.addEventListener('click', function() { petOpenUrl(freqInfo.url); petSay('这就帮你打开~', 1500); });
             row1.appendChild(open1);
             b.appendChild(row1);
         }
         const row2 = document.createElement('div');
-        row2.appendChild(mkLabel('🎁 试试没逛过的:' + (fresh.name || petUrlName(fresh.url))));
-        const open2 = mkBtn('🚀 去看看');
+        row2.appendChild(mkLabel(T('petwx.suggest_fresh', { name: fresh.name || petUrlName(fresh.url) }, '🎁 试试没逛过的:{name}')));
+        const open2 = mkBtn(T('petwx.go_see', {}, '🚀 去看看'));
         open2.addEventListener('click', function() { petOpenUrl(fresh.url); petSay('新的世界~', 1500); });
         row2.appendChild(open2);
         b.appendChild(row2);
@@ -96,8 +114,8 @@
         if (cold) {
             const cInfo = navCardInfo(cold) || { name: petUrlName(cold), url: cold };
             const row3 = document.createElement('div');
-            row3.appendChild(mkLabel('🕰 星标里的 ' + cInfo.name + ' 好久没开了'));
-            const open3 = mkBtn('🚀 再看看');
+            row3.appendChild(mkLabel(T('petwx.cold_star', { name: cInfo.name }, '🕰 星标里的 {name} 好久没开了')));
+            const open3 = mkBtn(T('petwx.recheck', {}, '🚀 再看看'));
             open3.addEventListener('click', function() { petOpenUrl(cInfo.url); petSay('这就翻出来~', 1500); });
             row3.appendChild(open3);
             b.appendChild(row3);
@@ -112,10 +130,10 @@
     }
     function petWeatherShow(place, temp, feels, text, windKmh, obs, geo, stale) {
         let line = '🌤 ' + place + ' ' + text + ' ' + temp + '°C';
-        if (typeof feels === 'number' && !isNaN(feels) && feels !== temp) line += '(体感 ' + feels + '°)';
-        if (typeof windKmh === 'number' && !isNaN(windKmh)) line += ' · ' + petWindBeaufort(windKmh) + ' 级风';
-        if (obs) line += ' · ' + obs + ' 观测';   // 当地观测时间:旧缓存没有就不显示
-        if (stale) line += ' · 非实时(缓存)';      // 服务抽风时顶上的旧数据,必须让用户看出来
+        if (typeof feels === 'number' && !isNaN(feels) && feels !== temp) line += T('petwx.feels', { n: feels }, '(体感 {n}°)');
+        if (typeof windKmh === 'number' && !isNaN(windKmh)) line += T('petwx.wind_level', { n: petWindBeaufort(windKmh) }, ' · {n} 级风');
+        if (obs) line += T('petwx.obs', { obs: obs }, ' · {obs} 观测');   // 当地观测时间:旧缓存没有就不显示
+        if (stale) line += T('petwx.stale', {}, ' · 非实时(缓存)');      // 服务抽风时顶上的旧数据,必须让用户看出来
         petSay(line, 5200);
         petBeep('ding');
         let anim = null;   // 天气换装:按天气/气温挑现成动画(热不热看体感)
@@ -153,17 +171,17 @@
                 const parts = [];
                 if (Array.isArray(b.alarms) && b.alarms.length) {
                     const a = b.alarms[0] || {};
-                    const tag = String((a.type || '') + (a.level || '')) || '气象';
-                    parts.push('⚠ ' + tag + '预警');
+                    const tag = String((a.type || '') + (a.level || '')) || T('petwx.alarm_default', {}, '气象');
+                    parts.push(T('petwx.alarm_alert', { tag: tag }, '⚠ {tag}预警'));
                 }
                 if (b.aqi && typeof b.aqi.value === 'number') {
-                    parts.push('空气 ' + b.aqi.label + '(' + b.aqi.value + ')');
+                    parts.push(T('petwx.aqi', { label: b.aqi.label, value: b.aqi.value }, '空气 {label}({value})'));
                 }
                 if (b.tomorrow) {
                     const t = b.tomorrow;
                     const w = t.text ? t.text + ' ' : (PET_WX_TEXT[t.code] ? PET_WX_TEXT[t.code] + ' ' : '');
-                    parts.push('明天 ' + w + t.tmin + '~' + t.tmax + '°' +
-                        (t.rain ? ' 降水' + t.rain + '%' : ''));
+                    parts.push(T('petwx.tomorrow', { w: w, lo: t.tmin, hi: t.tmax }, '明天 {w}{lo}~{hi}°') +
+                        (t.rain ? T('petwx.rain_chance', { n: t.rain }, ' 降水{n}%') : ''));
                 }
                 if (parts.length && !silent) {
                     // 拼在同一条气泡里:以前用高优先级 petSay 直接顶掉主天气,用户只看得到空气,
@@ -211,13 +229,13 @@
     }
     function petWxAlarmTag(a) {
         const tag = String(((a && a.type) || '') + ((a && a.level) || '')).trim();
-        return tag || '气象';
+        return tag || T('petwx.alarm_default', {}, '气象');
     }
     function petWxAlarmSay(fresh) {
         const a = fresh[0] || {};
-        const more = fresh.length > 1 ? ' 等 ' + fresh.length + ' 条' : '';
+        const more = fresh.length > 1 ? ' ' + T('petwx.alarm_more', { n: fresh.length }, '等 {n} 条') : '';
         // 最高优先级气泡:别被碎碎念/余额/工作播报盖掉;文案里带上查看路径
-        petSay('⚠ ' + petWxAlarmTag(a) + '预警' + more + '生效中,右键桌宠 → 导航帮手 → 问问天气看详情', 8000, PET_BUBBLE_PRIO.todo);
+        petSay(T('petwx.alarm_active', { tag: petWxAlarmTag(a), more: more }, '⚠ {tag}预警{more}生效中,右键桌宠 → 导航帮手 → 问问天气看详情'), 8000, PET_BUBBLE_PRIO.todo);
     }
     function petWxAlarmWatch() {
         if (petWxAlarmBusy || (window.navPetWanted ? !window.navPetWanted() : window.navStorageGet('navPetOn') === '0') || !PET_AI_URLS.brief) return;
@@ -283,7 +301,7 @@
         if (s.zh) setTimeout(function () { petSay(s.zh, 7000, PET_BUBBLE_PRIO.work); }, 7200);
     }
     function petDailyEn() {
-        petSay('让我翻翻今天的句子…', 1600);
+        petSay(T('petwx.dailyen_loading', {}, '让我翻翻今天的句子…'), 1600);
         petFetchJson(PET_AI_URLS.dailyEn)
             .then(function(d) {
                 if (!d || d.status !== 'ok') { petDailyEnFallback(); return; }
@@ -300,7 +318,7 @@
         const p = petFetchJson(PET_AI_URLS.petGeo + '?name=' + encodeURIComponent(city))
             .then(function(g) {
                 if (!g || g.status !== 'ok' || !petGeoValid(g.place)) {
-                    const msg = (g && g.message) || ('没找到「' + city + '」');
+                    const msg = (g && g.message) || T('petwx.geo_not_found', { city: city }, '没找到「{city}」');
                     petSay(msg, 3200);
                     throw { geoFail: true };   // 已经说过原因,别再被上层盖成「天气服务打不开」
                 }
@@ -340,7 +358,7 @@
         // 服务抽风时的统一出口:旧值已经顶上了就别再盖一句「打不开」;没有旧值才报错
         const fail = function() {
             if (showedOld) return;
-            petSay('天气服务打不开(需要联网),稍后再试吧', 3000);
+            petSay(T('petwx.weather_offline', {}, '天气服务打不开(需要联网),稍后再试吧'), 3000);
         };
         if (saved) {   // 中国城市列表选的 / 上次定位留下的:经纬度直接用,不查地名
             petWeatherFromServer(saved.name, saved.lat, saved.lon, null,
@@ -350,7 +368,7 @@
         // 设置里手输过城市(经纬度已被清):按名字解析,别先走 IP 定位把用户输入覆盖掉
         const namedCity = (window.navStorageGet('navPetCity') || '').trim();
         if (namedCity) {
-            petSay('我看看「' + namedCity + '」的天气…', 1600);
+            petSay(T('petwx.weather_city', { city: namedCity }, '我看看「{city}」的天气…'), 1600);
             petWeatherByCity(namedCity).catch(function(err) {
                 if (err && err.geoFail) return;   // 地名解析已给过提示
                 fail();
@@ -358,7 +376,7 @@
             return;
         }
         // 没存过(或旧值非法已清掉,也没手输城市):先按出口 IP 定位 —— 这是「没选城市就写死广州」的补丁
-        petSay('我先看看你在哪…', 1600);
+        petSay(T('petwx.locating', {}, '我先看看你在哪…'), 1600);
         petLocateByIp()
             .then(function(geo) {
                 return petWeatherFromServer(geo.name, geo.lat, geo.lon, null,
@@ -424,18 +442,18 @@
         petWxCardModal.tabIndex = -1;
         petWxCardModal.innerHTML =
             '<div class="modal-dialog modal-dialog-centered nav-wx-dlg"><div class="modal-content">' +
-            '<div class="modal-header"><h6 class="modal-title" id="navWxTitle">🌤 天气<span id="navWxPlace" class="nav-wx-place"></span><span id="navWxStamp" class="nav-wx-stamp"></span></h6>' +
-            '<button type="button" class="nav-wx-refresh" id="navWxRefresh" title="刷新天气" aria-label="刷新天气">' +
+            '<div class="modal-header"><h6 class="modal-title" id="navWxTitle">' + T('petwx.card_title', {}, '🌤 天气') + '<span id="navWxPlace" class="nav-wx-place"></span><span id="navWxStamp" class="nav-wx-stamp"></span></h6>' +
+            '<button type="button" class="nav-wx-refresh" id="navWxRefresh" title="' + T('petwx.refresh', {}, '刷新天气') + '" aria-label="' + T('petwx.refresh', {}, '刷新天气') + '">' +
             '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
             '<path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 5v6h-6"/></svg></button>' +
-            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('card.close', {}, '关闭') + '"></button></div>' +
             '<div class="modal-body nav-wx-bodywrap">' +
             '<div id="navWxAlarms" class="nav-wx-alarms"></div>' +
             '<div id="navWxHero" class="nav-wx-hero"></div>' +
             '<div class="nav-wx-tabs" id="navWxTabs" role="tablist">' +
-            '<button type="button" class="nav-wx-tab" data-wx-view="daily" role="tab" aria-controls="navWxBody">七日预报</button>' +
-            '<button type="button" class="nav-wx-tab" data-wx-view="hourly" role="tab" aria-controls="navWxBody">未来 24 小时</button>' +
-            '<button type="button" class="nav-wx-tab" data-wx-view="sun" role="tab" aria-controls="navWxBody">日出日落</button>' +
+            '<button type="button" class="nav-wx-tab" data-wx-view="daily" role="tab" aria-controls="navWxBody">' + T('petwx.tab_daily', {}, '七日预报') + '</button>' +
+            '<button type="button" class="nav-wx-tab" data-wx-view="hourly" role="tab" aria-controls="navWxBody">' + T('petwx.tab_hourly', {}, '未来 24 小时') + '</button>' +
+            '<button type="button" class="nav-wx-tab" data-wx-view="sun" role="tab" aria-controls="navWxBody">' + T('petwx.tab_sun', {}, '日出日落') + '</button>' +
             '</div>' +
             '<div id="navWxBody" class="nav-wx-body" role="tabpanel" aria-live="polite"></div>' +
             '</div></div></div>';
@@ -558,7 +576,7 @@
             .catch(function() {
                 /* 预报缺了:实况与本地快照照常看,不打断;连快照都没有时才落一条失败提示(P11) */
                 if (!petWxCardCtx().snap) {
-                    petWxCardErr = '天气暂时取不到，检查网络后点右上角 ↻ 再试一次。';
+                    petWxCardErr = T('petwx.fetch_failed', {}, '天气暂时取不到，检查网络后点右上角 ↻ 再试一次。');
                     petWxCardRender();
                 }
             })
@@ -606,13 +624,13 @@
         alarmsEl.innerHTML = petWxAlarmStrip(alarmsShow);
         placeEl.textContent = (snap && snap.place) || (ctx.saved && ctx.saved.name) || '';
         const stamps = [];
-        if (snap && snap.obs) stamps.push(snap.obs + ' 观测');
+        if (snap && snap.obs) stamps.push(T('petwx.obs_short', { obs: snap.obs }, '{obs} 观测'));
         if (snap && typeof snap.t === 'number') {
             const d = new Date(snap.t);
-            stamps.push('更新 ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2));
-            if (Date.now() - snap.t >= PET_WX_FRESH_MS) stamps.push('非实时(缓存)');
+            stamps.push(T('petwx.updated', { time: ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2) }, '更新 {time}'));
+            if (Date.now() - snap.t >= PET_WX_FRESH_MS) stamps.push(T('petwx.stale_badge', {}, '非实时(缓存)'));
         }
-        if (fc && fc.stale) stamps.push('预报为缓存');   // 预报是服务端 stale 旧值(2026-12-18 P10)
+        if (fc && fc.stale) stamps.push(T('petwx.forecast_cached', {}, '预报为缓存'));   // 预报是服务端 stale 旧值(2026-12-18 P10)
         stampEl.textContent = stamps.join(' · ');
         Array.prototype.forEach.call(petWxCardModal.querySelectorAll('[data-wx-view]'), function(b) {
             const on = b.getAttribute('data-wx-view') === petWxCardView;
@@ -622,7 +640,7 @@
         });
         if (!snap) {
             heroEl.innerHTML = '<div class="nav-wx-empty">' + (petWxCardErr || (ctx.saved || window.navStorageGet('navPetCity')
-                ? '正在获取天气…' : '还没定位到城市：去桌宠设置里选个城市，或让桌宠问问天气。')) + '</div>';
+                ? T('petwx.loading', {}, '正在获取天气…') : T('petwx.no_city', {}, '还没定位到城市：去桌宠设置里选个城市，或让桌宠问问天气。'))) + '</div>';
             bodyEl.innerHTML = '';
             return;
         }
@@ -637,7 +655,7 @@
         const aqiCls = !aqi ? '' : aqiLabel.indexOf('优') >= 0 ? 'nav-wx-mval--good'
             : aqiLabel.indexOf('良') >= 0 ? 'nav-wx-mval--ok'
             : (aqiLabel.indexOf('轻度') >= 0 || aqiLabel.indexOf('中度') >= 0) ? 'nav-wx-mval--bad' : 'nav-wx-mval--very';
-        const aqiTip = !aqi ? '' : ((typeof aqi.pm25 === 'number' ? 'PM2.5 ' + aqi.pm25 + ' µg/m³' : '空气质量 ' + aqiLabel));
+        const aqiTip = !aqi ? '' : ((typeof aqi.pm25 === 'number' ? T('petwx.aqi_tip_pm', { v: aqi.pm25 }, 'PM2.5 {v} µg/m³') : T('petwx.aqi_tip_label', { label: aqiLabel }, '空气质量 {label}')));
         heroEl.innerHTML =
             '<div class="nav-wx-hero-main">' +
             '<div class="nav-wx-hero-temp">' + Math.round(snap.temp) + '<span class="nav-wx-deg">°</span></div>' +
@@ -646,11 +664,11 @@
             '</div></div>' +
             '<div class="nav-wx-hero-ico">' + petWxIcon(petWxKind(snap.text, true), 'nav-wx-ico--xl') + '</div>' +
             '<div class="nav-wx-metrics">' +
-            petWxMetric('体感', (typeof snap.feels === 'number' && !isNaN(snap.feels)) ? snap.feels + '°' : '—') +
-            petWxMetric('湿度', (typeof snap.humidity === 'number') ? snap.humidity + '%' : '—') +
-            petWxMetric('风', (typeof snap.windKmh === 'number' && !isNaN(snap.windKmh)) ? petWindBeaufort(snap.windKmh) + ' 级' : '—') +
-            (aqi ? petWxMetric('空气', aqiLabel + ' ' + aqi.value, aqiTip, aqiCls)
-                 : petWxMetric('观测', snap.obs || '—')) +   // 观测时间标题栏已有,有空气质量时这格给它
+            petWxMetric(T('petwx.metric_feels', {}, '体感'), (typeof snap.feels === 'number' && !isNaN(snap.feels)) ? snap.feels + '°' : '—') +
+            petWxMetric(T('petwx.metric_humidity', {}, '湿度'), (typeof snap.humidity === 'number') ? snap.humidity + '%' : '—') +
+            petWxMetric(T('petwx.metric_wind', {}, '风'), (typeof snap.windKmh === 'number' && !isNaN(snap.windKmh)) ? T('petwx.wind_level_short', { n: petWindBeaufort(snap.windKmh) }, '{n} 级') : '—') +
+            (aqi ? petWxMetric(T('petwx.metric_air', {}, '空气'), aqiLabel + ' ' + aqi.value, aqiTip, aqiCls)
+                 : petWxMetric(T('petwx.metric_obs', {}, '观测'), snap.obs || '—')) +   // 观测时间标题栏已有,有空气质量时这格给它
             '</div>';
         const fcWait = !fc && petWxCardFcLoading;   // 预报请求在途且本机没缓存(P13)
         if (petWxCardView === 'hourly') bodyEl.innerHTML = petWxCardHourly(fc, fcWait);
@@ -672,8 +690,8 @@
             return '<div class="nav-wx-alarm nav-wx-alarm--' + sev + '">' +
                 '<svg class="nav-wx-alarm-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
                 '<path d="M12 3.5L22 20H2z"/><path d="M12 10v4.5M12 17.2v.1"/></svg>' +
-                '<div class="nav-wx-alarm-txt"><div class="nav-wx-alarm-title">' + petWxEsc(a.title || '气象预警') + '</div>' +
-                (a.effective ? '<div class="nav-wx-alarm-time">' + petWxEsc(a.effective) + ' 发布</div>' : '') +
+                '<div class="nav-wx-alarm-txt"><div class="nav-wx-alarm-title">' + petWxEsc(a.title || T('petwx.alarm_title', {}, '气象预警')) + '</div>' +
+                (a.effective ? '<div class="nav-wx-alarm-time">' + petWxEsc(a.effective) + T('petwx.alarm_published', {}, ' 发布') + '</div>' : '') +
                 '</div></div>';
         }).join('');
     }
@@ -683,24 +701,29 @@
             '<span class="nav-wx-mval' + (cls ? ' ' + cls : '') + '">' + petWxEsc(val) + '</span></div>';
     }
     function petWxDayLabel(i, date) {
-        if (i === 0) return '今天';
-        if (i === 1) return '明天';
+        if (i === 0) return T('petwx.day_today', {}, '今天');
+        if (i === 1) return T('petwx.day_tomorrow', {}, '明天');
         const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(date || ''));
         if (!m) return '';
         const d = new Date(+m[1], +m[2] - 1, +m[3]);
-        return isNaN(d.getTime()) ? '' : '周' + '日一二三四五六'.charAt(d.getDay());
+        if (isNaN(d.getTime())) return '';
+        var wd = d.getDay();
+        var langEn = !!(window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en');
+        var wEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][wd];
+        var wZh = '日一二三四五六'.charAt(wd);
+        return T('petwx.day_week', { w: langEn ? wEn : wZh }, '周{w}');
     }
     function petWxCardDaily(days, loading) {
         if (!days || !days.length) {
             if (loading) return petWxCardPending();
-            return '<div class="nav-wx-empty">七日预报暂时取不到，稍后再试。</div>';
+            return '<div class="nav-wx-empty">' + T('petwx.daily_failed', {}, '七日预报暂时取不到，稍后再试。') + '</div>';
         }
         let lo = Infinity, hi = -Infinity;
         days.forEach(function(d) {
             if (typeof d.tmin === 'number' && d.tmin < lo) lo = d.tmin;
             if (typeof d.tmax === 'number' && d.tmax > hi) hi = d.tmax;
         });
-        if (!isFinite(lo) || !isFinite(hi)) return '<div class="nav-wx-empty">七日预报暂时取不到，稍后再试。</div>';
+        if (!isFinite(lo) || !isFinite(hi)) return '<div class="nav-wx-empty">' + T('petwx.daily_failed', {}, '七日预报暂时取不到，稍后再试。') + '</div>';
         const span = Math.max(1, hi - lo);
         return '<div class="nav-wx-days">' + days.map(function(d, i) {
             const tmin = typeof d.tmin === 'number' ? d.tmin : null;
@@ -716,9 +739,9 @@
                 ? '<span class="nav-wx-dayrain">' + rainPct + '%</span>' : '';
             // 悬浮提示:白天/夜间转场、温差区间、降水 —— 手机上没有 hover 也不影响布局
             const tip = [petWxDayLabel(i, d.date),
-                (d.text || '') + ((d.nightText && d.nightText !== d.text) ? '转' + d.nightText : ''),
+                (d.text || '') + ((d.nightText && d.nightText !== d.text) ? T('petwx.night_text', { text: d.nightText }, '转{text}') : ''),
                 (tmin !== null && tmax !== null) ? (tmin + '~' + tmax + '°') : '',
-                rainPct !== null ? ('降水 ' + rainPct + '%') : ''].filter(Boolean).join(' · ');
+                rainPct !== null ? T('petwx.rain_chance_label', { n: rainPct }, '降水 {n}%') : ''].filter(Boolean).join(' · ');
             return '<div class="nav-wx-day" title="' + petWxEsc(tip) + '">' +
                 '<span class="nav-wx-daylab">' + petWxEsc(petWxDayLabel(i, d.date)) + '</span>' +
                 '<span class="nav-wx-dayico">' + (d.text ? petWxIcon(petWxKind(d.text, true), 'nav-wx-ico--sm') : '') + '</span>' +
@@ -728,19 +751,19 @@
                 '<span class="nav-wx-hi">' + (tmax === null ? '—' : tmax + '°') + '</span>' +
                 '<span class="nav-wx-dayrain-slot">' + rain + '</span></div>';
         }).join('') + '</div>' +
-        '<div class="nav-wx-note">高低温带按七天统一刻度；降水概率低于 20% 不显示。</div>';
+        '<div class="nav-wx-note">' + T('petwx.daily_note', {}, '高低温带按七天统一刻度；降水概率低于 20% 不显示。') + '</div>';
     }
     // 预报还在路上的占位(P13):此前加载中直接落到「暂时取不到」,点快一点会先看到一句吓人的报错
     function petWxCardPending() {
-        return '<div class="nav-wx-empty nav-wx-loading" role="status">正在获取预报…</div>';
+        return '<div class="nav-wx-empty nav-wx-loading" role="status">' + T('petwx.forecast_loading', {}, '正在获取预报…') + '</div>';
     }
     function petWxCardHourly(fc, loading) {
         const hs = (fc && fc.hourly) || [];
         if (!hs.length) {
             if (!fc && loading) return petWxCardPending();
             return '<div class="nav-wx-empty">' + (fc && fc.source === 'cma-fallback'
-                ? '逐小时预报源暂时连不上；七日高低温带和日出日落已用本地推算顶上，稍后会自动重试。'
-                : '逐小时预报暂时取不到,稍后再试。') + '</div>';
+                ? T('petwx.hourly_fallback', {}, '逐小时预报源暂时连不上；七日高低温带和日出日落已用本地推算顶上，稍后会自动重试。')
+                : T('petwx.hourly_failed', {}, '逐小时预报暂时取不到,稍后再试。')) + '</div>';
         }
         // 「现在」列按 tzOffset + 本机时钟算出当地当前整点去匹配 hourly[].time；缺 tzOffset 退回第一列，找不到匹配不硬贴。
         const curH = petWxNowHour(fc);
@@ -756,16 +779,16 @@
             const rainPct = (typeof h.rain === 'number' && h.rain >= 20) ? h.rain : null;
             const rain = rainPct !== null
                 ? '<span class="nav-wx-hr-rain">' + rainPct + '%</span>' : '<span class="nav-wx-hr-rain"></span>';
-            const tip = [isNow ? '现在' : (h.time || ''), h.text || '',
+            const tip = [isNow ? T('petwx.now', {}, '现在') : (h.time || ''), h.text || '',
                 typeof h.temp === 'number' ? h.temp + '°' : '',
-                rainPct !== null ? ('降水 ' + rainPct + '%') : '',
-                (typeof h.windKmh === 'number' && !isNaN(h.windKmh)) ? (petWindBeaufort(h.windKmh) + ' 级风') : ''
+                rainPct !== null ? T('petwx.rain_chance_label', { n: rainPct }, '降水 {n}%') : '',
+                (typeof h.windKmh === 'number' && !isNaN(h.windKmh)) ? T('petwx.wind_level_pre', { n: petWindBeaufort(h.windKmh) }, ' {n} 级风') : ''
             ].filter(Boolean).join(' · ');
             return '<div class="nav-wx-hr' + (isNow ? ' is-now' : '') + '" title="' + petWxEsc(tip) + '">' +
-                '<span class="nav-wx-hr-t">' + (isNow ? '现在' : petWxEsc(h.time || '')) + '</span>' +
+                '<span class="nav-wx-hr-t">' + (isNow ? T('petwx.now', {}, '现在') : petWxEsc(h.time || '')) + '</span>' +
                 '<span class="nav-wx-hr-ico">' + petWxIcon(petWxKind(h.text, h.isDay !== false), '') + '</span>' +
                 '<span class="nav-wx-hr-temp">' + (typeof h.temp === 'number' ? h.temp + '°' : '—') + '</span>' + rain + '</div>';
-        }).join('') + '</div><div class="nav-wx-note">从当前小时起未来 24 小时（当地时间）。</div>';
+        }).join('') + '</div><div class="nav-wx-note">' + T('petwx.hourly_note', {}, '从当前小时起未来 24 小时（当地时间）。') + '</div>';
     }
     function petWxToMin(hm) {
         const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || ''));
@@ -774,9 +797,9 @@
     function petWxDur(min) {
         if (min == null || min < 0) return '';
         const h = Math.floor(min / 60), m = Math.round(min % 60);
-        if (h && m) return h + ' 小时 ' + m + ' 分';
-        if (h) return h + ' 小时';
-        return Math.max(1, m) + ' 分钟';
+        if (h && m) return T('petwx.dur_hm', { h: h, m: m }, '{h} 小时 {m} 分');
+        if (h) return T('petwx.dur_h', { h: h }, '{h} 小时');
+        return T('petwx.dur_m', { m: Math.max(1, m) }, '{m} 分钟');
     }
     // 太阳位置与倒计时用 tzOffset + 本机当前时钟换算当地墙上时间（不要用预报生成时刻 fc.now.time）；
     // 老数据缺 tzOffset 才退回 fc.now.time。petWxNowHour 返回当地当前整点 HH:00。
@@ -797,23 +820,23 @@
     function petWxCardSun(fc, loading) {
         if (!fc || !fc.sunrise || !fc.sunset) {
             if (!fc && loading) return petWxCardPending();
-            return '<div class="nav-wx-empty">日出日落依赖预报数据,暂时取不到。</div>';
+            return '<div class="nav-wx-empty">' + T('petwx.sun_failed', {}, '日出日落依赖预报数据,暂时取不到。') + '</div>';
         }
         const rise = petWxToMin(fc.sunrise), set = petWxToMin(fc.sunset);
-        if (rise == null || set == null || set <= rise) return '<div class="nav-wx-empty">日出日落数据不完整。</div>';
+        if (rise == null || set == null || set <= rise) return '<div class="nav-wx-empty">' + T('petwx.sun_incomplete', {}, '日出日落数据不完整。') + '</div>';
         const nowM = petWxNowMins(fc);
         const nextRise = petWxToMin(fc.nextSunrise || '');
-        let head = '今日白昼 ' + petWxDur(set - rise);
+        let head = T('petwx.daylight', { dur: petWxDur(set - rise) }, '今日白昼 {dur}');
         let p = null;
         if (nowM != null) {
             if (nowM >= rise && nowM <= set) {
                 p = (nowM - rise) / (set - rise);
-                head = '距日落 ' + petWxDur(set - nowM);
+                head = T('petwx.to_sunset', { dur: petWxDur(set - nowM) }, '距日落 {dur}');
             } else if (nowM < rise) {
-                head = '距日出 ' + petWxDur(rise - nowM);
+                head = T('petwx.to_sunrise', { dur: petWxDur(rise - nowM) }, '距日出 {dur}');
             } else {
                 const left = (24 * 60 - nowM) + (nextRise != null ? nextRise : rise);
-                head = '已日落' + ((nextRise != null || rise != null) ? ' · 距明日日出 ' + petWxDur(left) : '');
+                head = T('petwx.sundown', {}, '已日落') + ((nextRise != null || rise != null) ? T('petwx.to_next_sunrise', { dur: petWxDur(left) }, ' · 距明日日出 {dur}') : '');
             }
         }
         let marker = '';
@@ -836,9 +859,9 @@
             '<path class="nav-wx-sun-fill" d="M10 80 Q100 -56 190 80 Z"/>' +
             '<path class="nav-wx-sun-arc" d="M10 80 Q100 -56 190 80"/>' +
             '<line class="nav-wx-sun-horizon" x1="4" y1="80" x2="196" y2="80"/>' + marker + '</svg>' +
-            '<div class="nav-wx-sun-times"><span>' + petWxEsc(fc.sunrise) + ' 日出</span><span>' + petWxEsc(fc.sunset) + ' 日落</span></div>' +
+            '<div class="nav-wx-sun-times"><span>' + petWxEsc(fc.sunrise) + T('petwx.sunrise', {}, ' 日出') + '</span><span>' + petWxEsc(fc.sunset) + T('petwx.sunset', {}, ' 日落') + '</span></div>' +
             '<div class="nav-wx-sun-head">' + petWxEsc(head) + '</div>' +
-            '<div class="nav-wx-daybar" title="24 小时昼夜条">' +
+            '<div class="nav-wx-daybar" title="' + T('petwx.daybar_title', {}, '24 小时昼夜条') + '">' +
             '<span class="nav-wx-daybar-day" style="left:' + rp + '%;width:' + (sp - rp) + '%"></span>' +
             (nowP !== null ? '<span class="nav-wx-daybar-now" style="left:' + nowP + '%"></span>' : '') +
             (isNight && nowP !== null ? '<span class="nav-wx-daybar-moon" style="left:' + nowP + '%" aria-hidden="true"></span>' : '') +

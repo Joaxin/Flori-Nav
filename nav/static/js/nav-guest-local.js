@@ -56,7 +56,7 @@
     }
     function storeSet(key, val) {
         function done(ok) {
-            if (!ok) toast('本机存储空间不足，刚才的修改没有保存；请先导出整包备份再清理空间');
+            if (!ok) toast(T('gl.storage_full_export', null, '本机存储空间不足，刚才的修改没有保存；请先导出整包备份再清理空间'));
             return !!ok;
         }
         if (window.navStore && window.navStore.set) {
@@ -247,6 +247,24 @@
         });
     }
     function toast(msg) { if (window.navToast) window.navToast(msg); }
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
 
     // ---------- 排序:置顶优先 → 本机手动顺序(seq) → 名称;点击次数另存,供常用排序使用 ----------
     function sortSites(arr) {
@@ -413,10 +431,10 @@
     function importGuestJson(text, strategy) {
         var parsed = parseGuestFile(text);
         if (parsed && parsed.localPack) {
-            return Promise.resolve({ ok: false, message: '这是本机整包，请用整包恢复', added: [], updated: [], skipped: [] });
+            return Promise.resolve({ ok: false, message: T('gl.local_pack_hint', null, '这是本机整包，请用整包恢复'), added: [], updated: [], skipped: [] });
         }
         if (!parsed || (!parsed.sites.length && !parsed.tools.length)) {
-            return Promise.resolve({ ok: false, message: '文件里没有可导入的本机数据', added: [], updated: [], skipped: [] });
+            return Promise.resolve({ ok: false, message: T('gl.no_local_data', null, '文件里没有可导入的本机数据'), added: [], updated: [], skipped: [] });
         }
         return importParsed(parsed, strategy);
     }
@@ -479,7 +497,7 @@
         return lines.join('\n');
     }
     function guardExport() {
-        if (!sites.length) { toast('本机还没有导入的书签'); return false; }
+        if (!sites.length) { toast(T('gl.empty_import', null, '本机还没有导入的书签')); return false; }
         return true;
     }
 
@@ -567,19 +585,19 @@
     function editSite(it) {
         if (window.navGuestEdit) { window.navGuestEdit(it.url); return; }
         if (!window.navPrompt) return;
-        window.navPrompt({ title: '编辑名称', value: it.name, placeholder: '站点名称' }).then(function (name) {
+        window.navPrompt({ title: T('gl.edit_name', null, '编辑名称'), value: it.name, placeholder: T('gl.site_name_ph', null, '站点名称') }).then(function (name) {
             if (name == null) return;
-            window.navPrompt({ title: '大类', value: it.category, placeholder: '大类' }).then(function (cat) {
+            window.navPrompt({ title: T('menu.category', null, '大类'), value: it.category, placeholder: T('menu.category', null, '大类') }).then(function (cat) {
                 if (cat == null) return;
-                window.navPrompt({ title: '小分类(可留空)', value: it.subcat, placeholder: '二级 / 三级' }).then(function (sub) {
+                window.navPrompt({ title: T('gl.subcat_title', null, '小分类(可留空)'), value: it.subcat, placeholder: T('tip.level-2-3', null, '二级 / 三级') }).then(function (sub) {
                     if (sub == null) return;
-                    window.navPrompt({ title: '简介(可留空)', value: it.description }).then(function (desc) {
+                    window.navPrompt({ title: T('gl.desc_title', null, '简介(可留空)'), value: it.description }).then(function (desc) {
                         if (desc == null) return;
                         it.name = name.trim() || it.name;
                         it.category = cat.trim() || it.category;
                         it.subcat = (sub || '').trim();
                         it.description = (desc || '').trim();
-                        saveSites().then(function (ok) { render(); if (ok) toast('已保存本机修改'); });
+                        saveSites().then(function (ok) { render(); if (ok) toast(T('gm.saved_local_edit', null, '已保存本机修改')); });
                     });
                 });
             });
@@ -588,19 +606,19 @@
     function addSite() {
         if (window.navGuestEdit) { window.navGuestEdit(null); return; }
         if (!window.navPrompt) return;
-        window.navPrompt({ title: '站点名称', placeholder: '站点名称' }).then(function (name) {
+        window.navPrompt({ title: T('gl.site_name_ph', null, '站点名称'), placeholder: T('gl.site_name_ph', null, '站点名称') }).then(function (name) {
             if (name == null) return;
-            window.navPrompt({ title: '网址', placeholder: 'https://example.com' }).then(function (rawUrl) {
+            window.navPrompt({ title: T('form.url', null, '网址'), placeholder: 'https://example.com' }).then(function (rawUrl) {
                 if (rawUrl == null) return;
                 var url = String(rawUrl || '').trim();
                 if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
-                if (!/^https?:\/\/[^\s]+\.[^\s]+/i.test(url)) { toast('网址无效，需要 http/https 链接'); return; }
-                if (findSite(url)) { toast('这个链接已经在本机书签里'); return; }
-                window.navPrompt({ title: '大类', value: '我的导入', placeholder: '大类' }).then(function (cat) {
+                if (!/^https?:\/\/[^\s]+\.[^\s]+/i.test(url)) { toast(T('gm.url_invalid', null, '网址无效，需要 http/https 链接')); return; }
+                if (findSite(url)) { toast(T('gl.dup_local', null, '这个链接已经在本机书签里')); return; }
+                window.navPrompt({ title: T('menu.category', null, '大类'), value: '我的导入', placeholder: T('menu.category', null, '大类') }).then(function (cat) {
                     if (cat == null) return;
-                    window.navPrompt({ title: '小分类(可留空)', placeholder: '二级 / 三级' }).then(function (sub) {
+                    window.navPrompt({ title: T('gl.subcat_title', null, '小分类(可留空)'), placeholder: T('tip.level-2-3', null, '二级 / 三级') }).then(function (sub) {
                         if (sub == null) return;
-                        window.navPrompt({ title: '简介(可留空)' }).then(function (desc) {
+                        window.navPrompt({ title: T('gl.desc_title', null, '简介(可留空)') }).then(function (desc) {
                             if (desc == null) return;
                             var item = normalizeSite({
                                 name: name.trim() || url, url: url,
@@ -608,12 +626,12 @@
                                 subcat: (sub || '').trim(),
                                 description: (desc || '').trim()
                             });
-                            if (!item) { toast('网址无效，没有保存'); return; }
+                            if (!item) { toast(T('gl.url_invalid_nosave', null, '网址无效，没有保存')); return; }
                             item.seq = sites.reduce(function (m, s) { return Math.max(m, s.seq || 0); }, 0) + 1;
                             sites.push(item);
                             saveSites().then(function (ok) {
-                                if (!ok) { sites.pop(); toast('本机存储空间不足，没有保存'); return; }
-                                render(); toast('已添加到本机书签');
+                                if (!ok) { sites.pop(); toast(T('gl.storage_no_save', null, '本机存储空间不足，没有保存')); return; }
+                                render(); toast(T('gm.added_one', null, '已添加到本机书签'));
                             });
                         });
                     });
@@ -624,20 +642,20 @@
     function deleteSite(it) {
         var doDel = function () {
             sites = sites.filter(function (x) { return x.url !== it.url; });
-            saveSites().then(function (ok) { render(); if (ok) toast('已删除本机书签'); });
+            saveSites().then(function (ok) { render(); if (ok) toast(T('gm.deleted_local', null, '已删除本机书签')); });
         };
         if (window.navConfirm) {
-            window.navConfirm({ title: '删除本机书签', body: '只删除这台浏览器里的「' + it.name + '」，主人分享的站点不受影响。', danger: true, confirmLabel: '删除' })
+            window.navConfirm({ title: T('tip.delete-local-bookmark', null, '删除本机书签'), body: T('gl.del_body', { name: it.name }, '只删除这台浏览器里的「{name}」，主人分享的站点不受影响。'), danger: true, confirmLabel: T('card.delete', null, '删除') })
                 .then(function (ok) { if (ok) doDel(); });
         } else { doDel(); }
     }
     function archiveSite(it) {
         it.archived = true;
-        saveSites().then(function (ok) { render(); if (ok) toast('已归档，可在归档区恢复'); });
+        saveSites().then(function (ok) { render(); if (ok) toast(T('gl.archived_one', null, '已归档，可在归档区恢复')); });
     }
     function restoreSite(it) {
         it.archived = false;
-        saveSites().then(function (ok) { render(); if (ok) toast('已恢复到主列表'); });
+        saveSites().then(function (ok) { render(); if (ok) toast(T('gl.restore_main', null, '已恢复到主列表')); });
     }
     function moveInGroup(it, dir) {
         var bucket = sites.filter(function (s) {
@@ -669,7 +687,7 @@
     };
     function renameCat(oldName) {
         if (!window.navPrompt) return;
-        window.navPrompt({ title: '重命名分组', value: oldName, placeholder: '新分组名' }).then(function (nn) {
+        window.navPrompt({ title: T('gl.rename_group', null, '重命名分组'), value: oldName, placeholder: T('gl.group_name_ph', null, '新分组名') }).then(function (nn) {
             if (nn == null) return;
             nn = nn.trim();
             if (!nn || nn === oldName) return;
@@ -678,7 +696,7 @@
             catOrder.hidden = catOrder.hidden.map(function (c) { return c === oldName ? nn : c; });
             saveSites().then(function (ok) {
                 if (!ok) { render(); return; }
-                saveOrder().then(function (ok2) { render(); if (ok2) toast('分组已重命名'); });
+                saveOrder().then(function (ok2) { render(); if (ok2) toast(T('gl.group_renamed', null, '分组已重命名')); });
             });
         });
     }
@@ -696,13 +714,9 @@
     function selectedUrls() {
         return Array.from(document.querySelectorAll('#navGuestImports .ng-check:checked')).map(function (c) { return c.dataset.url; });
     }
-    // 访客批量条动态文案:复用全站词条表,英文下不再半中文(2026-11-26)
-    function ibT(zh) {
-        return (window.NavI18n && typeof window.NavI18n.t === 'function') ? window.NavI18n.t(zh) : zh;
-    }
     function bulkOpen(urls) {
         urls = Array.isArray(urls) ? urls : selectedUrls();
-        if (!urls.length) { toast(ibT('先勾选要打开的书签')); return; }
+        if (!urls.length) { toast(T('tip.select-bookmarks-to-op', null, '先勾选要打开的书签')); return; }
         // 同步逐个打开:既保留同一次点击手势(resize/popup blocker 对同步调用更宽松),
         // 也能拿到返回值判断哪些被拦截;不用 'noopener'(它会让返回值恒为 null)而手动清 opener。
         var opened = 0, blocked = 0;
@@ -717,46 +731,46 @@
             }
         });
         if (!blocked) {
-            toast(ibT('已打开 {n} 个').replace('{n}', String(opened)));
+            toast(T('tip.opened-n', { n: opened }, '已打开 {n} 个'));
         } else if (!opened) {
-            toast(ibT('已打开 {n} 个').replace('{n}', '0') + '，' + ibT('浏览器拦截了弹窗，请允许本站弹出窗口后重试'));
+            toast(T('tip.opened-n', { n: 0 }, '已打开 {n} 个') + '，' + T('tip.pop-up-blocked-allow-p', null, '浏览器拦截了弹窗，请允许本站弹出窗口后重试'));
         } else {
-            toast(ibT('已打开 {n} 个').replace('{n}', String(opened)) + '，' + ibT('另有 {m} 个被浏览器拦截').replace('{m}', String(blocked)));
+            toast(T('tip.opened-n', { n: opened }, '已打开 {n} 个') + '，' + T('tip.m-more-blocked-by-the-', { m: blocked }, '另有 {m} 个被浏览器拦截'));
         }
     }
     function bulkCopy(urls, text) {
         urls = Array.isArray(urls) ? urls : selectedUrls();
-        if (!urls.length) { toast(ibT('先勾选要复制的书签')); return; }
+        if (!urls.length) { toast(T('tip.select-bookmarks-to-co', null, '先勾选要复制的书签')); return; }
         text = typeof text === 'string' ? text : urls.map(function (u) {
             var it = findSite(u) || {};
             return (it.name ? it.name + ' ' : '') + u;
         }).join('\n');
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(function () { toast(ibT('已复制 {n} 条链接').replace('{n}', String(urls.length))); }, function () { toast(ibT('复制失败')); });
-        } else { toast(ibT('当前环境不支持复制')); }
+            navigator.clipboard.writeText(text).then(function () { toast(T('tip.copied-n-links', { n: urls.length }, '已复制 {n} 条链接')); }, function () { toast(T('tip.copy-failed', null, '复制失败')); });
+        } else { toast(T('tip.copy-not-supported-in-', null, '当前环境不支持复制')); }
     }
     function deleteTool(tl) {
         var doDel = function () {
             tools = tools.filter(function (x) { return x.id !== tl.id; });
-            saveTools().then(function (ok) { render(); if (ok) toast('已删除本机工具'); });
+            saveTools().then(function (ok) { render(); if (ok) toast(T('gl.tool_deleted', null, '已删除本机工具')); });
         };
         if (window.navConfirm) {
-            window.navConfirm({ title: '删除本机工具', body: '只删除这台浏览器里的「' + tl.name + '」。', danger: true, confirmLabel: '删除' })
+            window.navConfirm({ title: T('gl.tool_del_title', null, '删除本机工具'), body: T('gl.tool_del_body', { name: tl.name }, '只删除这台浏览器里的「{name}」。'), danger: true, confirmLabel: T('card.delete', null, '删除') })
                 .then(function (ok) { if (ok) doDel(); });
         } else { doDel(); }
     }
     function editTool(tl) {
         if (!window.navPrompt) return;
-        window.navPrompt({ title: '工具名称', value: tl.name, placeholder: '工具名称' }).then(function (name) {
+        window.navPrompt({ title: T('menu.tool-name', null, '工具名称'), value: tl.name, placeholder: T('menu.tool-name', null, '工具名称') }).then(function (name) {
             if (name == null) return;
-            window.navPrompt({ title: '工具分组', value: tl.category, placeholder: '我的工具' }).then(function (cat) {
+            window.navPrompt({ title: T('gl.tool_cat', null, '工具分组'), value: tl.category, placeholder: T('gm.tool_cat_ph', null, '我的工具') }).then(function (cat) {
                 if (cat == null) return;
-                window.navPrompt({ title: '工具简介(可留空)', value: tl.description }).then(function (desc) {
+                window.navPrompt({ title: T('gl.tool_desc', null, '工具简介(可留空)'), value: tl.description }).then(function (desc) {
                     if (desc == null) return;
                     tl.name = String(name).trim().slice(0, 100) || tl.name;
                     tl.category = String(cat).trim().slice(0, 50) || '我的工具';
                     tl.description = String(desc).trim().slice(0, 200);
-                    saveTools().then(function (ok) { render(); if (ok) toast('已保存本机工具'); });
+                    saveTools().then(function (ok) { render(); if (ok) toast(T('gm.tool_saved', null, '已保存本机工具')); });
                 });
             });
         });
@@ -765,9 +779,9 @@
     // 工具脚本拿不到本机 localStorage/IDB（AI Key、WebDAV 密码）也不能携主人 cookie 调写接口。
     function openTool(tl) {
         var html = String((tl && tl.html) || '');
-        var title = escHtml((tl && tl.name) || '本机工具');
+        var title = escHtml((tl && tl.name) || T('menu.local-tools', null, '本机工具'));
         var w = window.open('', '_blank');
-        if (!w) { toast('浏览器拦截了新窗口，请允许弹窗后重试'); return; }
+        if (!w) { toast(T('gl.tool_blocked', null, '浏览器拦截了新窗口，请允许弹窗后重试')); return; }
         try { w.opener = null; } catch (e) {}
         try {
             w.document.open();
@@ -781,7 +795,7 @@
             var frame = w.document.getElementById('navToolFrame');
             if (frame) frame.srcdoc = html;
         } catch (e) {
-            toast('打开工具失败');
+            toast(T('gl.tool_open_failed', null, '打开工具失败'));
             try { w.close(); } catch (e2) {}
         }
     }
@@ -823,17 +837,17 @@
         var row = document.createElement('div'); row.className = 'd-flex gap-2 mt-2';
         var open = document.createElement('button');
         open.type = 'button'; open.className = 'btn btn-sm btn-outline-primary py-0 px-2';
-        open.textContent = '打开';
+        open.textContent = T('tip.open', null, '打开');
         open.addEventListener('click', function () { openTool(tl); });
         var del = document.createElement('button');
         del.type = 'button'; del.className = 'btn btn-sm btn-outline-secondary py-0 px-2';
         del.innerHTML = '<i class="fas fa-times"></i>';
-        del.title = '删除本机工具';
+        del.title = T('gl.tool_del_title', null, '删除本机工具');
         del.addEventListener('click', function () { deleteTool(tl); });
         var edit = document.createElement('button');
         edit.type = 'button'; edit.className = 'btn btn-sm btn-outline-secondary py-0 px-2';
         edit.innerHTML = '<i class="fas fa-pen"></i>';
-        edit.title = '编辑本机工具';
+        edit.title = T('gl.tool_edit_title', null, '编辑本机工具');
         edit.addEventListener('click', function () {
             if (window.navGuestToolEdit) window.navGuestToolEdit(tl.id); else editTool(tl);
         });
@@ -844,7 +858,7 @@
     function subTitleEl(label, count, cls) {
         var t = document.createElement('div');
         t.className = (cls || 'nav-sub-title') + ' collapsible';
-        t.title = '点击折叠/展开';
+        t.title = T('nav.collapse_expand', null, '点击折叠/展开');
         var che = document.createElement('i');
         che.className = 'fas fa-chevron-down cheve';
         t.appendChild(che);
@@ -876,36 +890,36 @@
         btn.type = 'button'; btn.className = 'nav-cat-more';
         btn.setAttribute('data-bs-toggle', 'dropdown');
         btn.setAttribute('data-bs-auto-close', 'true');
-        btn.title = '分类操作\n新建站点 / 重命名 / 隐藏 / 排序';
-        btn.setAttribute('aria-label', '分类操作');
+        btn.title = T('tip.category_menu_hint', null, '分类操作\n新建站点 / 重命名 / 隐藏 / 排序');
+        btn.setAttribute('aria-label', T('nav.category_menu', null, '分类操作'));
         var dots = document.createElement('i'); dots.className = 'fas fa-ellipsis'; btn.appendChild(dots);
         var ul = document.createElement('ul');
         ul.className = 'dropdown-menu dropdown-menu-end shadow-sm small';
-        ul.appendChild(catMenuItem('fa-plus', '在此分类新建站点', function () {
+        ul.appendChild(catMenuItem('fa-plus', T('menu.new-site-in-this-categ', null, '在此分类新建站点'), function () {
             if (window.navGuestEdit) window.navGuestEdit(null, { category: catName });
         }));
-        ul.appendChild(catMenuItem('fa-pen', '重命名分类', function () { renameCat(catName); }));
-        ul.appendChild(catMenuItem('fa-eye-slash', '隐藏这个分类', function () {
-            setCatHidden(catName, true).then(function (res) { if (res && res.ok) toast('已隐藏「' + catName + '」'); });
+        ul.appendChild(catMenuItem('fa-pen', T('menu.rename-category', null, '重命名分类'), function () { renameCat(catName); }));
+        ul.appendChild(catMenuItem('fa-eye-slash', T('menu.hide-this-category', null, '隐藏这个分类'), function () {
+            setCatHidden(catName, true).then(function (res) { if (res && res.ok) toast(T('gl.group_hidden_toast', { name: catName }, '已隐藏「{name}」')); });
         }));
         ul.appendChild(document.createElement('hr')).className = 'dropdown-divider';
-        ul.appendChild(catMenuItem('fa-arrow-up', '上移', function () { moveCat(catName, -1); }));
-        ul.appendChild(catMenuItem('fa-arrow-down', '下移', function () { moveCat(catName, 1); }));
+        ul.appendChild(catMenuItem('fa-arrow-up', T('card.move-up', null, '上移'), function () { moveCat(catName, -1); }));
+        ul.appendChild(catMenuItem('fa-arrow-down', T('card.move-down', null, '下移'), function () { moveCat(catName, 1); }));
         if (isFirst) {
             ul.appendChild(document.createElement('hr')).className = 'dropdown-divider';
-            ul.appendChild(catMenuItem('fa-check-square', '多选本机书签', function () { bulkMode = true; render(); }, false, { 'data-ngb-enter': '' }));
-            ul.appendChild(catMenuItem('fa-trash-can', '清空本机导入', function () {
+            ul.appendChild(catMenuItem('fa-check-square', T('gl.multi_select', null, '多选本机书签'), function () { bulkMode = true; render(); }, false, { 'data-ngb-enter': '' }));
+            ul.appendChild(catMenuItem('fa-trash-can', T('gl.clear_import', null, '清空本机导入'), function () {
                 function doClear() {
                     sites = [];
                     saveSites().then(function (ok) {
                         if (ok) {
                             storeRemove(BOOK_KEY); storeRemove(TOOL_KEY); storeRemove(ORDER_KEY);
                         }
-                        render(); if (ok) toast('本机导入已清空');
+                        render(); if (ok) toast(T('gl.import_cleared', null, '本机导入已清空'));
                     });
                 }
                 if (window.navConfirm) {
-                    window.navConfirm({ title: '清空我的导入', body: '只删除这台浏览器里导入的书签，主人分享的站点不受影响。', danger: true, confirmLabel: '清空' })
+                    window.navConfirm({ title: T('gl.clear_title', null, '清空我的导入'), body: T('gl.clear_body', null, '只删除这台浏览器里导入的书签，主人分享的站点不受影响。'), danger: true, confirmLabel: T('menu.clear', null, '清空') })
                         .then(function (ok) { if (ok) doClear(); });
                 } else { doClear(); }
             }, true));
@@ -963,7 +977,7 @@
         var t = document.createElement('div'); t.className = 'nav-cat-title';
         var ico = document.createElement('i'); ico.className = 'fas fa-screwdriver-wrench me-1 acc-ico';
         t.appendChild(ico);
-        t.appendChild(document.createTextNode('我的 HTML 工具 '));
+        t.appendChild(document.createTextNode(T('menu.my-html-tools', null, '我的 HTML 工具') + ' '));
         var c = document.createElement('span');
         c.className = 'text-muted fw-normal small'; c.textContent = String(tools.length);
         t.appendChild(c); sec.appendChild(t);
@@ -986,11 +1000,11 @@
             gc.textContent = String(resolved.byCat[cat].length);
             gt.appendChild(gc);
             var acts = document.createElement('span'); acts.className = 'ng-tool-group-acts';
-            acts.appendChild(groupActBtn('fa-angle-double-up', '置顶到分组顶', 'top', cat));
-            acts.appendChild(groupActBtn('fa-angle-double-down', '置底分组末', 'bottom', cat));
-            acts.appendChild(groupActBtn('fa-chevron-up', '上移', 'up', cat));
-            acts.appendChild(groupActBtn('fa-chevron-down', '下移', 'down', cat));
-            acts.appendChild(groupActBtn('fa-eye-slash', '隐藏分组', 'hide', cat));
+            acts.appendChild(groupActBtn('fa-angle-double-up', T('gl.tool_pin_top', null, '置顶到分组顶'), 'top', cat));
+            acts.appendChild(groupActBtn('fa-angle-double-down', T('gl.tool_pin_bottom', null, '置底分组末'), 'bottom', cat));
+            acts.appendChild(groupActBtn('fa-chevron-up', T('card.move-up', null, '上移'), 'up', cat));
+            acts.appendChild(groupActBtn('fa-chevron-down', T('card.move-down', null, '下移'), 'down', cat));
+            acts.appendChild(groupActBtn('fa-eye-slash', T('tip.hide-group', null, '隐藏分组'), 'hide', cat));
             gt.appendChild(acts);
             g.appendChild(gt);
             var grid = document.createElement('div'); grid.className = 'ng-tool-grid cat-body';
@@ -1002,14 +1016,14 @@
             var bar = document.createElement('div'); bar.className = 'ng-tool-hidden-bar mt-2';
             var toggle = document.createElement('button');
             toggle.type = 'button'; toggle.className = 'btn btn-sm btn-outline-secondary';
-            toggle.textContent = '已隐藏分组（' + hiddenRemaining.length + '）';
+            toggle.textContent = T('gl.hidden_groups_n', { n: hiddenRemaining.length }, '已隐藏分组（{n}）');
             var panel = document.createElement('div'); panel.className = 'ng-tool-hidden-panel d-none mt-1';
             hiddenRemaining.forEach(function (cat) {
                 var row = document.createElement('div'); row.className = 'ng-tool-hidden-row d-flex justify-content-between align-items-center py-1';
                 var nm = document.createElement('span'); nm.textContent = cat;
                 var rb = document.createElement('button');
                 rb.type = 'button'; rb.className = 'btn btn-sm btn-outline-primary py-0 px-2';
-                rb.textContent = '恢复';
+                rb.textContent = T('card.restore', null, '恢复');
                 rb.addEventListener('click', function () { setToolCatHidden(cat, false); });
                 row.appendChild(nm); row.appendChild(rb); panel.appendChild(row);
             });
@@ -1065,7 +1079,7 @@
             // 折叠事件与 navCollapsed 持久化才能认到本机分类(此前本机分类点不动)
             cat.setAttribute('data-collapse-id', catName);
             var title = document.createElement('div'); title.className = 'nav-cat-title collapsible';
-            title.title = '点击折叠/展开';
+            title.title = T('nav.collapse_expand', null, '点击折叠/展开');
             var catChe = document.createElement('i');
             catChe.className = 'fas fa-chevron-down cheve';
             title.appendChild(catChe);
@@ -1114,7 +1128,7 @@
         if (archived.length) {
             var arc = document.createElement('div'); arc.className = 'nav-cat';
             var at = document.createElement('div'); at.className = 'nav-cat-title';
-            at.appendChild(document.createTextNode('已归档 '));
+            at.appendChild(document.createTextNode(T('gc.archived_one', null, '已归档') + ' '));
             var ac = document.createElement('span');
             ac.className = 'text-muted fw-normal small'; ac.textContent = String(archived.length);
             at.appendChild(ac); arc.appendChild(at);
@@ -1158,7 +1172,7 @@
             buildGuestPayload({}).then(function (payload) {
                 download('nav_guest_v2_' + new Date().toISOString().slice(0, 10) + '.json',
                          JSON.stringify(payload, null, 2), 'application/json; charset=utf-8');
-                toast('已导出访客书签 JSON:书签 ' + payload.sites.length + ' 个,工具 ' + payload.tools.length + ' 个;AI Key 默认不导出明文');
+                toast(T('gl.export_json', { sites: payload.sites.length, tools: payload.tools.length }, '已导出访客书签 JSON:书签 {sites} 个,工具 {tools} 个;AI Key 默认不导出明文'));
             });
         });
     }
@@ -1176,26 +1190,26 @@
         toolInput.addEventListener('change', function () {
             var file = toolInput.files && toolInput.files[0];
             if (!file) return;
-            if (!/\.html?$/i.test(file.name)) { toast('只支持 .html / .htm 工具'); return; }
-            if (file.size > TOOL_MAX) { toast('工具超过 2MB,本机存不下'); return; }
+            if (!/\.html?$/i.test(file.name)) { toast(T('gl.tool_only_html', null, '只支持 .html / .htm 工具')); return; }
+            if (file.size > TOOL_MAX) { toast(T('gl.tool_too_big', null, '工具超过 2MB,本机存不下')); return; }
             var reader = new FileReader();
             reader.onload = function () {
                 var html = String(reader.result || '');
-                if (!html || html.length > TOOL_MAX) { toast('工具内容为空或过大'); return; }
+                if (!html || html.length > TOOL_MAX) { toast(T('gl.tool_empty_or_big', null, '工具内容为空或过大')); return; }
                 var m = /<title>([\s\S]*?)<\/title>/i.exec(html);
                 var title = m ? m[1].trim() : '';
                 var item = normalizeTool({
                     name: title || file.name.replace(/\.html?$/i, ''),
                     category: '我的工具', html: html, size: file.size, original_filename: file.name
                 });
-                if (!item) { toast('工具内容无效'); return; }
+                if (!item) { toast(T('gl.tool_invalid', null, '工具内容无效')); return; }
                 tools.push(item);
                 saveTools().then(function (ok) {
-                    if (!ok) { tools.pop(); toast('本机存储空间不足,工具没有保存'); return; }
-                    render(); toast('已保存本机工具');
+                    if (!ok) { tools.pop(); toast(T('gl.tool_storage_no_save', null, '本机存储空间不足,工具没有保存')); return; }
+                    render(); toast(T('gm.tool_saved', null, '已保存本机工具'));
                 });
             };
-            reader.onerror = function () { toast('文件读取失败'); };
+            reader.onerror = function () { toast(T('ie.read-file-failed', null, '文件读取失败')); };
             reader.readAsText(file, 'utf-8');
         });
     }
@@ -1203,16 +1217,16 @@
         var dup = parsed.sites.filter(function (x) { return findSite(x.url); }).length;
         var run = function (strategy) {
             importParsed(parsed, strategy).then(function (res) {
-                if (!res.ok) { toast('导入没有保存:本机存储空间不足'); return; }
-                var msg = '导入完成:新增 ' + res.added.length + ' 条';
-                if (res.updated.length) msg += ',更新 ' + res.updated.length + ' 条';
-                if (res.skipped.length) msg += ',跳过 ' + res.skipped.length + ' 条';
+                if (!res.ok) { toast(T('gl.import_no_save', null, '导入没有保存:本机存储空间不足')); return; }
+                var msg = T('gl.import_done_new', { n: res.added.length }, '导入完成:新增 {n} 条');
+                if (res.updated.length) msg += T('gl.import_done_updated', { n: res.updated.length }, ',更新 {n} 条');
+                if (res.skipped.length) msg += T('tip.skipped-n', { n: res.skipped.length }, ',跳过 {n} 条');
                 toast(msg);
             });
         };
         // 有重复链接时才询问策略;无重复直接按跳过入库
         if (!dup || !window.navPrompt) { run('skip'); return; }
-        window.navPrompt({ title: '重复链接怎么处理', value: '跳过', placeholder: '输入:跳过 / 覆盖 / 合并' }).then(function (ans) {
+        window.navPrompt({ title: T('gl.dup_strategy_title', null, '重复链接怎么处理'), value: T('ie.badge-skip', null, '跳过'), placeholder: T('gl.dup_strategy_ph', null, '输入:跳过 / 覆盖 / 合并') }).then(function (ans) {
             if (ans == null) return;
             var s = ans.indexOf('覆盖') >= 0 ? 'overwrite' : (ans.indexOf('合并') >= 0 ? 'merge' : 'skip');
             run(s);
@@ -1226,11 +1240,11 @@
         reader.onload = function () {
             var text = String(reader.result || '');
             var parsed = /\.json$/i.test(file.name) ? parseGuestFile(text) : null;
-            if (parsed && parsed.localPack) { toast('这是本机整包，请用整包恢复'); return; }
+            if (parsed && parsed.localPack) { toast(T('gl.local_pack_hint', null, '这是本机整包，请用整包恢复')); return; }
             if (parsed) { importDedicatedFlow(parsed); return; }
             var raw = parseHtml(text);
             var items = raw.map(normalizeSite).filter(Boolean);
-            if (!items.length) { toast('文件里没有可导入的 http/https 站点'); return; }
+            if (!items.length) { toast(T('gl.no_http_sites', null, '文件里没有可导入的 http/https 站点')); return; }
             loadAll().then(function () {
                 var seen = {};
                 sites.forEach(function (x) { seen[x.url] = 1; });
@@ -1243,13 +1257,13 @@
                     added++;
                 });
                 saveSites().then(function (ok) {
-                    if (!ok) { toast('本机存储空间不足，导入没有保存'); return; }
+                    if (!ok) { toast(T('gl.import_storage_no_save', null, '本机存储空间不足，导入没有保存')); return; }
                     render();
-                    toast(added ? ('已导入 ' + added + ' 个站点，只保存在本机') : '这些站点之前已经导入过');
+                    toast(added ? T('gl.imported_n', { n: added }, '已导入 {n} 个站点，只保存在本机') : T('gl.already_imported', null, '这些站点之前已经导入过'));
                 });
             });
         };
-        reader.onerror = function () { toast('文件读取失败'); };
+        reader.onerror = function () { toast(T('ie.read-file-failed', null, '文件读取失败')); };
         reader.readAsText(file, 'utf-8');
     });
 
@@ -1348,14 +1362,14 @@
     }
     function saveSnapOverrides() { return storeSet(SNAP_OVR_KEY, snapOverrides); }
     function updateSnapshot(url, patch) {
-        if (!url) return Promise.resolve({ ok: false, message: '缺少原站点地址' });
+        if (!url) return Promise.resolve({ ok: false, message: T('gl.missing_url', null, '缺少原站点地址') });
         var before = snapOverrides;
         var next = {};
         Object.keys(before).forEach(function (k) { next[k] = before[k]; });
         next[url] = { deleted: false, patch: cleanSnapshotPatch(patch) };
         snapOverrides = next;
         return saveSnapOverrides().then(function (ok) {
-            if (!ok) { snapOverrides = before; return { ok: false, message: '本机存储空间不足' }; }
+            if (!ok) { snapOverrides = before; return { ok: false, message: T('gl.storage_full', null, '本机存储空间不足') }; }
             applySnapshotOverrides();
             return { ok: true };
         });
@@ -1580,18 +1594,18 @@
     }
     function patchLocalSite(url, changes) {
         var it = findSite(url);
-        if (!it) return Promise.resolve({ ok: false, message: '站点不在本机书签里' });
+        if (!it) return Promise.resolve({ ok: false, message: T('gl.site_not_local', null, '站点不在本机书签里') });
         changes = changes || {};
         var nextUrl = String(changes.url == null ? it.url : changes.url).trim();
-        if (!/^https?:\/\//i.test(nextUrl)) return Promise.resolve({ ok: false, message: '网址需要 http/https 链接' });
-        if (nextUrl !== it.url && findSite(nextUrl)) return Promise.resolve({ ok: false, message: '这个网址已经在本机书签里' });
+        if (!/^https?:\/\//i.test(nextUrl)) return Promise.resolve({ ok: false, message: T('gl.url_need_http', null, '网址需要 http/https 链接') });
+        if (nextUrl !== it.url && findSite(nextUrl)) return Promise.resolve({ ok: false, message: T('gl.dup_local', null, '这个网址已经在本机书签里') });
         var before = copySite(it);
         applyPatchFields(it, changes);
         it.url = nextUrl;
         return saveSites().then(function (ok) {
             if (!ok) Object.keys(before).forEach(function (k) { it[k] = before[k]; });
             render();
-            return { ok: !!ok, message: ok ? '' : '本机存储空间不足' };
+            return { ok: !!ok, message: ok ? '' : T('gl.storage_full', null, '本机存储空间不足') };
         });
     }
     function removeLocalSite(url) {
@@ -1770,7 +1784,7 @@
     }
     function setSiteCategory(url, category, subcat) {
         var it = findSite(url);
-        if (!it) return Promise.resolve({ ok: false, message: '站点不在本机书签里' });
+        if (!it) return Promise.resolve({ ok: false, message: T('gl.site_not_local', null, '站点不在本机书签里') });
         var before = copySite(it);
         if (category != null) it.category = String(category).trim().slice(0, 50) || it.category;
         if (subcat != null) it.subcat = String(subcat).trim().slice(0, 80);
@@ -1785,7 +1799,7 @@
     // ---------- 体检回写 ----------
     function recordCheck(url, res) {
         var it = findSite(url);
-        if (!it) return Promise.resolve({ ok: false, message: '站点不在本机书签里' });
+        if (!it) return Promise.resolve({ ok: false, message: T('gl.site_not_local', null, '站点不在本机书签里') });
         res = res || {};
         it.lastCheck = {
             at: Number(res.at) || Date.now(),
@@ -1818,7 +1832,7 @@
     }
     function updateToolMeta(id, changes) {
         var t = tools.filter(function (x) { return x.id === id; })[0];
-        if (!t) return Promise.resolve({ ok: false, message: '工具不在本机工具里' });
+        if (!t) return Promise.resolve({ ok: false, message: T('gm.tool_not_found', null, '工具不在本机工具里') });
         changes = changes || {};
         if (changes.name != null) t.name = String(changes.name).trim().slice(0, 100) || t.name;
         if (changes.category != null) t.category = String(changes.category).trim().slice(0, 50) || '我的工具';

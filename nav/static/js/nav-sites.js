@@ -14,6 +14,25 @@ const NAV_HIDDEN_CATS = (() => {
 $(function() {
     function csrf() { return document.cookie.split('; ').find(row => row.startsWith('csrftoken='))?.split('=')[1]; }
     window.navCsrf = csrf;                     // 桌宠等拆分模块经 window 取用(pet.js 边界约定)
+    // 动态文案统一走词条表:英文页由词典返回英文;中文页 / 无词典 / key 未收录回退本地中文默认,{name} 本地插值。
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
     let toastTimer = null;
     let toastAction = null;   // 当前正显示的提示带不带动作按钮(带动作的不许被后来的普通提示顶掉)
     const toastQueue = [];
@@ -96,7 +115,7 @@ $(function() {
             card.setAttribute('aria-modal', 'true');
 
             const title = document.createElement('h3');
-            title.textContent = opts.title || '确定要继续？';
+            title.textContent = opts.title || T('sites.confirm-continue', null, '确定要继续？');
             if (opts.danger) title.classList.add('nav-confirm-danger');
             card.appendChild(title);
 
@@ -110,11 +129,11 @@ $(function() {
             row.className = 'nav-confirm-row';
             const cancel = document.createElement('button');
             cancel.type = 'button';
-            cancel.textContent = opts.cancelLabel || '取消';
+            cancel.textContent = opts.cancelLabel || T('common.cancel', null, '取消');
             const go = document.createElement('button');
             go.type = 'button';
             go.className = 'nav-confirm-go' + (opts.danger ? ' nav-confirm-danger' : '');
-            go.textContent = opts.confirmLabel || '确定';
+            go.textContent = opts.confirmLabel || T('card.ok', null, '确定');
             row.appendChild(cancel);
             row.appendChild(go);
             card.appendChild(row);
@@ -174,7 +193,7 @@ $(function() {
             card.setAttribute('aria-modal', 'true');
 
             const title = document.createElement('h3');
-            title.textContent = opts.title || '输入新名称';
+            title.textContent = opts.title || T('sites.prompt-new-name', null, '输入新名称');
             card.appendChild(title);
 
             const input = document.createElement('input');
@@ -189,11 +208,11 @@ $(function() {
             row.className = 'nav-confirm-row';
             const cancel = document.createElement('button');
             cancel.type = 'button';
-            cancel.textContent = opts.cancelLabel || '取消';
+            cancel.textContent = opts.cancelLabel || T('common.cancel', null, '取消');
             const go = document.createElement('button');
             go.type = 'button';
             go.className = 'nav-confirm-go';
-            go.textContent = opts.confirmLabel || '确定';
+            go.textContent = opts.confirmLabel || T('card.ok', null, '确定');
             row.appendChild(cancel);
             row.appendChild(go);
             card.appendChild(row);
@@ -260,6 +279,7 @@ $(function() {
         if (legacyOn) try { localStorage.setItem('navShowActions', '1'); } catch (e) {}
         try { localStorage.removeItem('navShowEdit'); } catch (e) {}
         try { localStorage.removeItem('navShowDelete'); } catch (e) {}
+        navSyncPref('navShowActions');
     })();
     // 2026-12-19:「我的 HTML 工具」默认改为收起;一次清掉旧默认/旧预设写下的值,之后用户手动打开才写回 '1'。
     (function migrateToolsDefaultOff() {
@@ -298,7 +318,18 @@ $(function() {
     ];
     // localStorage 读写收口:禁用/隐私模式等异常静默回落,不抛错、不发请求(同 nav-presets.js 风格)
     function navSafeGet(key) { try { return window.navStorageGet(key); } catch (e) { return null; } }
-    function navSafeSet(key, v) { try { localStorage.setItem(key, String(v)); return true; } catch (e) { return false; } }
+    function navSyncPref(key) {
+        try {
+            if (!window.NavSync) return;
+            if (window.NavSync.isPrefKey && !window.NavSync.isPrefKey(key)) return;
+            window.NavSync.push();
+        } catch (e) { /* 同步失败不得影响本地写入/UI */ }
+    }
+    function navSafeSet(key, v) {
+        try { localStorage.setItem(key, String(v)); } catch (e) { return false; }
+        navSyncPref(key);
+        return true;
+    }
     // 枚举型偏好取值:非法值 / 缺失一律回落 def,不写盘纠正
     function navEnumVal(p) {
         const v = navSafeGet(p.key);
@@ -328,7 +359,7 @@ $(function() {
             $(this).toggleClass('btn-secondary', String($(this).data('ui-mode')) === now)
                    .toggleClass('btn-outline-secondary', String($(this).data('ui-mode')) !== now);
         });
-        $('#navUiModeNow').text(now === 'custom' ? '当前:自定义(逐项微调过)' : '');
+        $('#navUiModeNow').text(now === 'custom' ? T('sites.ui-mode-custom', null, '当前:自定义(逐项微调过)') : '');
     }
     // 专注模式不只收偏好项:顶栏/独立回顶/主区视图条也要退场,右上角专用退出钮兜住。
     // 视图条里的「专注」按钮同时承担进入/退出状态回显。
@@ -339,8 +370,8 @@ $(function() {
         const icon = btn.querySelector('i');
         const text = btn.querySelector('span');
         if (icon) icon.className = 'fas ' + (isFocus ? 'fa-compress' : 'fa-expand');
-        if (text) text.textContent = isFocus ? '退出专注' : '专注';
-        const label = isFocus ? '退出专注模式' : '进入专注模式';
+        if (text) text.textContent = isFocus ? T('sites.focus-exit-short', null, '退出专注') : T('quick.mode_focus', null, '专注');
+        const label = isFocus ? T('order.exit-focus-mode', null, '退出专注模式') : T('nav.enter_focus', null, '进入专注模式');
         btn.title = label;
         btn.setAttribute('aria-label', label);
         btn.setAttribute('aria-pressed', isFocus ? 'true' : 'false');
@@ -399,20 +430,20 @@ $(function() {
         const toggle = document.getElementById('navViewMoreToggle');
         const bar = document.getElementById('navViewBar');
         if (!toggle || !bar) return;
-        const mq = window.matchMedia ? window.matchMedia('(max-width: 767.98px)') : null;
+        const mq = window.matchMedia ? window.matchMedia('(max-width: 1023.98px)') : null;
         const paint = function (open) {
             bar.classList.toggle('is-open', open);
             toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
-            toggle.setAttribute('aria-label', open ? '收起筛选与整理工具' : '展开筛选与整理工具');
+            toggle.setAttribute('aria-label', open ? T('sites.view-tools-less', null, '收起筛选与整理工具') : T('nav.view_more', null, '展开筛选与整理工具'));
             const span = toggle.querySelector('span');
-            if (span) span.textContent = open ? '收起工具' : '筛选/整理';
+            if (span) span.textContent = open ? T('sites.view-tools-short-less', null, '收起工具') : T('sites.view-tools-short', null, '筛选/整理');
         };
         toggle.addEventListener('click', function (e) {
             if (e && e.stopPropagation) e.stopPropagation();
             paint(!bar.classList.contains('is-open'));
         });
         function placeToggle() {
-            const mobile = mq ? mq.matches : window.innerWidth <= 767.98;
+            const mobile = mq ? mq.matches : window.innerWidth <= 1023.98;
             document.querySelectorAll('.nav-has-view-toggle').forEach(function (el) {
                 if (el !== toggle.parentElement) el.classList.remove('nav-has-view-toggle');
             });
@@ -553,6 +584,7 @@ $(function() {
         $('#navTocRail').prop('hidden', !on);   // 目录整个关掉时,把手也一起收起来
         if (!on) $('.nav-hub').removeClass('toc-open');
         try { localStorage.setItem(showTocKey, on ? '1' : '0'); } catch (e) {}
+        navSyncPref(showTocKey);
         $('#setShowToc, #navQuickShowToc').prop('checked', !!on);
         navSyncTocChildren(on);
     }
@@ -575,7 +607,7 @@ $(function() {
         const icon = (!drawer || open) ? 'fa-chevron-left' : 'fa-chevron-right';
         const $rail = $('#navTocRail');
         $rail.attr('aria-expanded', open ? 'true' : 'false')
-             .attr('title', !drawer ? '把目录收成抽屉' : (open ? '收起目录抽屉' : '展开目录抽屉'))
+             .attr('title', !drawer ? T('nav.toc_to_drawer', null, '把目录收成抽屉') : (open ? T('sites.toc-drawer-close', null, '收起目录抽屉') : T('sites.toc-drawer-open', null, '展开目录抽屉')))
              .find('i').attr('class', 'fas ' + icon);
     }
     // 抽屉从吸顶栏下沿开始（--nav-toc-top）：顶栏高度会因字体/按钮换行变化，初始化、resize、ResizeObserver 与 load 后都要重量。
@@ -648,6 +680,7 @@ $(function() {
         const drawer = mode === 'drawer';
         $('.nav-hub').toggleClass('toc-drawer', drawer).toggleClass('toc-open', drawer && !!open);
         try { localStorage.setItem(tocModeKey, drawer ? 'drawer' : 'dock'); } catch (e) {}
+        navSyncPref(tocModeKey);
         // 设置面板里的「目录形态」、目录齿轮与把手/图钉共用这一个状态,谁改都要回显
         $('#navTocModeGroup .btn, #tocGearModeGroup .btn').each(function() {
             const on = String($(this).data('toc-mode')) === (drawer ? 'drawer' : 'dock');
@@ -693,7 +726,7 @@ $(function() {
     // 抽屉里点分类后仅窄屏自动收起；桌面是推开式，收起会打断连续浏览。
     $('#navToc').on('click', '.toc-scroll a', function() {
         if (!$('.nav-hub').hasClass('toc-open')) return;
-        if (window.innerWidth >= 992) return;
+        if (window.innerWidth >= 1024) return;
         setTimeout(tocCloseDrawer, 120);
     });
 
@@ -720,6 +753,14 @@ $(function() {
         $item.find('> .toc-subs').toggleClass('d-none');
         $(this).toggleClass('rot');
     });
+    // 三级分类逐项展开/收起：只动这一组，不改全局「显示三级分类」开关
+    $('#navToc').on('click', '.toc-cheve3', function(e) {
+        e.preventDefault();
+        e.stopPropagation();
+        const $row = $(this).closest('.toc-subrow'), collapsed = !$row.hasClass('toc-sub3-collapsed');
+        $row.toggleClass('toc-sub3-collapsed', collapsed);
+        $(this).toggleClass('rot', collapsed).attr('aria-expanded', collapsed ? 'false' : 'true');
+    });
 
     // 目录齿轮:目录专属设置(与右上角页面设置分开),均存本机
     // defOn:localStorage 里还没写过这个键时的默认值(不传=开,保持原有二级开关行为)
@@ -735,6 +776,7 @@ $(function() {
             const next = this.checked;
             $('#navToc').toggleClass(hubCls, !next);
             try { localStorage.setItem(prefKey, next ? '1' : '0'); } catch (e) {}
+            navSyncPref(prefKey);
             $(sel).prop('checked', next);   // 齿轮菜单与总设置两个开关同步
         });
     }
@@ -767,17 +809,20 @@ $(function() {
     if (window.navStorageGet('navTocWidth') === 'card') {
         try { localStorage.setItem('navTocStyle', 'card'); } catch (e) {}
         try { localStorage.setItem('navTocWidth', 'auto'); } catch (e) {}
+        navSyncPref('navTocStyle');
     }
     // 旧版存过 'cards' 的浏览器:选项已不存在,回落到默认,否则目录会「没有任何按钮选中」
     let tocStyleSaved = window.navStorageGet('navTocStyle') || 'default';
     if (tocStyleSaved === 'cards') {
         tocStyleSaved = 'default';
         try { localStorage.setItem('navTocStyle', 'default'); } catch (e) {}
+        navSyncPref('navTocStyle');
     }
     applyTocStyle(tocStyleSaved);
     $('#tocStyleGroup').on('click', '.btn', function() {
         const v = String($(this).data('toc-style'));
         try { localStorage.setItem('navTocStyle', v); } catch (e) {}
+        navSyncPref('navTocStyle');
         applyTocStyle(v);
     });
     // ===== R-14 目录宽度档(auto|narrow)：类挂 #navToc（存储键 navTocWidth），与 tocStyle 叠加；白卡已并入列表样式。
@@ -893,7 +938,9 @@ $(function() {
         const allCollapsed = navAllCatsCollapsed();
         const icon = btn.querySelector('i');
         if (icon) icon.className = 'fas ' + (allCollapsed ? 'fa-chevron-down' : 'fa-chevron-up');
-        const label = allCollapsed ? '全部展开分类' : '全部收起分类';
+        const txt = btn.querySelector('.toc-quick-text');
+        if (txt) txt.textContent = allCollapsed ? T('sites.expand', null, '展开') : T('toc.collapse_text', null, '收起');
+        const label = allCollapsed ? T('order.expand-all-categories', null, '全部展开分类') : T('order.collapse-all-categorie', null, '全部收起分类');
         btn.title = label;
         btn.setAttribute('data-tip', label);
         btn.setAttribute('aria-label', label);
@@ -933,6 +980,7 @@ $(function() {
         $(btnId).on('change', function() {
             $('.nav-hub').toggleClass(hubCls, this.checked);
             try { localStorage.setItem(prefKey, this.checked ? '1' : '0'); } catch (e) {}
+            navSyncPref(prefKey);
         });
     }
     bindPrefSwitch('#setShowUrl', 'show-url', 'navShowUrl');
@@ -951,6 +999,7 @@ $(function() {
         $(btnId).on('change', function() {
             apply(this.checked);
             try { localStorage.setItem(prefKey, this.checked ? '1' : '0'); } catch (e) {}
+            navSyncPref(prefKey);
         });
     }
     bindShowSwitch('#setShowTags', 'hide-tags', 'navShowTags');
@@ -1000,6 +1049,7 @@ $(function() {
         const val = window.navStorageGet(key) || 'clip';
         $('#setUrlMode').val(val).on('change', function() {
             try { localStorage.setItem(key, this.value); } catch (e) {}
+            navSyncPref(key);
             apply(this.value);
         });
         apply(val);
@@ -1024,6 +1074,7 @@ $(function() {
         $('#navFontScaleGroup').on('click', '.btn', function() {
             const v = String($(this).data('nav-fs'));
             try { localStorage.setItem(key, v); } catch (e) {}
+            navSyncPref(key);
             paint(v);
         });
     })();
@@ -1049,6 +1100,7 @@ $(function() {
         $('#navDensityGroup').on('click', '.btn', function() {
             const v = String($(this).data('density'));
             try { localStorage.setItem(key, v); } catch (e) {}
+            navSyncPref(key);
             paint(v);
         });
     })();
@@ -1120,7 +1172,7 @@ $(function() {
     (function initNavLayout() {
         const raw = window.navStorageGet(navLayoutKey) || navDefaultLayout();
         const norm = navNormalizeLayout(raw);
-        if (norm !== raw) { try { localStorage.setItem(navLayoutKey, norm); } catch (e) {} }
+        if (norm !== raw) { try { localStorage.setItem(navLayoutKey, norm); } catch (e) {} navSyncPref(navLayoutKey); }
         applyNavLayout(norm);
     })();
     // 布局细节(大图标):每行最多/对齐/图标大小/间距 —— 写 CSS 变量,.lyr-icon 的网格与图标全部跟着走
@@ -1153,12 +1205,14 @@ $(function() {
         $(pair[0]).val(window.navStorageGet(pair[1]) || (pair[0] === '#setIconSize' ? '34' : pair[0] === '#setIconGap' ? 'normal' : pair[0] === '#setIconAlign' ? 'start' : 'auto'));
         $(pair[0]).on('change', function() {
             try { localStorage.setItem(pair[1], this.value); } catch (e) {}
+            navSyncPref(pair[1]);
             navApplyLayoutExtras();
         });
     });
     $('#navLayoutGroup, #navQuickLayoutGroup').on('click', '.btn', function() {
         const v = navNormalizeLayout(String($(this).data('layout')));
         try { localStorage.setItem(navLayoutKey, v); } catch (e) {}
+        navSyncPref(navLayoutKey);
         applyNavLayout(v);
     });
     // ===== R-02 / R-03 布局预设接线：只把 NavPresets.apply 写入的既有键刷回控件，不写存储、不发请求；用户仍可单独改卡型 =====
@@ -1221,6 +1275,7 @@ $(function() {
     document.addEventListener('nav:presetchange', function(e) {
         const id = e.detail && e.detail.id;
         applyPresetNow(id);
+        navSyncPref('navLayoutPreset');   // 预设批量写盘后合并回推一次（防抖由 NavSync 内部合并）
     });
     // 初始化:按本机已存 preset 同步一次按钮选中态与 hub 标记类(首帧界面由既有初始化链路刷好,
     // 这里只对齐选中态;portal / gallery 的视觉类必须在这里补一次,否则首帧只读到键、读不到类)
@@ -1241,6 +1296,7 @@ $(function() {
     // 分栏细节:齐列 / 流入(默认)。只在分栏布局下露出,值存本机
     function navColsEvenChanged(on) {
         try { localStorage.setItem(navColsEvenKey, on ? '1' : '0'); } catch (e) {}
+        navSyncPref(navColsEvenKey);
         $('#setColsEven').prop('checked', on);
         $('.nav-hub').toggleClass('cols-even', on);
     }
@@ -1274,6 +1330,7 @@ $(function() {
     });
     function navColsCountChanged(v) {
         try { localStorage.setItem(navColsCountKey, String(v)); } catch (e) {}
+        navSyncPref(navColsCountKey);
         $('#setColsCount').val(String(v));
         navApplyColsCount();
     }
@@ -1289,6 +1346,7 @@ $(function() {
     }
     function navCardsColsChanged(v) {
         try { localStorage.setItem(navCardsColsKey, String(v)); } catch (e) {}
+        navSyncPref(navCardsColsKey);
         $('#setCardsCols, #qcCardsCols').val(String(v));
         navApplyCardsCols();
     }
@@ -1366,10 +1424,12 @@ $(function() {
     $('#navAccentRow').on('click', '.nav-swatch', function() {
         const v = String($(this).data('accent') || '');
         if (v) try { localStorage.setItem(navAccentKey, v); } catch (e) {} else { try { localStorage.removeItem(navAccentKey); } catch (e) {} }
+        navSyncPref(navAccentKey);
         applyNavAccent(v);
     });
     $('#navAccentCustom').on('input', function() {
         try { localStorage.setItem(navAccentKey, this.value); } catch (e) {}
+        navSyncPref(navAccentKey);
         applyNavAccent(this.value);
     });
     // 壁纸主题色:手动取色 + 自动跟随开关(色片点击走 navAccentRow 的委托,与预设色同路)
@@ -1377,12 +1437,13 @@ $(function() {
     $('#navWallAccentAuto').prop('checked', window.navStorageGet('navWallAccentAuto') === '1')
         .on('change', function() {
             try { localStorage.setItem('navWallAccentAuto', this.checked ? '1' : '0'); } catch (e) {}
+            navSyncPref('navWallAccentAuto');
             if (this.checked && window.navExtractAndStore) navExtractAndStore(true);   // 开启即取一次并应用
         });
     // 壁纸 tab:更换壁纸(触发隐藏的文件框)+ 遮罩/模糊滑杆
     $('#navWallChangeBtn').on('click', function() { $('#navBgUpload').trigger('click'); });
-    $('#navWallMaskR').on('input', function() { try { localStorage.setItem('navWallMask', this.value); } catch (e) {} if (window.navApplyWallTweaks) navApplyWallTweaks(); });
-    $('#navWallBlurR').on('input', function() { try { localStorage.setItem('navWallBlur', this.value); } catch (e) {} if (window.navApplyWallTweaks) navApplyWallTweaks(); });
+    $('#navWallMaskR').on('input', function() { try { localStorage.setItem('navWallMask', this.value); } catch (e) {} navSyncPref('navWallMask'); if (window.navApplyWallTweaks) navApplyWallTweaks(); });
+    $('#navWallBlurR').on('input', function() { try { localStorage.setItem('navWallBlur', this.value); } catch (e) {} navSyncPref('navWallBlur'); if (window.navApplyWallTweaks) navApplyWallTweaks(); });
 
     // 设置:顶部搜索框显隐(默认可见,仅当本机存了 '0' 才隐藏)
     const showSearchOn = window.navStorageGet('navShowSearch') !== '0';
@@ -1398,8 +1459,8 @@ $(function() {
         const weatherInputs = $('#setShowWeather, #navQuickShowWeather');
         weatherInputs.prop('disabled', !searchOn)
             .closest('.form-check').toggleClass('opacity-50', !searchOn)
-            .attr('title', searchOn ? '' : '先打开顶部搜索框才能显示天气胶囊');
-        weatherInputs.closest('.form-check').find('label').attr('title', searchOn ? '' : '先打开顶部搜索框才能显示天气胶囊');
+            .attr('title', searchOn ? '' : T('sites.weather-needs-search', null, '先打开顶部搜索框才能显示天气胶囊'));
+        weatherInputs.closest('.form-check').find('label').attr('title', searchOn ? '' : T('sites.weather-needs-search', null, '先打开顶部搜索框才能显示天气胶囊'));
     };
     $('#setShowWeather, #navQuickShowWeather').prop('checked', showWeatherOn);
     document.body.classList.toggle('nav-hide-wxchip', !showWeatherOn);
@@ -1409,18 +1470,20 @@ $(function() {
         $('#setShowWeather, #navQuickShowWeather').prop('checked', on);
         document.body.classList.toggle('nav-hide-wxchip', !on);
         try { localStorage.setItem('navShowWeather', on ? '1' : '0'); } catch (e) {}
+        navSyncPref('navShowWeather');
         window.navWxChipApply && window.navWxChipApply();
     });
     $('#setShowSearch').on('change', function() {
         const on = !!this.checked;
         $('#navWebSearch').toggle(on);
         try { localStorage.setItem('navShowSearch', on ? '1' : '0'); } catch (e) {}
+        navSyncPref('navShowSearch');
         window.navSyncWeatherSwitchState();
         window.navWxChipApply && window.navWxChipApply();
     });
     // 手机端把低频的布局预设、文件夹备份默认折叠；桌面端自动展开，保留原来的直达体验。
     (function syncMobileLowFreqDetails() {
-        const mq = window.matchMedia ? window.matchMedia('(max-width: 767.98px)') : null;
+        const mq = window.matchMedia ? window.matchMedia('(max-width: 1023.98px)') : null;
         const apply = function () {
             const mobile = !!(mq && mq.matches);
             const presets = document.getElementById('navPresetDetails');
@@ -1446,6 +1509,7 @@ $(function() {
     $('#setPageWidth').val(window.navStorageGet('navPageWidth') || 'default');
     $('#setPageWidth').on('change', function() {
         try { localStorage.setItem('navPageWidth', this.value); } catch (e) {}
+        navSyncPref('navPageWidth');
         navApplyPageWidth();
     });
     navApplyPageWidth();
@@ -1485,6 +1549,7 @@ $(function() {
     window.navOpenUrl = navOpenUrl;
     $('#setOpenMode').val(navOpenMode()).on('change', function() {
         try { localStorage.setItem('navOpenMode', this.value === 'self' ? 'self' : 'blank'); } catch (e) {}
+        navSyncPref('navOpenMode');
         navApplyOpenMode(document);
     });
     navApplyOpenMode(document);
@@ -1493,12 +1558,12 @@ $(function() {
     function petNotify(title, body, opts) {
         const o = opts || {};
         const head = String(title || '');
-        const text = String(body || '网址导航');
+        const text = String(body || T('sites.default-nav-title', null, '网址导航'));
         if (window.navPetSay) window.navPetSay('🔔 ' + head + (body ? ' · ' + text : ''), o.ms || 4200, 3);
         if (o.speak !== false && window.petSpeak) { try { window.petSpeak(head + '。' + text); } catch (e) {} }
         if (window.navStorageGet('navPetNotify') !== '1' || !window.Notification) return 'off';
         const fire = function() {
-            try { new Notification('小鲸鱼 · ' + head, { body: text, tag: 'nav-pet' }); return 'sent'; }
+            try { new Notification(T('sites.pet-prefix', null, '小鲸鱼 · ') + head, { body: text, tag: 'nav-pet' }); return 'sent'; }
             catch (e) { return 'error'; }
         };
         if (Notification.permission === 'granted') return fire();
@@ -1566,6 +1631,12 @@ $(function() {
             window.navLoadPetAi(function() {
                 if (typeof window.petAiOpen === 'function') window.petAiOpen();
             });
+            return;
+        }
+        // 目录体检/周报、书签问答脚本按需加载:点得比脚本下载快时先记一笔,加载完自动打开
+        if (act === 'navInsightsOpen' || act === 'navRagOpen') {
+            window[act === 'navRagOpen' ? '__navRagPending' : '__navInsightsPending'] = true;
+            if (typeof window.navLoadDeferred === 'function') window.navLoadDeferred();
         }
     });
 
@@ -1595,11 +1666,11 @@ $(function() {
             $panel.append($item);
         });
         const $clear = $('<button type="button" class="nav-history-clear">');
-        $clear.append('<i class="fas fa-broom"></i>清除所有历史');
+        $clear.append('<i class="fas fa-broom"></i>' + T('sites.history-clear-all', null, '清除所有历史'));
         $clear.on('click', function() {
             navLsSet(HISTORY_KEY, []);
             navHistoryClose();
-            showToast('搜索历史已清除');
+            showToast(T('sites.history-cleared', null, '搜索历史已清除'));
         });
         $panel.append($clear);
         $('#navWebSearch').append($panel);   // 搜索框已不是 input-group(2026-11-13 合并成单个 .nav-search)
@@ -1624,43 +1695,43 @@ $(function() {
     const SF_TPL = ''
         + '<div class="sf-form">'
         + '<div class="row g-2">'
-        + '<div class="col-12"><label class="form-label small mb-1">网址 <span class="text-danger">*</span></label>'
-        + '<div class="input-group input-group-sm"><input class="form-control form-control-sm f-url" maxlength="300" placeholder="dhl.com（自动加 https://）">'
-        + '<button type="button" class="btn btn-outline-secondary f-meta" title="抓取对方首页的标题、图标和简介"><i class="fas fa-wand-magic-sparkles me-1"></i>智能识别</button></div>'
+        + '<div class="col-12"><label class="form-label small mb-1">' + T('form.url', null, '网址') + ' <span class="text-danger">*</span></label>'
+        + '<div class="input-group input-group-sm"><input class="form-control form-control-sm f-url" maxlength="2048" placeholder="' + T('form.dhl-com-https-added-au', null, 'dhl.com（自动加 https://）') + '">'
+        + '<button type="button" class="btn btn-outline-secondary f-meta" title="' + T('gm.meta_title', null, '抓取对方首页的标题、图标和简介') + '"><i class="fas fa-wand-magic-sparkles me-1"></i>' + T('gm.auto_recognize', null, '智能识别') + '</button></div>'
         + '<div class="f-dup small mt-1"></div></div>'
-        + '<div class="col-7"><label class="form-label small mb-1">名称 <span class="text-danger">*</span></label>'
+        + '<div class="col-7"><label class="form-label small mb-1">' + T('form.name', null, '名称') + ' <span class="text-danger">*</span></label>'
         + '<div class="d-flex align-items-center gap-2">'
-        + '<button type="button" class="sf-icon-preview f-icon" title="点击更换图标"><img class="site-fav f-fav d-none" alt=""><span class="site-fav fav-letter f-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>'
-        + '<input class="form-control form-control-sm f-name" maxlength="100" placeholder="例如：DHL Express"></div></div>'
-        + '<div class="col-5"><label class="form-label small mb-1">简介 <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="按网址抓取对方网站的 meta description">抓取</button></label>'
-        + '<input class="form-control form-control-sm f-desc" maxlength="200" placeholder="一句话说明用途"></div>'
+        + '<button type="button" class="sf-icon-preview f-icon" title="' + T('gm.icon_change', null, '点击更换图标') + '"><img class="site-fav f-fav d-none" alt=""><span class="site-fav fav-letter f-fav-custom d-none"></span><span class="sf-icon-plus"><i class="fas fa-plus"></i></span></button>'
+        + '<input class="form-control form-control-sm f-name" maxlength="100" placeholder="' + T('form.e-g-dhl-express', null, '例如：DHL Express') + '"></div></div>'
+        + '<div class="col-5"><label class="form-label small mb-1">' + T('menu.description', null, '简介') + ' <button type="button" class="btn btn-link btn-sm p-0 f-fetch-desc" title="' + T('form.fetch-the-site-s-meta-', null, '按网址抓取对方网站的 meta description') + '">' + T('form.fetch', null, '抓取') + '</button></label>'
+        + '<input class="form-control form-control-sm f-desc" maxlength="200" placeholder="' + T('form.one-line-on-what-it-is', null, '一句话说明用途') + '"></div>'
         + '</div>'
         + '<div class="d-flex align-items-center gap-2 my-2 flex-wrap sf-ai-row">'
-        + '<button type="button" class="btn btn-sm btn-outline-primary f-ai" title="按名称/网址让 AI 推荐分类、标签和图标文字；分类只从库里现有清单里挑，实在不合适才建议新建"><i class="fas fa-robot me-1"></i>AI 推荐</button>'
-        + '<label class="form-check form-check-inline small text-muted mb-0" title="勾上才让 AI 一起给子网页、备用网址和官方国内版/国外版入口；它只给确定存在的地址，不确定就留空"><input class="form-check-input f-ai-links" type="checkbox"><span class="ms-1">顺带生成子页/备用/国内外入口</span></label>'
+        + '<button type="button" class="btn btn-sm btn-outline-primary f-ai" title="' + T('sites.ai-btn-title', null, '按名称/网址让 AI 推荐分类、标签和图标文字；分类只从库里现有清单里挑，实在不合适才建议新建') + '"><i class="fas fa-robot me-1"></i>' + T('gm.ai_suggest', null, 'AI 推荐') + '</button>'
+        + '<label class="form-check form-check-inline small text-muted mb-0" title="' + T('gm.ai_links_title', null, '勾上才让 AI 一起给子网页、备用网址和官方国内版/国外版入口；它只给确定存在的地址，不确定就留空') + '"><input class="form-check-input f-ai-links" type="checkbox"><span class="ms-1">' + T('gm.ai_links_label', null, '顺带生成子页/备用/国内外入口') + '</span></label>'
         + '<span class="small text-muted f-status"></span></div>'
         + '<div class="f-moved small mb-2"></div>'
         + '<div class="row g-2 mb-2">'
-        + '<div class="col-4"><label class="form-label small mb-1">大类</label><input class="form-control form-control-sm f-cat" maxlength="50" list="navCategoryList" placeholder="输入新名称即新建"></div>'
-        + '<div class="col-4"><label class="form-label small mb-1">二级分类 <span class="text-muted">（可空）</span></label><input class="form-control form-control-sm f-subcat" maxlength="50" placeholder="如：视频"></div>'
-        + '<div class="col-4"><label class="form-label small mb-1">三级 <span class="text-muted">（可选）</span></label><input class="form-control form-control-sm f-subcat2" maxlength="50" placeholder="如：图生视频"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">' + T('menu.category', null, '大类') + '</label><input class="form-control form-control-sm f-cat" maxlength="50" list="navCategoryList" placeholder="' + T('form.type-a-new-name-to-cre', null, '输入新名称即新建') + '"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">' + T('form.subcategory', null, '二级分类') + ' <span class="text-muted">（' + T('fai.placeholder-sub', null, '可空') + '）</span></label><input class="form-control form-control-sm f-subcat" maxlength="50" placeholder="' + T('form.e-g-video', null, '如：视频') + '"></div>'
+        + '<div class="col-4"><label class="form-label small mb-1">' + T('form.level-3', null, '三级') + ' <span class="text-muted">' + T('form.optional', null, '（可选）') + '</span></label><input class="form-control form-control-sm f-subcat2" maxlength="50" placeholder="' + T('form.e-g-image-to-video', null, '如：图生视频') + '"></div>'
         + '</div>'
         /* 标签与备注同一行(2026-12-05):备注不额外占一行,弹窗默认高度与访客端保持一致。
            备注仅主人可见,不进游客快照。 */
         + '<div class="row g-2 mb-2">'
-        + '<div class="col-7"><label class="form-label small mb-1">标签 <span class="text-muted">（可选，逗号分隔，最多 8 个）</span></label><input class="form-control form-control-sm f-tags" maxlength="120" placeholder=\"如：免费，常用，推理\"></div>'
-        + '<div class="col-5"><label class="form-label small mb-1">备注 <span class="text-muted">（仅自己可见）</span></label><input class="form-control form-control-sm f-note" maxlength="200" placeholder="如：3 个号，主号 Plus 到 12/20"></div>'
+        + '<div class="col-7"><label class="form-label small mb-1">' + T('form.tags', null, '标签') + ' <span class="text-muted">' + T('form.optional-comma-separat-2', null, '（可选，逗号分隔，最多 8 个）') + '</span></label><input class="form-control form-control-sm f-tags" maxlength="120" placeholder=\"' + T('form.e-g-free-common-reason', null, '如：免费，常用，推理') + '\"></div>'
+        + '<div class="col-5"><label class="form-label small mb-1">' + T('menu.note', null, '备注') + ' <span class="text-muted">' + T('form.visible-only-to-you', null, '（仅自己可见）') + '</span></label><input class="form-control form-control-sm f-note" maxlength="200" placeholder="' + T('form.e-g-3-accounts-main-pl', null, '如：3 个号，主号 Plus 到 12/20') + '"></div>'
         + '</div>'
         /* 高级选项折叠(2026-11-18):子网页/备用网址低频,首屏只留 名称/网址/分类/简介/标签,
            降低「打开弹窗就被一堆字段吓退」的摩擦;编辑已有子页/备用时自动展开 */
-        + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>高级选项（子网页 / 备用网址）</button>'
+        + '<button type="button" class="btn btn-sm btn-link p-0 mb-1 f-adv-toggle" aria-expanded="false"><i class="fas fa-chevron-down me-1"></i>' + T('form.advanced-sub-pages-alt', null, '高级选项（子网页 / 备用网址）') + '</button>'
         + '<div class="collapse f-adv mb-1">'
-        + '<label class="form-label small mb-1">子网页 / 子站点 <span class="text-muted">(可选,点卡片底部的「子页/备用」胶囊选择；每行可填标签，同标签自动分 Tab)</span></label>'
+        + '<label class="form-label small mb-1">' + T('form.sub-pages-sub-sites', null, '子网页 / 子站点') + ' <span class="text-muted">' + T('gm.children_note', null, '（可选，点卡片底部的「子页 / 备用」胶囊选择；每行可填标签，同标签自动分 Tab）') + '</span></label>'
         + '<div class="f-subrows"></div>'
-        + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addsub"><i class="fas fa-plus me-1"></i>添加子页</button>'
-        + '<label class="form-label small mb-1 mt-2 d-block">备用网址 / 镜像 <span class="text-muted">(可选,同一站点的资源站/备份/新域名/国内版/国外版等,点胶囊选择；同标签自动分 Tab)</span></label>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addsub"><i class="fas fa-plus me-1"></i>' + T('form.add-sub-page', null, '添加子页') + '</button>'
+        + '<label class="form-label small mb-1 mt-2 d-block">' + T('form.alternate-urls-mirrors', null, '备用网址 / 镜像') + ' <span class="text-muted">' + T('gm.alts_note', null, '（可选，同一站点的资源站 / 备份 / 新域名 / 国内版 / 国外版等，点胶囊选择；同标签自动分 Tab）') + '</span></label>'
         + '<div class="f-altrows"></div>'
-        + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addalt"><i class="fas fa-plus me-1"></i>添加备用网址</button>'
+        + '<button type="button" class="btn btn-sm btn-outline-secondary mt-1 f-addalt"><i class="fas fa-plus me-1"></i>' + T('form.add-alternate-url', null, '添加备用网址') + '</button>'
         + '</div>'
         + '<datalist class="f-subcat-list"></datalist>'
         + '<datalist class="f-subcat2-list"></datalist>'
@@ -1671,7 +1742,7 @@ $(function() {
         return $('<li class="nav-item" role="presentation">'
             + '<button class="nav-link py-1 px-2 d-flex align-items-center gap-1" type="button" role="tab">'
             + '<span class="sf-label text-nowrap"></span>'
-            + '<span class="sf-x text-muted" style="cursor:pointer;padding:0 2px" title="关闭此表单">×</span>'
+            + '<span class="sf-x text-muted" style="cursor:pointer;padding:0 2px" title="' + T('form.close-this-form', null, '关闭此表单') + '">×</span>'
             + '</button></li>')
             .find('button').attr({'data-bs-toggle': 'tab', 'data-bs-target': '#' + id, 'id': id + '-btn'}).end()
             .find('.sf-label').text(label).end();
@@ -1717,36 +1788,31 @@ $(function() {
         const $form = $(this).closest('.sf-form');
         const url = ($form.find('.f-url').val() || '').trim();
         const $btn = $(this).prop('disabled', true);
-        if (!url) { showToast('先填写网址'); $btn.prop('disabled', false); return; }
+        if (!url) { showToast(T('form.fill-in-the-url-first', null, '先填写网址')); $btn.prop('disabled', false); return; }
         $.ajax({
             url: '/api/nav/fetch-meta/', type: 'POST', contentType: 'application/json', timeout: 20000,
             data: JSON.stringify({url: url}), beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf())
         }).done(function(res) {
             if (res && res.description) {
                 $form.find('.f-desc').val(res.description);
-                showToast('已填入简介');
+                showToast(T('form.description-filled', null, '已填入简介'));
             } else {
-                showToast((res && res.message) || '没抓到简介,可手动填写');
+                showToast((res && res.message) || T('sites.desc-not-found', null, '没抓到简介,可手动填写'));
             }
-        }).fail(function() { showToast('抓取失败,可手动填写'); })
+        }).fail(function() { showToast(T('form.fetch-failed-fill-it-i', null, '抓取失败，可手动填写')); })
           .always(function() { $btn.prop('disabled', false); });
     });
     // 手改二级分类时,三级候选跟着换
     $(document).on('input change', '.sf-form .f-subcat', function() {
         sfRefreshSubcats($(this).closest('.sf-form'));
     });
-    // 表单区的动态文案(站点 1 / 最多 N 个表单)不在词条表的纯文本替换范围内,这里按当前语言现取
-    function sfI18n(zh) {
-        return (window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en')
-            ? ((NavI18n.dict && NavI18n.dict[zh]) || zh) : zh;
-    }
     function sfAddForm(prefill) {
         if ($('#siteFormPanes .tab-pane').length >= SF_MAX) {
-            showToast(sfI18n('最多') + ' ' + SF_MAX + ' ' + sfI18n('个表单'));
+            showToast(T('sites.max-forms', { n: SF_MAX }, '最多 {n} 个表单'));
             return null;
         }
         const id = 'sfPane-' + (++sfSeq);
-        const $btn = sfTabButton(id, sfI18n('站点') + ' ' + sfSeq);
+        const $btn = sfTabButton(id, T('gm.tab_index', { n: sfSeq }, '站点 {n}'));
         $('#siteFormTabs').append($btn);
         const $pane = $('<div class="tab-pane fade" id="' + id + '" role="tabpanel">').append(SF_TPL);
         // 未配置 AI 时单站「AI 推荐」静默隐藏(2026-12-18):不把增强触点变成报错打扰
@@ -1807,7 +1873,7 @@ $(function() {
     $('#siteFormTabs').on('click', '.sf-x', function(e) {
         e.preventDefault();
         e.stopPropagation();
-        if ($('#siteFormPanes .tab-pane').length <= 1) { showToast('至少保留一个表单'); return; }
+        if ($('#siteFormPanes .tab-pane').length <= 1) { showToast(T('gm.keep_one', null, '至少保留一个表单')); return; }
         const target = $(this).closest('button').attr('data-bs-target');
         const wasActive = $(this).closest('button').hasClass('active');
         $(this).closest('li').remove();
@@ -1817,12 +1883,12 @@ $(function() {
 
     // 子网页行(按表单作用域)
     function sfAddSubRow($rows, name, url, tag) {
-        if ($rows.children().length >= 30) { showToast('子网页最多 30 条'); return; }
+        if ($rows.children().length >= 30) { showToast(T('sites.sub-max-30', null, '子网页最多 30 条')); return; }
         $('<div class="sub-row input-group input-group-sm mb-1">'
-        + '<input class="form-control sub-name" maxlength="100" placeholder="名称,如 联系页">'
-        + '<input class="form-control sub-url" maxlength="300" placeholder="https://example.com/contact">'
-        + '<input class="form-control sub-row-tag" maxlength="20" placeholder="标签（可选）" title="自定义标签：相同标签会在子页弹窗里分到同一个 Tab">'
-        + '<button class="btn btn-outline-secondary sub-del-row" type="button" title="移除"><i class="fas fa-times"></i></button>'
+        + '<input class="form-control sub-name" maxlength="100" placeholder="' + T('sites.sub-name-placeholder', null, '名称,如 联系页') + '">'
+        + '<input class="form-control sub-url" maxlength="2048" placeholder="https://example.com/contact">'
+        + '<input class="form-control sub-row-tag" maxlength="20" placeholder="' + T('gm.link_tag_ph', null, '标签（可选）') + '" title="' + T('gm.link_tag_title', null, '自定义标签: 相同标签会在子页弹窗里分到同一个 Tab') + '">'
+        + '<button class="btn btn-outline-secondary sub-del-row" type="button" title="' + T('sites.remove-row', null, '移除') + '"><i class="fas fa-times"></i></button>'
         + '</div>').appendTo($rows)
           .find('.sub-name').val(name || '').end()
           .find('.sub-url').val(url || '').end()
@@ -1867,7 +1933,7 @@ $(function() {
         var notes = [];
         var $cat = $form.find('.f-cat');
         if (sug.category && (!auto || !($cat.val() || '').trim())) {
-            $cat.val(sug.category).trigger('input'); notes.push('分类');
+            $cat.val(sug.category).trigger('input'); notes.push(T('menu.categories', null, '分类'));
         }
         if (sug.subcat && (!auto || !($form.find('.f-subcat').val() || '').trim())) {
             $form.find('.f-subcat').val(sug.subcat);
@@ -1882,7 +1948,7 @@ $(function() {
             if (!auto || !cur.length) {
                 var merged = cur.concat(sug.tags.filter(function(t) { return cur.indexOf(t) < 0; })).slice(0, 8);
                 $form.find('.f-tags').val(merged.join(','));
-                notes.push('标签');
+                notes.push(T('form.tags', null, '标签'));
             }
         }
         if (sug.description) {
@@ -1892,7 +1958,7 @@ $(function() {
             if (!curDesc || curDesc === ($form.data('metaDesc') || '')) {
                 $desc.val(String(sug.description).slice(0, 200));
                 $form.data('metaDesc', $desc.val());
-                notes.push('简介');
+                notes.push(T('menu.description', null, '简介'));
             }
         }
         var hasPrefIcon = !!$form.data('iconPick') || !$form.find('.f-fav').hasClass('d-none');
@@ -1902,7 +1968,7 @@ $(function() {
             $form.find('.f-fav-custom').removeClass('d-none').text(sug.icon_text)
                 .css({ background: color, '--fav-fs': '10px' });
             $form.find('.f-fav').addClass('d-none');
-            notes.push('图标 ' + sug.icon_text);
+            notes.push(T('gm.note_icon', { text: sug.icon_text }, '图标 {text}'));
         }
         if (!auto && sug.subs && sug.subs.length) {
             $form.find('.f-subrows').empty();
@@ -1910,7 +1976,7 @@ $(function() {
             $form.find('.f-adv').addClass('show');
             $form.find('.f-adv-toggle').attr('aria-expanded', true)
                 .find('i').removeClass('fa-chevron-down').addClass('fa-chevron-up');
-            notes.push('子网页 ' + sug.subs.length);
+            notes.push(T('gm.note_child', { n: sug.subs.length }, '子网页 {n}'));
         }
         if (sug.alts && sug.alts.length) {
             var addedAlts = 0;
@@ -1923,11 +1989,11 @@ $(function() {
                 $form.find('.f-adv').addClass('show');
                 $form.find('.f-adv-toggle').attr('aria-expanded', true)
                     .find('i').removeClass('fa-chevron-down').addClass('fa-chevron-up');
-                notes.push('入口/备用 ' + addedAlts);
+                notes.push(T('gm.note_alt', { n: addedAlts }, '入口/备用 {n}'));
             }
         }
-        var extra = sug.new_category ? '（AI 建议新建大类：' + sug.category + '）' : '';
-        $form.find('.f-status').text('AI 已填：' + (notes.join(' / ') || '无') + extra);
+        var extra = sug.new_category ? T('sites.ai-new-category', { cat: sug.category }, '（AI 建议新建大类：{cat}）') : '';
+        $form.find('.f-status').text(T('gm.ai_filled', null, 'AI 已填：') + (notes.join(' / ') || T('tip.none', null, '无')) + extra);
         return notes;
     }
     function runAiSuggest($form, opts) {
@@ -1937,7 +2003,7 @@ $(function() {
         var url = ($form.find('.f-url').val() || '').trim();
         var desc = ($form.find('.f-desc').val() || '').trim();
         if (!name && !url) {
-            if (!auto) showToast('先填名称或网址');
+            if (!auto) showToast(T('gm.need_name_url', null, '先填名称或网址'));
             return;
         }
         // 同一个表单 + 同一个网址的自动推荐只触发一次（失焦 + 手动点按钮不重复轰炸）
@@ -1945,30 +2011,32 @@ $(function() {
         if (url) $form.data('aiAutoUrl', url);
         $btn.prop('disabled', true);
         var wantLinks = !auto && $form.find('.f-ai-links').prop('checked');
-        $form.find('.f-status').text(auto ? 'AI 自动推荐中…' : 'AI 推荐中…');
+        if (auto) $form.data('aiAutoBusy', true);
+        $form.find('.f-status').text(auto ? T('gm.ai_auto_loading', null, 'AI 自动推荐中…') : T('gm.ai_loading', null, 'AI 推荐中…'));
         $.ajax({
-            url: '/api/nav/ai/suggest/', type: 'POST', contentType: 'application/json', timeout: 120000,
+            url: '/api/nav/ai/suggest/', type: 'POST', contentType: 'application/json', timeout: 50000,
             data: JSON.stringify({ name: name, url: url, description: desc,
                                    want_subs: wantLinks, want_alts: wantLinks }),
             beforeSend: function(xhr) { xhr.setRequestHeader('X-CSRFToken', csrf()); }
         }).done(function(res) {
             var sug = res && res.suggestion;
             if (!sug) {
-                if (!auto) { $form.find('.f-status').text(''); showToast('AI 没给出建议'); }
+                if (!auto) { $form.find('.f-status').text(''); showToast(T('gm.ai_no_suggest', null, 'AI 没给出建议')); }
                 return;
             }
-            if (auto) $form.data('aiAutoDone', url);
+            if (auto) { $form.data('aiAutoDone', url); $form.data('aiAutoBusy', false); }
             applyAiSuggestion($form, sug, auto);
         }).fail(function(xhr) {
             if (auto) {
-                if ($form.find('.f-status').text().indexOf('AI 自动推荐中') === 0) {
+                if ($form.data('aiAutoBusy')) {
                     $form.find('.f-status').text('');
+                    $form.data('aiAutoBusy', false);
                 }
                 return;
             }
             var b = (xhr && xhr.responseJSON) || {};
-            if (b.code === 'ai_not_configured') showToast('还没配置 AI 接口：到 设置 → AI 工具 里填地址与密钥');
-            else showToast(b.message || 'AI 推荐失败');
+            if (b.code === 'ai_not_configured') showToast(T('sites.ai-not-configured', null, '还没配置 AI 接口：到 设置 → AI 工具 里填地址与密钥'));
+            else showToast(b.message || T('gm.ai_failed', null, 'AI 推荐失败'));
             $form.find('.f-status').text('');
         }).always(function() { $btn.prop('disabled', false); });
     }
@@ -2012,7 +2080,7 @@ $(function() {
         $form.data('metaSeq', metaSeq);
         if (oldMetaXhr && typeof oldMetaXhr.abort === 'function') { try { oldMetaXhr.abort(); } catch (e) {} }
         $form.data('metaPendingUrl', url);
-        $form.find('.f-status').text('识别中...');
+        $form.find('.f-status').text(T('sites.recognizing', null, '识别中...'));
         const metaXhr = $.ajax({
             url: NAV_SITE_URLS.fetchMeta, type: 'POST', contentType: 'application/json',
             data: JSON.stringify({url: url}), timeout: 15000,
@@ -2031,27 +2099,27 @@ $(function() {
                     $desc.val(data.description.slice(0, 200));
                     $form.data('metaDesc', $desc.val());
                 }
-                $form.find('.f-status').text((data.title || data.favicon || data.description) ? '已识别,可修改' : '页面没解析到标题/图标/简介');
+                $form.find('.f-status').text((data.title || data.favicon || data.description) ? T('sites.recognized-editable', null, '已识别,可修改') : T('sites.meta-missing', null, '页面没解析到标题/图标/简介'));
                 // 自动 AI 推荐（仅新建站点）：抓完标题/图标/简介后顺手补分类与浓缩简介
                 maybeAutoAiSuggest($form);
                 if ($form.data('aiAutoUrl') === url && $form.data('aiAutoDone') === url) {
-                    $form.find('.f-status').text('AI 已填建议，可修改');   // 第二次识别同 URL 不再请求 AI，但别把已填状态冲掉
+                    $form.find('.f-status').text(T('sites.ai-filled-editable', null, 'AI 已填建议，可修改'));   // 第二次识别同 URL 不再请求 AI，但别把已填状态冲掉
                 }
                 const $mv = $form.find('.f-moved').empty();
                 const moved = data.moved || [];
                 if (moved.length) {
                     $mv.append($('<div class="text-warning-emphasis fw-semibold">')
-                        .text(moved.length > 1 ? `页面内容指向 ${moved.length} 个可能的新地址,请逐个确认:` : '页面可能已迁移,新地址:'));
+                        .text(moved.length > 1 ? T('sites.moved-n-addresses', { n: moved.length }, '页面内容指向 {n} 个可能的新地址,请逐个确认:') : T('sites.moved-maybe', null, '页面可能已迁移,新地址:')));
                     moved.forEach(function(c) {
                         const $line = $('<div class="d-flex align-items-center gap-2 flex-wrap">');
                         const reasonLabel = (typeof LT_REASON_LABELS !== 'undefined' && LT_REASON_LABELS[c.reason]) || c.reason || '';
                         $('<a target="_blank" rel="noopener noreferrer">').attr('href', c.url)
                             .text(c.url + '(' + reasonLabel + ')').appendTo($line);
-                        $('<button class="btn btn-sm btn-outline-primary py-0 px-1" type="button">').text('加入备用')
+                        $('<button class="btn btn-sm btn-outline-primary py-0 px-1" type="button">').text(T('lt.add-alt', null, '加入备用'))
                             .on('click', function() {
-                                if (sfAltHas($form, c.url)) { showToast('该网址已在备用/主站中'); return; }
-                                sfAddSubRow($form.find('.f-altrows'), '迁移检测', c.url);
-                                showToast('已加入备用网址,保存后生效');
+                                if (sfAltHas($form, c.url)) { showToast(T('sites.already-alt', null, '该网址已在备用/主站中')); return; }
+                                sfAddSubRow($form.find('.f-altrows'), T('sites.migrate-check', null, '迁移检测'), c.url);
+                                showToast(T('sites.alt-added', null, '已加入备用网址,保存后生效'));
                             }).appendTo($line);
                         $mv.append($line);
                     });
@@ -2064,8 +2132,8 @@ $(function() {
                 $form.removeData('meta');
                 $form.find('.f-moved').empty();
                 $form.find('.f-status').text(textStatus === 'timeout'
-                    ? '识别超时,可手动填写'
-                    : ((xhr.responseJSON && xhr.responseJSON.message) || '识别失败,可手动填写'));
+                    ? T('sites.recognize-timeout', null, '识别超时,可手动填写')
+                    : ((xhr.responseJSON && xhr.responseJSON.message) || T('gm.recognize_failed_manual', null, '识别失败，可手动填写')));
                 maybeAutoAiSuggest($form);
             }
         });
@@ -2091,15 +2159,15 @@ $(function() {
             if (res && res.exists) {
                 const path = (res.category || '') + (res.subcat ? ' / ' + res.subcat : '');
                 $out.addClass('text-danger').text(
-                    '已在导航「' + (path || '未分类') + '」：' + (res.name || '')
-                    + (res.archived ? '（休眠中）' : ''));
+                    T('sites.dup-in-nav', { path: path || T('order.uncategorized', null, '未分类'), name: res.name || '' }, '已在导航「{path}」：{name}')
+                    + (res.archived ? T('sites.dormant', null, '（休眠中）') : ''));
             } else {
                 $out.removeClass('text-danger').text('');
             }
         }).fail(function(xhr, textStatus) {
             if ($form.data('dupSeq') !== seq) return;
             $form.removeData('dupXhr');
-            if (textStatus === 'timeout') $out.removeClass('text-danger').text('查重超时，保存时仍会校验');
+            if (textStatus === 'timeout') $out.removeClass('text-danger').text(T('sites.dup-check-timeout', null, '查重超时，保存时仍会校验'));
         });
         $form.data('dupXhr', dupXhr);
     }
@@ -2136,7 +2204,7 @@ $(function() {
         let host = '';
         try { host = new URL(/^https?:\/\//i.test(raw) ? raw : 'https://' + raw).hostname; } catch (e) { host = ''; }
         const $row = $('#ipOnlineRow').empty();
-        if (!host) { $row.html('<span class="small text-muted">先填网址</span>'); return; }
+        if (!host) { $row.html('<span class="small text-muted">' + T('form.fill-in-the-url-first', null, '先填写网址') + '</span>'); return; }
         [['favicon.im', 'https://favicon.im/' + host], ['Google s2', 'https://www.googleapis.com/s2/favicons?domain=' + host + '&sz=64']].forEach(function(pair) {
             const $b = $('<button type="button" class="ip-online btn" title="' + pair[0] + '">').append($('<img alt="">').attr('src', pair[1]));
             if (ipCtx.url === pair[1]) $b.addClass('active');
@@ -2208,7 +2276,7 @@ $(function() {
     $('#ipFile').on('change', function() {
         const f = this.files && this.files[0];
         if (!f || !ipCtx) return;
-        $('#ipLocalStatus').text('上传中…');
+        $('#ipLocalStatus').text(T('sites.uploading', null, '上传中…'));
         const fd = new FormData();
         fd.append('file', f);
         $.ajax({
@@ -2217,11 +2285,11 @@ $(function() {
             success: function(d) {
                 if (d.status === 'ok') {
                     ipCtx.url = d.url;
-                    $('#ipLocalStatus').text('已上传,预览见上方');
+                    $('#ipLocalStatus').text(T('sites.uploaded-preview', null, '已上传,预览见上方'));
                     ipShowPreview();
-                } else { $('#ipLocalStatus').text(d.message || '上传失败'); }
+                } else { $('#ipLocalStatus').text(d.message || T('sites.upload-failed', null, '上传失败')); }
             },
-            error: function(xhr) { $('#ipLocalStatus').text((xhr.responseJSON && xhr.responseJSON.message) || '上传失败'); }
+            error: function(xhr) { $('#ipLocalStatus').text((xhr.responseJSON && xhr.responseJSON.message) || T('sites.upload-failed', null, '上传失败')); }
         });
     });
     $('#ipOk').on('click', function() {
@@ -2231,7 +2299,7 @@ $(function() {
             if (ipCtx.mode === 'text') {
                 pick = { mode: 'text', text: ipCtx.text || 'Go', color: ipCtx.color, size: ipCtx.size };
             } else {
-                if (!ipCtx.url) { showToast('先点选一个图标'); return; }
+                if (!ipCtx.url) { showToast(T('sites.pick-icon-first', null, '先点选一个图标')); return; }
                 pick = { mode: 'url', url: ipCtx.url };
             }
             const cb = ipExternal;
@@ -2247,7 +2315,7 @@ $(function() {
                 .css({ background: ipCtx.color, '--fav-fs': '10px' });
             ipCtx.$form.find('.f-fav').addClass('d-none');
         } else {
-            if (!ipCtx.url) { showToast('先点选一个图标'); return; }
+            if (!ipCtx.url) { showToast(T('sites.pick-icon-first', null, '先点选一个图标')); return; }
             ipCtx.$form.data('iconPick', { mode: 'url', url: ipCtx.url });
             ipCtx.$form.find('.f-fav').attr('src', ipCtx.url).removeClass('d-none');
             ipCtx.$form.find('.f-fav-custom').addClass('d-none');
@@ -2322,8 +2390,8 @@ $(function() {
             if ($f.length) { $f.find('.f-cat').val(navPendingCat); sfRefreshSubcats($f); }
             navPendingCat = '';
         }
-        $('#addSiteModalTitle').text('添加站点');
-        $('#addSiteSubmit').text('保存');
+        $('#addSiteModalTitle').text(T('card.add-site', null, '添加站点'));
+        $('#addSiteSubmit').text(T('card.save', null, '保存'));
     });
     $('#addSiteModal').on('hidden.bs.modal', function() { editingId = null; editLock = false; });
     // 兜底:万一 show 阶段 sfAddForm 没跑成(脚本半途报错/缓存了旧版),弹窗打开后是空白的。
@@ -2333,7 +2401,7 @@ $(function() {
         try {
             sfAddForm();
         } catch (err) {
-            $('#addFormError').text('表单初始化失败:' + (err && err.message ? err.message : err));
+            $('#addFormError').text(T('sites.form-init-failed', { err: (err && err.message ? err.message : err) }, '表单初始化失败: {err}'));
         }
     });
 
@@ -2384,21 +2452,21 @@ $(function() {
         const order = $('#catOrderList li').map(function() {
             return { name: String($(this).data('cat')), hidden: $(this).hasClass('cat-hidden') };
         }).get();
-        if (!order.length) { showToast('分类列表未就绪,刷新后再试'); return; }
+        if (!order.length) { showToast(T('sites.cat-list-not-ready', null, '分类列表未就绪,刷新后再试')); return; }
         $.ajax({
             url: navCfgUrls().categoryOrder, type: 'POST', contentType: 'application/json', timeout: 15000,
             data: JSON.stringify({ order: order }),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function (res) {
                 if (res && res.status && res.status !== 'ok') {
-                    showToast((res && res.message) || '操作失败,请重试');
+                    showToast((res && res.message) || T('tip.action-failed-please-r', null, '操作失败,请重试'));
                     return;
                 }
                 // 2026-12-13:排序/隐藏成功后就地重排,不再整页刷新
                 if (!navApplyCategoryOrder(order)) { location.reload(); return; }
-                showToast(delT('已保存分类顺序', 'Category order saved'));
+                showToast(T('sites.cat-order-saved', null, '已保存分类顺序'));
             },
-            error: () => showToast('操作失败,请重试')
+            error: () => showToast(T('tip.action-failed-please-r', null, '操作失败,请重试'))
         });
     }
 
@@ -2414,14 +2482,14 @@ $(function() {
         }).length) {
             const $li = $('<li class="d-flex align-items-center justify-content-between gap-2 py-1"></li>').attr('data-cat', name);
             const $left = $('<span class="d-flex align-items-center gap-1 min-w-0"></span>');
-            $('<span class="cat-order-handle" aria-hidden="true" title="拖拽排序"><i class="fas fa-grip-vertical"></i></span>').appendTo($left);
+            $('<span class="cat-order-handle" aria-hidden="true" title="' + T('order.drag-sort', null, '拖拽排序') + '"><i class="fas fa-grip-vertical"></i></span>').appendTo($left);
             $('<span class="small text-truncate"></span>').text(name).appendTo($left);
             const $ops = $('<span class="d-flex gap-1 flex-shrink-0"></span>');
-            $('<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle" title="显示/隐藏"></button>')
-                .attr('aria-label', '显示或隐藏 ' + name)
+            $('<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-toggle" title="' + T('order.show-hide', null, '显示 / 隐藏') + '"></button>')
+                .attr('aria-label', T('order.toggle-aria', { name: name }, '显示或隐藏 {name}'))
                 .append('<i class="fas fa-eye"></i>').appendTo($ops);
-            $('<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="重命名分类"></button>')
-                .attr('aria-label', '重命名分类 ' + name)
+            $('<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 cat-rename" title="' + T('menu.rename-category', null, '重命名分类') + '"></button>')
+                .attr('aria-label', T('order.rename-aria', { name: name }, '重命名分类 {name}'))
                 .append('<i class="fas fa-pen"></i>').appendTo($ops);
             $li.append($left).append($ops).appendTo($list);
             $li.attr('draggable', 'true');
@@ -2461,8 +2529,8 @@ $(function() {
         function countLabel(item) {
             const count = Number(item.count) || 0;
             const total = Number(item.total) || 0;
-            let txt = count + ' 个站点';
-            if (total > count) txt += '（含休眠 ' + (total - count) + '）';
+            let txt = T('sites.sites-n', { n: count }, '{n} 个站点');
+            if (total > count) txt += T('sites.dormant-n', { n: total - count }, '（含休眠 {n}）');
             return txt;
         }
         function request(url, payload) {
@@ -2486,7 +2554,7 @@ $(function() {
         function render() {
             const $root = $('#navCatMgrTree');
             if (!tree.length) {
-                $root.html('<div class="text-muted small py-3 text-center">还没有分类，先新建一个一级分类。</div>');
+                $root.html('<div class="text-muted small py-3 text-center">' + T('sites.no-cat-yet', null, '还没有分类，先新建一个一级分类。') + '</div>');
                 $('#navCatMgrHint').text('');
                 return;
             }
@@ -2498,33 +2566,33 @@ $(function() {
                     (sub.children || []).forEach(function (kid) {
                         kidsHtml += '<div class="nav-cat-mgr-row lv3" data-level="3" data-cat="' + esc(cat.name) + '" data-parent="' + esc(sub.name) + '" data-name="' + esc(kid.name) + '">'
                             + '<div class="nav-cat-mgr-main"><i class="fas fa-chevron-right text-muted me-1"></i><span class="nav-cat-mgr-name">' + esc(kid.name) + '</span><span class="nav-cat-mgr-count">' + countLabel(kid) + '</span></div>'
-                            + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">改名</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">删除</button></div></div>';
+                            + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">' + T('sites.rename', null, '改名') + '</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">' + T('card.delete', null, '删除') + '</button></div></div>';
                     });
                     subsHtml += '<div class="nav-cat-mgr-sub">'
                         + '<div class="nav-cat-mgr-row lv2" data-level="2" data-cat="' + esc(cat.name) + '" data-parent="' + esc(sub.name) + '" data-name="' + esc(sub.name) + '">'
                         + '<div class="nav-cat-mgr-main"><i class="fas fa-folder text-muted me-1"></i><span class="nav-cat-mgr-name">' + esc(sub.name) + '</span><span class="nav-cat-mgr-count">' + countLabel(sub) + '</span></div>'
-                        + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="add-level3">+ 三级</button><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">改名</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">删除</button></div></div>'
+                        + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="add-level3">' + T('sites.add-level3', null, '+ 三级') + '</button><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">' + T('sites.rename', null, '改名') + '</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">' + T('card.delete', null, '删除') + '</button></div></div>'
                         + (kidsHtml ? '<div class="nav-cat-mgr-children">' + kidsHtml + '</div>' : '')
                         + '</div>';
                 });
                 html += '<div class="nav-cat-mgr-cat" data-cat="' + esc(cat.name) + '">'
                     + '<div class="nav-cat-mgr-row lv1" data-level="1" data-cat="' + esc(cat.name) + '" data-name="' + esc(cat.name) + '">'
                     + '<div class="nav-cat-mgr-main"><span class="fw-semibold"><i class="fas fa-layer-group me-1 text-muted"></i>' + esc(cat.name) + '</span>'
-                    + (cat.hidden ? '<span class="badge text-bg-secondary">已隐藏</span>' : '')
+                    + (cat.hidden ? '<span class="badge text-bg-secondary">' + T('sites.hidden', null, '已隐藏') + '</span>' : '')
                     + '<span class="nav-cat-mgr-count">' + countLabel(cat) + '</span></div>'
-                    + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-mgr-act="add-level2">+ 二级</button><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">改名</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">删除</button></div>'
+                    + '<div class="nav-cat-mgr-ops"><button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-mgr-act="add-level2">' + T('sites.add-level2', null, '+ 二级') + '</button><button type="button" class="btn btn-sm btn-link p-0" data-mgr-act="rename">' + T('sites.rename', null, '改名') + '</button><button type="button" class="btn btn-sm btn-link p-0 text-danger" data-mgr-act="delete">' + T('card.delete', null, '删除') + '</button></div>'
                     + '</div>'
-                    + (subsHtml ? '<div class="nav-cat-mgr-children">' + subsHtml + '</div>' : '<div class="small text-muted ps-3 pb-2">暂无二级分类</div>')
+                    + (subsHtml ? '<div class="nav-cat-mgr-children">' + subsHtml + '</div>' : '<div class="small text-muted ps-3 pb-2">' + T('sites.no-subcat', null, '暂无二级分类') + '</div>')
                     + '</div>';
             });
             $root.html(html);
-            $('#navCatMgrHint').text('共 ' + tree.length + ' 个一级分类');
+            $('#navCatMgrHint').text(T('sites.level1-count', { n: tree.length }, '共 {n} 个一级分类'));
         }
         function reload() {
             const url = NAV_SITE_URLS.categoryTree;
             if (!url) return Promise.resolve();
             const $root = $('#navCatMgrTree');
-            if (!$root.children().length) $root.html('<div class="text-muted small py-3 text-center">正在读取分类…</div>');
+            if (!$root.children().length) $root.html('<div class="text-muted small py-3 text-center">' + T('nav.cat_reading', null, '正在读取分类…') + '</div>');
             const seq = reloadSeq += 1;   // 只认最后一次请求:快速重开/连续增删时,慢回来的旧树不能盖掉新树(2026-12-27)
             return new Promise(function (resolve) {
                 $.ajax({url: url, dataType: 'json', timeout: 15000}).done(function (res) {
@@ -2534,7 +2602,7 @@ $(function() {
                     resolve();
                 }).fail(function () {
                     if (seq !== reloadSeq) { resolve(); return; }
-                    $root.html('<div class="text-danger small py-3 text-center">分类读取失败，请重试</div>');
+                    $root.html('<div class="text-danger small py-3 text-center">' + T('sites.cat-read-failed', null, '分类读取失败，请重试') + '</div>');
                     resolve();
                 });
             });
@@ -2548,34 +2616,35 @@ $(function() {
         }
         function createLevel1(rawName) {
             const name = String(rawName || '').trim();
-            if (!name) { showToast('请输入分类名称'); return Promise.resolve(false); }
+            if (!name) { showToast(T('sites.enter-cat-name', null, '请输入分类名称')); return Promise.resolve(false); }
             return request(NAV_SITE_URLS.categoryCreate, { level: 1, name: name }).then(function () {
                 navEnsureCategoryBlock(name, 0);
                 navSyncCatSettingsAdd(name);
                 navCatSubsAdd(name);
-                showToast('已创建一级分类「' + name + '」');
+                showToast(T('sites.cat-created-l1', { name: name }, '已创建一级分类「{name}」'));
                 return reload().then(function () { return true; });
-            }).catch(function (err) { showToast(err.message || '创建失败'); return false; });
+            }).catch(function (err) { showToast(err.message || T('sites.create-failed', null, '创建失败')); return false; });
         }
         function createSub(level, category, parent, rawName) {
             const name = String(rawName || '').trim();
-            if (!name) { showToast('请输入分类名称'); return Promise.resolve(false); }
+            if (!name) { showToast(T('sites.enter-cat-name', null, '请输入分类名称')); return Promise.resolve(false); }
             return request(NAV_SITE_URLS.categoryCreate, {
                 level: level, category: category, parent: parent || '', name: name,
             }).then(function () {
                 if (level === 2) navSyncCatSubs(category, 2, '', name, name, 'create');
                 else navSyncCatSubs(category, 3, parent, '', name, 'create');
-                showToast('已创建' + (level === 2 ? '二级' : '三级') + '分类「' + name + '」');
+                var levelLabel = level === 2 ? T('sites.cat-level2', null, '二级') : T('form.level-3', null, '三级');
+                showToast(T('sites.cat-created-sub', { level: levelLabel, name: name }, '已创建{level}分类「{name}」'));
                 return reload().then(function () { return true; });
-            }).catch(function (err) { showToast(err.message || '创建失败'); return false; });
+            }).catch(function (err) { showToast(err.message || T('sites.create-failed', null, '创建失败')); return false; });
         }
         function deleteNode(level, category, parent, leaf) {
-            const label = level === 1 ? '一级分类「' + category + '」'
-                : (level === 2 ? '二级分类「' + parent + '」' : '三级分类「' + parent + ' / ' + leaf + '」');
+            const label = level === 1 ? T('sites.cat-label-l1', { cat: category }, '一级分类「{cat}」')
+                : (level === 2 ? T('sites.cat-label-l2', { parent: parent }, '二级分类「{parent}」') : T('sites.cat-label-l3', { parent: parent, leaf: leaf }, '三级分类「{parent} / {leaf}」'));
             return navConfirm({
-                title: '删除' + label + '？',
-                body: '只有空分类可以删除；如果下面还有空的子分类会一并删除。',
-                confirmLabel: '删除', danger: true,
+                title: T('sites.confirm-delete-cat', { label: label }, '删除 {label}？'),
+                body: T('sites.delete-cat-body', null, '只有空分类可以删除；如果下面还有空的子分类会一并删除。'),
+                confirmLabel: T('card.delete', null, '删除'), danger: true,
             }).then(function (ok) {
                 if (!ok) return false;
                 return request(NAV_SITE_URLS.categoryDelete, {
@@ -2583,9 +2652,9 @@ $(function() {
                 }).then(function () {
                     if (level === 1) navRemoveCategoryDom(category);
                     else navSyncCatSubs(category, level, parent, leaf, '', 'delete');
-                    showToast('已删除' + label);
+                    showToast(T('sites.cat-deleted', { label: label }, '已删除 {label}'));
                     return reload().then(function () { return true; });
-                }).catch(function (err) { showToast(err.message || '删除失败'); return false; });
+                }).catch(function (err) { showToast(err.message || T('hs.delete-failed', null, '删除失败')); return false; });
             });
         }
         function bind() {
@@ -2616,10 +2685,10 @@ $(function() {
                 const act = String($(this).attr('data-mgr-act') || '');
                 if (!cat || !level) return;
                 if (act === 'add-level2') {
-                    navPrompt({ title: '在「' + cat + '」下新建二级分类:', placeholder: '新二级分类名(最多 50 字)' })
+                    navPrompt({ title: T('sites.prompt-new-subcat', { cat: cat }, '在「{cat}」下新建二级分类:'), placeholder: T('sites.subcat-name-ph', null, '新二级分类名(最多 50 字)') })
                         .then(function (v) { if (v !== null) createSub(2, cat, '', v); });
                 } else if (act === 'add-level3') {
-                    navPrompt({ title: '在「' + cat + ' / ' + parent + '」下新建三级分类:', placeholder: '新三级分类名(最多 50 字)' })
+                    navPrompt({ title: T('sites.prompt-new-subcat3', { cat: cat, parent: parent }, '在「{cat} / {parent}」下新建三级分类:'), placeholder: T('sites.subcat3-name-ph', null, '新三级分类名(最多 50 字)') })
                         .then(function (v) { if (v !== null) createSub(3, cat, parent, v); });
                 } else if (act === 'rename') {
                     const job = level === 1 ? renameCategory(cat)
@@ -2709,7 +2778,7 @@ $(function() {
 
         const TREE_URL = NAV_SITE_URLS.siteTree || '/api/nav/site-tree/';
         const SAVE_URL = NAV_SITE_URLS.siteOrder || '/api/nav/site-order/';
-        const SAVE_LABEL = IS_GUEST ? '保存本机排序' : '保存本组排序';
+        const SAVE_LABEL = IS_GUEST ? T('card.save-local-order', null, '保存本机排序') : T('card.save-group-order', null, '保存本组排序');
         let tree = null;
         let treeLoad = null;
         let catMap = new Map();
@@ -2729,7 +2798,7 @@ $(function() {
 
         function clearList(message) {
             $list.html('<li class="text-muted small text-center py-2" id="siteOrderEmpty">' +
-                       escHtml(message || '请先在上方选择分类') + '</li>');
+                       escHtml(message || T('card.select-a-category-abov', null, '请先在上方选择分类')) + '</li>');
             $saveBtn.prop('disabled', true);
             $resetBtn.prop('disabled', true);
             if ($scopeHint.length) $scopeHint.text(message || '');
@@ -2751,22 +2820,22 @@ $(function() {
         }
 
         function categoryLabel(cat) {
-            return cat.name + (cat.hidden ? '（已隐藏）' : '') + ' · ' + cat.count;
+            return cat.name + (cat.hidden ? T('card.hidden', null, '（已隐藏）') : '') + ' · ' + cat.count;
         }
 
         function groupLabel(group) {
-            return (group.level2 ? group.level2 : '直属站点') + ' · ' +
+            return (group.level2 ? group.level2 : T('sites.direct-sites', null, '直属站点')) + ' · ' +
                    group.count;
         }
 
         function leafLabel(group) {
             if (group.level3) return group.level3 + ' · ' + group.count;
-            return (group.level2 ? '本级直属站点' : '直属站点') + ' · ' + group.count;
+            return (group.level2 ? T('sites.direct-sites-level', null, '本级直属站点') : T('sites.direct-sites', null, '直属站点')) + ' · ' + group.count;
         }
 
         function rebuildCategorySelect() {
             const keep = String($catSel.val() || '');
-            $catSel.empty().append($('<option>').val('').text('-- 选择分类以排列站点 --'));
+            $catSel.empty().append($('<option>').val('').text(T('card.select-a-category-to-o', null, '-- 选择分类以排列站点 --')));
             tree.categories.forEach(function(cat) {
                 $catSel.append($('<option>').val(cat.name).text(categoryLabel(cat))
                     .attr('data-hidden', cat.hidden ? '1' : '0'));
@@ -2805,7 +2874,7 @@ $(function() {
                     subcat: subcat,
                     site: {
                         id: id,
-                        name: String($item.data('name') || $item.find('.site-name').text().trim() || ('站点 #' + id)),
+                        name: String($item.data('name') || $item.find('.site-name').text().trim() || T('sites.site-hash', { id: id }, '站点 #{id}')),
                         url: String($item.data('url') || $item.attr('data-url') || '')
                     }
                 });
@@ -2850,7 +2919,7 @@ $(function() {
         function fetchTree() {
             if (tree) return Promise.resolve(tree);
             if (treeLoad) return treeLoad;
-            clearList('正在读取分类树…');
+            clearList(T('sites.reading-tree', null, '正在读取分类树…'));
             if (IS_GUEST) {
                 // 访客不能读主人库：按当前本机快照页面重建同形状的树。
                 tree = buildGuestTree();
@@ -2863,7 +2932,7 @@ $(function() {
                 $.ajax({ url: TREE_URL, type: 'GET', dataType: 'json', timeout: 15000 })
                     .done(function(res) {
                         if (!res || res.status !== 'ok' || !Array.isArray(res.categories)) {
-                            reject(new Error((res && res.message) || '分类树格式不正确'));
+                            reject(new Error((res && res.message) || T('sites.tree-bad-format', null, '分类树格式不正确')));
                             return;
                         }
                         tree = res;
@@ -2874,7 +2943,7 @@ $(function() {
                     })
                     .fail(function(xhr) {
                         const msg = (xhr.responseJSON && xhr.responseJSON.message) ||
-                                    '分类树加载失败，请重试';
+                                    T('sites.tree-load-failed', null, '分类树加载失败，请重试');
                         reject(new Error(msg));
                     })
                     .always(function() { treeLoad = null; });
@@ -2900,11 +2969,11 @@ $(function() {
         function fillGroups() {
             $groupSel.empty();
             $leafSel.empty().prop('disabled', true)
-                .append($('<option>').val('').text('-- 无三级分组 --'));
+                .append($('<option>').val('').text(T('card.no-subgroup', null, '-- 无三级分组 --')));
             if (!currentCategory) {
                 $groupSel.prop('disabled', true)
-                    .append($('<option>').val('').text(IS_GUEST ? '-- 先选分类 --' : '-- 先选一级分类 --'));
-                clearList('请先在上方选择分类');
+                    .append($('<option>').val('').text(IS_GUEST ? T('card.select-a-category-firs', null, '-- 先选分类 --') : T('card.select-a-top-level-cat', null, '-- 先选一级分类 --')));
+                clearList(T('card.select-a-category-abov', null, '请先在上方选择分类'));
                 return;
             }
             const seen = new Set();
@@ -2922,8 +2991,8 @@ $(function() {
             });
             if (!rows.length) {
                 $groupSel.prop('disabled', true)
-                    .append($('<option>').val('').text('-- 该分类暂无分组 --'));
-                clearList('该分类下暂无站点');
+                    .append($('<option>').val('').text(T('sites.no-group', null, '-- 该分类暂无分组 --')));
+                clearList(T('sites.no-sites-cat', null, '该分类下暂无站点'));
                 return;
             }
             rows.forEach(function(row) {
@@ -2939,8 +3008,8 @@ $(function() {
             $leafSel.empty();
             if (!matches.length) {
                 $leafSel.prop('disabled', true)
-                    .append($('<option>').val('').text('-- 无三级分组 --'));
-                clearList('该分组下暂无站点');
+                    .append($('<option>').val('').text(T('card.no-subgroup', null, '-- 无三级分组 --')));
+                clearList(T('sites.no-sites-group', null, '该分组下暂无站点'));
                 return;
             }
             const hasThird = matches.some(function(g) { return String(g.level3 || '') !== ''; });
@@ -2970,12 +3039,12 @@ $(function() {
         function renderSites() {
             $list.empty();
             if (!currentCategory || !currentLeaf) {
-                clearList('请先在上方选择分类');
+                clearList(T('card.select-a-category-abov', null, '请先在上方选择分类'));
                 return;
             }
             const sites = currentLeaf.sites || [];
             if (!sites.length) {
-                clearList('该分组下暂无站点');
+                clearList(T('sites.no-sites-group', null, '该分组下暂无站点'));
                 return;
             }
             sites.forEach(function(site) {
@@ -2984,17 +3053,17 @@ $(function() {
                 const $li = $(
                     '<li class="d-flex align-items-center justify-content-between gap-2 py-1 px-1 border-bottom border-light" data-site-id="' + escHtml(id) + '" draggable="true">' +
                         '<span class="d-flex align-items-center gap-1 min-w-0">' +
-                            '<span class="cat-order-handle" aria-hidden="true" title="拖拽排序"><i class="fas fa-grip-vertical"></i></span>' +
+                            '<span class="cat-order-handle" aria-hidden="true" title="' + T('order.drag-sort', null, '拖拽排序') + '"><i class="fas fa-grip-vertical"></i></span>' +
                             '<span class="d-flex flex-column min-w-0">' +
                                 '<span class="small text-truncate" title="' + escHtml(site.name) + '">' + escHtml(site.name) + '</span>' +
                                 (host ? '<span class="text-muted text-truncate" style="font-size:10px;">' + escHtml(host) + '</span>' : '') +
                             '</span>' +
                         '</span>' +
                         '<span class="d-flex gap-1 flex-shrink-0">' +
-                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-top" title="置顶"><i class="fas fa-angle-double-up"></i></button>' +
-                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-up" title="上移"><i class="fas fa-arrow-up"></i></button>' +
-                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-down" title="下移"><i class="fas fa-arrow-down"></i></button>' +
-                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-bottom" title="置底"><i class="fas fa-angle-double-down"></i></button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-top" title="' + T('card.pin', null, '置顶') + '"><i class="fas fa-angle-double-up"></i></button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-up" title="' + T('card.move-up', null, '上移') + '"><i class="fas fa-arrow-up"></i></button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-down" title="' + T('card.move-down', null, '下移') + '"><i class="fas fa-arrow-down"></i></button>' +
+                            '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-1 site-order-move-bottom" title="' + T('tip.pin-to-bottom', null, '置底') + '"><i class="fas fa-angle-double-down"></i></button>' +
                         '</span>' +
                     '</li>'
                 );
@@ -3004,9 +3073,9 @@ $(function() {
                 const parts = [currentCategory.name];
                 if (currentLeaf.level2) parts.push(currentLeaf.level2);
                 if (currentLeaf.level3) parts.push(currentLeaf.level3);
-                else if (currentLeaf.level2) parts.push('本级直属');
-                else parts.push('直属站点');
-                $scopeHint.text(parts.join(' / ') + ' · ' + sites.length + ' 个站点');
+                else if (currentLeaf.level2) parts.push(T('sites.direct-level', null, '本级直属'));
+                else parts.push(T('sites.direct-sites', null, '直属站点'));
+                $scopeHint.text(parts.join(' / ') + ' · ' + T('sites.sites-n', { n: sites.length }, '{n} 个站点'));
             }
             if ($hiddenTip.length) $hiddenTip.toggleClass('d-none', !currentCategory.hidden);
             $saveBtn.prop('disabled', true);
@@ -3033,25 +3102,25 @@ $(function() {
             currentCategory = null;
             currentLeaf = null;
             $groupSel.empty().prop('disabled', true)
-                .append($('<option>').val('').text('-- 先选一级分类 --'));
+                .append($('<option>').val('').text(T('card.select-a-top-level-cat', null, '-- 先选一级分类 --')));
             $leafSel.empty().prop('disabled', true)
-                .append($('<option>').val('').text('-- 无三级分组 --'));
+                .append($('<option>').val('').text(T('card.no-subgroup', null, '-- 无三级分组 --')));
             if (!catName) {
-                clearList('请先在上方选择分类');
+                clearList(T('card.select-a-category-abov', null, '请先在上方选择分类'));
                 return;
             }
-            clearList('正在读取分类树…');
+            clearList(T('sites.reading-tree', null, '正在读取分类树…'));
             fetchTree().then(function() {
                 const cat = catMap.get(catName);
                 if (!cat) {
-                    clearList('分类树里没有该分类');
-                    toast('分类树里没有该分类，请刷新页面后重试');
+                    clearList(T('sites.tree-cat-missing', null, '分类树里没有该分类'));
+                    toast(T('sites.tree-cat-missing-retry', null, '分类树里没有该分类，请刷新页面后重试'));
                     return;
                 }
                 applyCategory(cat);
             }).catch(function(err) {
-                clearList((err && err.message) || '分类树加载失败，请重试');
-                toast((err && err.message) || '分类树加载失败，请重试');
+                clearList((err && err.message) || T('sites.tree-load-failed', null, '分类树加载失败，请重试'));
+                toast((err && err.message) || T('sites.tree-load-failed', null, '分类树加载失败，请重试'));
             });
         });
 
@@ -3066,7 +3135,7 @@ $(function() {
                 return String(g.subcat || '') === String($leafSel.val() || '');
             });
             if (group) selectLeaf(group);
-            else clearList('该分组下暂无站点');
+            else clearList(T('sites.no-sites-group', null, '该分组下暂无站点'));
         });
 
         // 拖拽/箭头只改当前列表；保存前不碰服务端，失败也不会回滚已保存的库。
@@ -3149,7 +3218,7 @@ $(function() {
                 // 先按当前分组重排页面卡片，再让访客快照按父容器落本机顺序。
                 if (!syncPageCards(ids)) {
                     $saveBtn.text(SAVE_LABEL).prop('disabled', false);
-                    toast('页面里没有找齐这个分组的卡片，请刷新后重试');
+                    toast(T('sites.cards-missing', null, '页面里没有找齐这个分组的卡片，请刷新后重试'));
                     return;
                 }
                 const byId = new Map(group.sites.map(function(s) { return [String(s.id), s]; }));
@@ -3158,7 +3227,7 @@ $(function() {
                 if (window.navGuestSnapshot && typeof window.navGuestSnapshot.saveOrder === 'function') {
                     window.navGuestSnapshot.saveOrder();
                 }
-                toast('本组排序已在本机生效');
+                toast(T('sites.order-local-applied', null, '本组排序已在本机生效'));
                 if (currentLeaf === group) {
                     $saveBtn.text(SAVE_LABEL).prop('disabled', true);
                     $resetBtn.prop('disabled', true);
@@ -3166,7 +3235,7 @@ $(function() {
                 return;
             }
 
-            $saveBtn.prop('disabled', true).text('保存中…');
+            $saveBtn.prop('disabled', true).text(T('tidy.saving', null, '保存中…'));
             $.ajax({
                 url: SAVE_URL,
                 type: 'POST',
@@ -3180,9 +3249,9 @@ $(function() {
                         group.sites = ids.map(function(id) { return byId.get(String(id)); })
                                           .filter(function(s) { return !!s; });
                         if (!syncPageCards(ids)) {
-                            toast('本组排序已保存，但页面卡片未同步，请刷新页面查看');
+                            toast(T('sites.order-saved-sync', null, '本组排序已保存，但页面卡片未同步，请刷新页面查看'));
                         } else {
-                            toast('本组排序已保存');
+                            toast(T('sites.order-saved', null, '本组排序已保存'));
                         }
                         if (currentLeaf === group) {
                             $saveBtn.text(SAVE_LABEL).prop('disabled', true);
@@ -3193,21 +3262,21 @@ $(function() {
                     } else {
                         $saveBtn.text(SAVE_LABEL);
                         if (currentLeaf === group) $saveBtn.prop('disabled', false);
-                        toast((res && res.message) || '保存失败');
+                        toast((res && res.message) || T('nail.save-failed', null, '保存失败'));
                     }
                 },
                 error: function(xhr) {
                     $saveBtn.text(SAVE_LABEL);
                     if (currentLeaf === group) $saveBtn.prop('disabled', false);
                     const msg = xhr.responseJSON && xhr.responseJSON.message;
-                    toast(msg || '保存本组排序失败，请重试');
+                    toast(msg || T('sites.save-order-failed', null, '保存本组排序失败，请重试'));
                 }
             });
         });
 
         // 浏览器可能记住了上次选择；有值就按新树恢复级联。
         if ($catSel.val()) $catSel.trigger('change');
-        else clearList('请先在上方选择分类');
+        else clearList(T('card.select-a-category-abov', null, '请先在上方选择分类'));
     })();
 
     // 空态「显示这些站点」:只取消隐藏,不动分类表其余记录(见 api_nav_category_unhide)。
@@ -3220,7 +3289,7 @@ $(function() {
             success: () => location.reload(),
             error: function(xhr) {
                 $btn.prop('disabled', false);
-                showToast((xhr.responseJSON && xhr.responseJSON.message) || '恢复失败');
+                showToast((xhr.responseJSON && xhr.responseJSON.message) || T('tip.restore-failed', null, '恢复失败'));
             }
         });
     });
@@ -3233,7 +3302,7 @@ $(function() {
     });
     // 分类改名的唯一入口:分类「···」菜单和设置里的分类排序列表都走这里。
     function renameCategory(cat) {
-        return navPrompt({ title: '把分类「' + cat + '」改名为:', value: cat, placeholder: '新分类名(最多 50 字)' })
+        return navPrompt({ title: T('sites.prompt-rename-cat', { cat: cat }, '把分类「{cat}」改名为:'), value: cat, placeholder: T('sites.rename-name-ph', null, '新分类名(最多 50 字)') })
             .then(function(input) {
                 if (input === null) return false;
                 const next = String(input).trim();
@@ -3245,18 +3314,18 @@ $(function() {
                         beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                         success: res => {
                             if (!res || res.status !== 'ok') {
-                                showToast((res && res.message) || '改名失败');
+                                showToast((res && res.message) || T('sites.rename-failed', null, '改名失败'));
                                 resolve(false);
                                 return;
                             }
                             // 2026-12-13:原地换标识与标题;分类没有独立主表,结构本身不变,
                             // 不必为一个字符串重排整页。
                             navApplyCategoryRename(cat, next);
-                            showToast(delT('已改名', 'Renamed'));
+                            showToast(T('sites.renamed', null, '已改名'));
                             resolve(true);
                         },
                         error: xhr => {
-                            let msg = '改名失败';
+                            let msg = T('sites.rename-failed', null, '改名失败');
                             try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
                             showToast(msg);
                             resolve(false);
@@ -3269,9 +3338,9 @@ $(function() {
     function renameSubcat(cat, level, parent, leaf) {
         const isLeaf = level === 3;
         const title = isLeaf
-            ? '把三级分类「' + parent + ' / ' + leaf + '」改名为:'
-            : '把二级分类「' + parent + '」改名为:';
-        return navPrompt({ title: title, value: isLeaf ? leaf : parent, placeholder: isLeaf ? '新三级分类名(最多 50 字)' : '新二级分类名(最多 50 字)' })
+            ? T('sites.prompt-rename-sub3', { parent: parent, leaf: leaf }, '把三级分类「{parent} / {leaf}」改名为:')
+            : T('sites.prompt-rename-sub', { parent: parent }, '把二级分类「{parent}」改名为:');
+        return navPrompt({ title: title, value: isLeaf ? leaf : parent, placeholder: isLeaf ? T('sites.subcat3-name-ph', null, '新三级分类名(最多 50 字)') : T('sites.subcat-name-ph', null, '新二级分类名(最多 50 字)') })
             .then(function(input) {
                 if (input === null) return false;
                 const next = String(input).trim();
@@ -3284,17 +3353,17 @@ $(function() {
                         beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
                         success: res => {
                             if (!res || res.status !== 'ok') {
-                                showToast((res && res.message) || '改名失败');
+                                showToast((res && res.message) || T('sites.rename-failed', null, '改名失败'));
                                 resolve(false);
                                 return;
                             }
                             navApplySubcatRename(cat, level, parent, leaf, next);
                             navSyncCatSubs(cat, level, parent, leaf, next, 'rename');
-                            showToast(delT('已改名', 'Renamed'));
+                            showToast(T('sites.renamed', null, '已改名'));
                             resolve(true);
                         },
                         error: xhr => {
-                            let msg = '改名失败';
+                            let msg = T('sites.rename-failed', null, '改名失败');
                             try { msg = JSON.parse(xhr.responseText).message || msg; } catch (err) {}
                             showToast(msg);
                             resolve(false);
@@ -3342,7 +3411,7 @@ $(function() {
             if (window.navSiteSort && typeof window.navSiteSort.begin === 'function') {
                 window.navSiteSort.begin(cat);
             } else {
-                showToast('排序模块未加载，请刷新后重试');
+                showToast(T('sites.sort-module-missing', null, '排序模块未加载，请刷新后重试'));
             }
             return;
         }
@@ -3351,7 +3420,7 @@ $(function() {
             renameCategory(cat);
             return;
         }
-        if (!$li.length) { showToast('分类列表未就绪,刷新后再试'); return; }
+        if (!$li.length) { showToast(T('sites.cat-list-not-ready', null, '分类列表未就绪,刷新后再试')); return; }
         if (act === 'hide') {
             $li.addClass('cat-hidden');
         } else if (act === 'up') {
@@ -3462,8 +3531,8 @@ $(function() {
                    favicon: String(d.favicon || ''), children: subs, alternates: alts,
                    iconText: String(d.iconText || ''), iconColor: String(d.iconColor || ''), iconSize: d.iconSize || 0});
         checkDuplicate($('#siteFormPanes .sf-form').last());
-        $('#addSiteModalTitle').text('编辑站点');
-        $('#addSiteSubmit').text('保存修改');
+        $('#addSiteModalTitle').text(T('card.edit-site', null, '编辑站点'));
+        $('#addSiteSubmit').text(T('sites.save-changes', null, '保存修改'));
         bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).show();
     });
 
@@ -3481,7 +3550,7 @@ $(function() {
             const url = $form.find('.f-url').val().trim();
             if (!name && !url && !editingId) return; // 空白表单跳过(仅新增模式)
             if (!name || !url) {
-                $form.find('.f-error').text('名称和网址必填');
+                $form.find('.f-error').text(T('sites.name-url-required', null, '名称和网址必填'));
                 if (!firstInvalid) firstInvalid = $pane;
                 return;
             }
@@ -3525,7 +3594,7 @@ $(function() {
             });
         });
         if (firstInvalid) { sfShowPane(firstInvalid); $btn.prop('disabled', false); return; }
-        if (!jobs.length) { $('#addFormError').text('没有可保存的站点'); $btn.prop('disabled', false); return; }
+        if (!jobs.length) { $('#addFormError').text(T('sites.no-saveable', null, '没有可保存的站点')); $btn.prop('disabled', false); return; }
         if (editingId) jobs.forEach(j => { j.payload.id = editingId; });
         const apiUrl = editingId ? NAV_SITE_URLS.edit : NAV_SITE_URLS.add;
         let okCount = 0;
@@ -3538,10 +3607,10 @@ $(function() {
                         try { sfAddForm(); } catch (err) {}
                         $('#addFormError').text('');
                         $btn.prop('disabled', false);
-                        showToast('已保存 ' + jobs.length + ' 条,可继续添加');
+                        showToast(T('sites.saved-n-more', { n: jobs.length }, '已保存 {n} 条,可继续添加'));
                         return;
                     }
-                    try { sessionStorage.setItem('navPetWelcome', jobs.map(j => j.payload.name).slice(0, 3).join('、') + (jobs.length > 3 ? ' 等 ' + jobs.length + ' 个' : '')); } catch (e) {}
+                    try { var _wnames = jobs.map(j => j.payload.name).slice(0, 3).join('、'); sessionStorage.setItem('navPetWelcome', jobs.length > 3 ? T('sites.welcome-n', { names: _wnames, n: jobs.length }, '{names} 等 {n} 个') : _wnames); } catch (e) {}
                     // 2026-12-13:保存成功不再整页刷新。编辑:原地换掉那一张卡;
                     // 新增:把新卡插到目标分类里,原来要等一次白屏才看得到结果。
                     if (editingId) {
@@ -3551,17 +3620,17 @@ $(function() {
                         navRefreshCard(editingId, {oldCategory: oldCat});
                         bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).hide();
                         $btn.prop('disabled', false);
-                        showToast(delT('已保存', 'Saved'));
+                        showToast(T('tidy.saved', null, '已保存'));
                         return;
                     }
                     newIds.forEach(function (id) { navRefreshCard(id, {}); });
                     bootstrap.Modal.getOrCreateInstance(document.getElementById('addSiteModal')).hide();
                     $btn.prop('disabled', false);
-                    showToast(delT('已添加 ' + jobs.length + ' 个站点', 'Added ' + jobs.length + ' site(s)'));
+                    showToast(T('sites.added-n-sites', { n: jobs.length }, '已添加 {n} 个站点'));
                     return;
                 }
                 $btn.prop('disabled', false);
-                showToast(`成功 ${okCount} 条,失败 ${jobs.length - okCount} 条(见各表单红字)`);
+                showToast(T('sites.batch-result', { ok: okCount, fail: jobs.length - okCount }, '成功 {ok} 条,失败 {fail} 条(见各表单红字)'));
                 return;
             }
             const j = jobs[i];
@@ -3575,7 +3644,7 @@ $(function() {
                     step(i + 1);
                 },
                 error: function(xhr) {
-                    j.$form.find('.f-error').text((xhr.responseJSON && xhr.responseJSON.message) || '保存失败');
+                    j.$form.find('.f-error').text((xhr.responseJSON && xhr.responseJSON.message) || T('nail.save-failed', null, '保存失败'));
                     sfShowPane(j.$pane);
                     step(i + 1);
                 }
@@ -3585,13 +3654,6 @@ $(function() {
 
     // 删除站点直接删，成功 toast 带撤销（替代全站下线的原生 confirm）。
     // 撤销不再刷新页面：删除前记下卡片/分类块/位置，detach 节点，撤销时原地插回并换恢复后的新 id（批量删除复用 navCardTake/navCardPutBack）。
-    function delT(zh, en) {
-        try {
-            if (window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en') return en;
-        } catch (e) { /* 双语取不到就走中文 */ }
-        return zh;
-    }
-
     function navCardTake(cardEl) {
         if (!cardEl) return null;
         const rec = {
@@ -3874,8 +3936,8 @@ $(function() {
             if (String($li.attr('data-cat') || '') !== oldName) return;
             $li.attr('data-cat', newName);
             $li.find('.text-truncate').first().text(newName);
-            $li.find('.cat-rename').attr('aria-label', '重命名分类 ' + newName);
-            $li.find('.cat-toggle').attr('aria-label', '显示或隐藏 ' + newName);
+            $li.find('.cat-rename').attr('aria-label', T('order.rename-aria', { name: newName }, '重命名分类 {name}'));
+            $li.find('.cat-toggle').attr('aria-label', T('order.toggle-aria', { name: newName }, '显示或隐藏 {name}'));
         });
         $('#navCategoryList option').each(function () {
             if (String($(this).attr('value') || '') !== oldName) return;
@@ -4042,9 +4104,9 @@ $(function() {
                 // 删除确认成功后才摘卡:请求失败时卡片必须原样留在页面上
                 const row = resp && resp.site;
                 const rec = navCardTake(cardEl);
-                if (!row) { showToast(delT('已删除', 'Deleted')); return; }
-                showToast(delT('已删除「' + delName + '」', 'Deleted “' + delName + '”'),
-                    {label: delT('撤销', 'Undo'), ms: 8000, fn: function() {
+                if (!row) { showToast(T('sites.deleted', null, '已删除')); return; }
+                showToast(T('hs.deleted', { name: delName }, '已删除「{name}」'),
+                    {label: T('tidy.undo', null, '撤销'), ms: 8000, fn: function() {
                     $.ajax({
                         url: NAV_SITE_URLS.restore, type: 'POST', contentType: 'application/json', timeout: 15000,
                         data: JSON.stringify({site: row}),
@@ -4052,19 +4114,19 @@ $(function() {
                         success: function(r) {
                             // 只有整理模式/切视图把节点换掉(原容器已不在文档里)才整页刷新
                             if (!navCardPutBack(rec, r && r.id)) { location.reload(); return; }
-                            showToast(delT('已恢复「' + delName + '」', 'Restored “' + delName + '”'));
+                            showToast(T('hs.restored-name', { name: delName }, '已恢复「{name}」'));
                             if (window.navPetState) navPetState('happy');
-                            if (window.navPetSay) navPetSay(delT('「' + delName + '」回来了,欢迎~', '“' + delName + '” is back — welcome~'), 2400);
+                            if (window.navPetSay) navPetSay(T('sites.welcome-back', { name: delName }, '「{name}」回来了,欢迎~'), 2400);
                         },
-                        error: function(xhr) { showToast((xhr.responseJSON && xhr.responseJSON.message) || delT('恢复失败', 'Restore failed')); }
+                        error: function(xhr) { showToast((xhr.responseJSON && xhr.responseJSON.message) || T('tip.restore-failed', null, '恢复失败')); }
                     });
                 }});
                 if (window.navPetState) {   // 任务联动:送别搬走的站点
                     navPetState('fail');
-                    navPetSay(delT('「' + delName + '」搬走了,我送送它~', '“' + delName + '” moved out — bye bye~'), 2600);
+                    navPetSay(T('sites.moved-bye', { name: delName }, '「{name}」搬走了,我送送它~'), 2600);
                 }
             },
-            error: () => showToast(delT('删除失败', 'Delete failed'))
+            error: () => showToast(T('hs.delete-failed', null, '删除失败'))
         });
     });
 
@@ -4128,11 +4190,11 @@ $(function() {
                 }
                 bootstrap.Modal.getOrCreateInstance(document.getElementById('toolEditModal')).hide();
                 $btn.prop('disabled', false);
-                showToast(delT('已保存', 'Saved'));
+                showToast(T('tidy.saved', null, '已保存'));
             },
             error: function(xhr) {
                 $btn.prop('disabled', false);
-                $('#toolEditError').text((xhr.responseJSON && xhr.responseJSON.message) || '保存失败');
+                $('#toolEditError').text((xhr.responseJSON && xhr.responseJSON.message) || T('nail.save-failed', null, '保存失败'));
             }
         });
     });
@@ -4147,9 +4209,9 @@ $(function() {
             const title = ((doc.querySelector('title') || {}).textContent || '').trim().slice(0, 100);
             const desc = ((doc.querySelector('meta[name="description"]') || {}).getAttribute('content') || '').trim().slice(0, 200);
             let filled = [];
-            if (!$('#toolName').val() && title) { $('#toolName').val(title); filled.push('名称'); }
-            if (!$('#toolDesc').val() && desc) { $('#toolDesc').val(desc); filled.push('简介'); }
-            if (filled.length) showToast('已从文件回填' + filled.join('/') + ',可再改');
+            if (!$('#toolName').val() && title) { $('#toolName').val(title); filled.push(T('form.name', null, '名称')); }
+            if (!$('#toolDesc').val() && desc) { $('#toolDesc').val(desc); filled.push(T('menu.description', null, '简介')); }
+            if (filled.length) showToast(T('sites.filled-from-file', { fields: filled.join('/') }, '已从文件回填{fields},可再改'));
         };
         reader.readAsText(file);
     });
@@ -4170,10 +4232,10 @@ $(function() {
     $('#addToolSubmit').on('click', function() {
         const fileInput = $('#toolFile')[0];
         $('#toolFormError').text('');
-        if (!fileInput.files.length) { $('#toolFormError').text('请选择 .html / .htm 文件'); return; }
+        if (!fileInput.files.length) { $('#toolFormError').text(T('sites.pick-html-file', null, '请选择 .html / .htm 文件')); return; }
         const file = fileInput.files[0];
-        if (!/\.html?$/i.test(file.name)) { $('#toolFormError').text('只支持 .html / .htm 单文件工具'); return; }
-        if (file.size > 2 * 1024 * 1024) { $('#toolFormError').text('文件超过 2MB 上限'); return; }
+        if (!/\.html?$/i.test(file.name)) { $('#toolFormError').text(T('sites.html-only', null, '只支持 .html / .htm 单文件工具')); return; }
+        if (file.size > 2 * 1024 * 1024) { $('#toolFormError').text(T('sites.file-too-big', null, '文件超过 2MB 上限')); return; }
         const fd = new FormData();
         fd.append('tool_file', file);
         fd.append('name', $('#toolName').val().trim());
@@ -4187,7 +4249,7 @@ $(function() {
             success: function() { location.reload(); },
             error: function(xhr) {
                 $btn.prop('disabled', false);
-                $('#toolFormError').text((xhr.responseJSON && xhr.responseJSON.message) || '上传失败');
+                $('#toolFormError').text((xhr.responseJSON && xhr.responseJSON.message) || T('sites.upload-failed', null, '上传失败'));
             }
         });
     });
@@ -4199,10 +4261,10 @@ $(function() {
         e.stopPropagation();
         const $btn = $(this);
         navConfirm({
-            title: '删除工具「' + String($btn.data('name') || '') + '」？',
-            body: '文件会从库里一起移除，删掉不能恢复。',
+            title: T('sites.confirm-delete-tool', { name: String($btn.data('name') || '') }, '删除工具「{name}」？'),
+            body: T('sites.delete-tool-body', null, '文件会从库里一起移除，删掉不能恢复。'),
             danger: true,
-            confirmLabel: '删除',
+            confirmLabel: T('card.delete', null, '删除'),
             onOk: function() {
                 const $card = $btn.closest('[data-site-item]');
                 $.ajax({
@@ -4212,11 +4274,11 @@ $(function() {
                     success: function() {
                         $card.remove();
                         if (!$('#toolsGrid [data-site-item]').length) {
-                            $('#toolsGrid').html('<div class="col-12 text-muted small">还没有工具，点右上角"上传 HTML 工具"。</div>');
+                            $('#toolsGrid').html('<div class="col-12 text-muted small">' + T('sites.no-tools', null, '还没有工具，点右上角"上传 HTML 工具"。') + '</div>');
                         }
-                        showToast('工具已删除');
+                        showToast(T('sites.tool-deleted', null, '工具已删除'));
                     },
-                    error: () => showToast('删除失败')
+                    error: () => showToast(T('hs.delete-failed', null, '删除失败'))
                 });
             }
         });
@@ -4254,22 +4316,31 @@ $(function() {
         return navLinkIndexPromise;
     };
 
-    // 齿轮快捷下拉明暗只留「跟随系统」：manual 固定浅色，深色去选对应皮肤；旧值 light/dark 迁移在 base.html 首帧前脚本。
+    // 齿轮快捷下拉明暗三档：自动(跟随系统) / 浅色 / 深色；旧 manual 在 base.html 首帧前迁移为 light。
     const NAV_CM_KEY = 'navColorMode';
     function navCmGet() {
-        return window.navStorageGet(NAV_CM_KEY) === 'manual' ? 'manual' : 'auto';
+        const v = window.navStorageGet(NAV_CM_KEY);
+        return (v === 'light' || v === 'dark') ? v : 'auto';
     }
-    function navPaintColorMode() {
-        $('#setColorModeAuto').prop('checked', navCmGet() === 'auto');
-    }
-    $('#setColorModeAuto').on('change', function() {
-        const on = this.checked;
-        try { localStorage.setItem(NAV_CM_KEY, on ? 'auto' : 'manual'); } catch (e) {}
-        if (window.navSetColorMode) window.navSetColorMode(on ? 'auto' : 'manual');   // 真正切 data-bs-theme 在 base.html 的早期脚本里
-        applyNavAccent(window.navStorageGet('navAccent') || '');                      // 主题色是明暗双档,切完要重算
-        navPaintColorMode();
+    window.navPaintColorMode = function navPaintColorMode() {
+        const mode = navCmGet();
+        $('#navColorModeGroup [data-nav-color-mode]').each(function() {
+            const on = this.getAttribute('data-nav-color-mode') === mode;
+            $(this).toggleClass('btn-secondary', on).toggleClass('btn-outline-secondary', !on)
+                   .attr('aria-pressed', on ? 'true' : 'false');
+        });
+    };
+    $('#navColorModeGroup').on('click', '[data-nav-color-mode]', function() {
+        if (this.disabled) return;
+        const mode = this.getAttribute('data-nav-color-mode');
+        if (!mode) return;
+        try { localStorage.setItem(NAV_CM_KEY, mode); } catch (e) {}
+        navSyncPref(NAV_CM_KEY);
+        if (window.navSetColorMode) window.navSetColorMode(mode);   // 真正切 data-bs-theme 在 base.html 的早期脚本里
+        if (typeof applyNavAccent === 'function') applyNavAccent(window.navStorageGet('navAccent') || '');   // 主题色是明暗双档,切完要重算
+        window.navPaintColorMode();
     });
-    navPaintColorMode();
+    window.navPaintColorMode();
 
     // 全部设置面板形态：抽屉(默认)/居中弹窗，存本机，共用同一 offcanvas 实例，只切 #navSettingsMenu 的 nav-set-center。
     (function initSetForm() {

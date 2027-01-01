@@ -2,6 +2,17 @@
    csrf 走 navCsrf、toast 走 navToast，URL 读 #navLinkFixUrls；内部 id/class 一律 nail 前缀，避免与访客端冲突。 */
 jQuery(function ($) {
     'use strict';
+    function navTr(key, zhDefault, vars) {
+        try {
+            if (window.NavI18n && window.NavI18n.t) {
+                var v = window.NavI18n.t(key, vars);
+                if (v && v !== key) return v;
+            }
+        } catch (e) {}
+        var s = zhDefault || key;
+        if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+        return s;
+    }
 
     const csrf = window.navCsrf, showToast = window.navToast;
     const NAIL_URLS = (() => {
@@ -133,7 +144,7 @@ jQuery(function ($) {
     }
 
     function siteCat(site) {
-        return site.cat || (site.archived ? '休眠' : '未分类');
+        return site.cat || (site.archived ? navTr('menu.dormant', '休眠') : navTr('order.uncategorized', '未分类'));
     }
 
     // 分类下拉:按当前站点集重算选项(带条数),保留用户已选分类
@@ -145,11 +156,10 @@ jQuery(function ($) {
             const c = siteCat(r.site);
             counts[c] = (counts[c] || 0) + 1;
         });
-        const t = window.NavI18n && NavI18n.t ? NavI18n.t : function (s) { return s; };
         const cur = nailCat;
-        let html = '<option value="">' + esc(t('全部分类')) + ' (' + checkRows.length + ')</option>';
+        let html = '<option value="">' + esc(navTr('order.all-categories', '全部分类')) + ' (' + checkRows.length + ')</option>';
         Object.keys(counts).sort(function (a, b) { return a.localeCompare(b, 'zh-Hans-CN'); }).forEach(function (c) {
-            html += '<option value="' + esc(c) + '">' + esc(t(c)) + ' (' + counts[c] + ')</option>';
+            html += '<option value="' + esc(c) + '">' + esc(c) + ' (' + counts[c] + ')</option>';
         });
         sel.innerHTML = html;
         sel.value = counts[cur] ? cur : '';
@@ -173,7 +183,6 @@ jQuery(function ($) {
     $(document).on('click', '#nailSelectAll', function () {
         // 只作用于当前筛选后可见的行:3000 个站点靠一个一个点不现实
         const $btn = $(this);
-        const T = function (s) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(s) : s; };
         const $cbs = $('#nailRows [data-nail-check]');
         if (!$cbs.length) return;
         const allOn = $cbs.toArray().every(function (el) { return el.checked; });
@@ -183,13 +192,11 @@ jQuery(function ($) {
             if (id != null) nailSelected[id] = !allOn;
         });
         $btn.toggleClass('btn-secondary', !allOn).toggleClass('btn-outline-secondary', allOn)
-            .text(allOn ? T('全选可见') : T('取消全选'));
+            .text(allOn ? navTr('menu.select-all-shown', '全选可见') : navTr('menu.clear-selection', '取消全选'));
     });
 
     function renderCheckRows() {
         const $box = $('#nailRows').empty();
-        const T = function (s) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(s) : s; };
-        const en = !!(window.NavI18n && NavI18n.getLang() === 'en');
         let nOk = 0, nDead = 0, nUntested = 0, shown = 0;
         // 状态计数按全量算,不然切到「失败」后汇总会显示成 0 可连/0 未测,看着像数据丢了
         checkRows.forEach(function (r) {
@@ -201,10 +208,10 @@ jQuery(function ($) {
             let codeTxt, msTxt, note, codeCls;
             if (r.result) {
                 if (r.result.ok) { codeTxt = r.result.status != null ? 'HTTP ' + r.result.status : '—'; note = ''; codeCls = 'nail-badge-ok'; }
-                else { codeTxt = T('打不开'); note = r.result.error || ''; codeCls = 'nail-badge-dead'; }
+                else { codeTxt = navTr('menu.unreachable', '打不开'); note = r.result.error || ''; codeCls = 'nail-badge-dead'; }
                 msTxt = r.result.ms ? r.result.ms + ' ms' : '';
             } else {
-                codeTxt = r.site.old.at ? (r.site.old.code ? 'HTTP ' + r.site.old.code : '—') : T('未测');
+                codeTxt = r.site.old.at ? (r.site.old.code ? 'HTTP ' + r.site.old.code : '—') : navTr('menu.untested', '未测');
                 msTxt = r.site.old.at && r.site.old.ms ? r.site.old.ms + ' ms' : '';
                 note = ''; codeCls = 'nail-badge-muted';
             }
@@ -215,7 +222,7 @@ jQuery(function ($) {
             $cb.on('change', function () { nailSelected[r.site.id] = this.checked; });
             const $name = $('<div class="nail-name fw-bold">').text(r.site.name || r.site.url);
             const $url = $('<div class="nail-url">').text(r.site.url);
-            const $cat = $('<div class="nail-meta">').text(r.site.cat || (r.site.archived ? T('休眠') : ''));
+            const $cat = $('<div class="nail-meta">').text(r.site.cat || (r.site.archived ? navTr('menu.dormant', '休眠') : ''));
             const $code = $('<div class="nail-code">').addClass(codeCls).text(codeTxt);
             const $ms = $('<div class="nail-meta">').text(msTxt);
             const $note = $('<div class="nail-note">').text(note);
@@ -224,18 +231,16 @@ jQuery(function ($) {
         });
         const sum = $('#nailCheckSummary');
         if (sum) {
-            sum.text(en
-                ? 'Total ' + checkRows.length + ' · OK ' + nOk + ' · Failed ' + nDead + ' · Untested ' + nUntested
-                  + (shown !== checkRows.length ? ' · Showing ' + shown : '')
-                : '共 ' + checkRows.length + ' 条 · 可连 ' + nOk + ' · 失败 ' + nDead + ' · 未测 ' + nUntested
-                  + (shown !== checkRows.length ? ' · 当前筛选 ' + shown + ' 条' : ''));
+            sum.text(navTr('nail.summary', '共 {n} 条 · 可连 {ok} · 失败 {dead} · 未测 {untested}',
+                {n: checkRows.length, ok: nOk, dead: nDead, untested: nUntested})
+                + (shown !== checkRows.length ? navTr('nail.summary-shown', ' · 当前筛选 {n} 条', {n: shown}) : ''));
         }
         const $sa = $('#nailSelectAll');
         if ($sa.length) {
             const $cs = $('#nailRows [data-nail-check]');
             const allOn = !!$cs.length && $cs.toArray().every(function (el) { return el.checked; });
             $sa.toggleClass('btn-secondary', allOn).toggleClass('btn-outline-secondary', !allOn)
-                .text(allOn ? T('取消全选') : T('全选可见'));
+                .text(allOn ? navTr('menu.clear-selection', '取消全选') : navTr('menu.select-all-shown', '全选可见'));
         }
     }
 
@@ -244,7 +249,7 @@ jQuery(function ($) {
         refreshCheckRows();
         let targets = checkRows.map(function (r) { return r.site; });
         if (onlySelected) targets = targets.filter(function (s) { return nailSelected[s.id]; });
-        if (!targets.length) { showToast('没有可检测的勾选站点'); return; }
+        if (!targets.length) { showToast(navTr('nail.none-checkable', '没有可检测的勾选站点')); return; }
         checkBusy = true;
         const batches = chunk(targets, NAIL_BATCH);
         let done = 0;
@@ -252,7 +257,7 @@ jQuery(function ($) {
             if (k >= batches.length) {
                 checkBusy = false;
                 renderCheckRows();
-                showToast('检测完成：' + done + ' 条，刷新页面后卡片状态更新');
+                showToast(navTr('nail.check-done', '检测完成：{n} 条，刷新页面后卡片状态更新', {n: done}));
                 return;
             }
             const batch = batches[k].map(function (s) { return s.url; });
@@ -274,7 +279,7 @@ jQuery(function ($) {
                 error: function (xhr) {
                     checkBusy = false;
                     renderCheckRows();
-                    showToast((xhr.responseJSON && xhr.responseJSON.message) || '检测请求失败');
+                    showToast((xhr.responseJSON && xhr.responseJSON.message) || navTr('nail.check-failed', '检测请求失败'));
                 }
             });
         }
@@ -315,9 +320,9 @@ jQuery(function ($) {
         const ta = $('#nailPromptInput');
         const promptText = ta.val() || '';
         const lines = selectedSiteLines();
-        const text = promptText + '\n\n选中站点清单:\n' + (lines.length ? lines.join('\n') : '(未勾选站点)');
+        const text = promptText + '\n\n选中站点清单:\n' + (lines.length ? lines.join('\n') : navTr('nail.none-checked', '(未勾选站点)'));
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(function () { showToast('提示词与清单已复制'); })
+            navigator.clipboard.writeText(text).then(function () { showToast(navTr('nail.prompt-copied', '提示词与清单已复制')); })
                 .catch(function () { fallbackCopy(text); });
             return;
         }
@@ -329,8 +334,8 @@ jQuery(function ($) {
         ta.value = text;
         document.body.appendChild(ta);
         ta.select();
-        try { document.execCommand('copy'); showToast('提示词与清单已复制'); }
-        catch (e) { showToast('复制失败，请手动选择复制'); }
+        try { document.execCommand('copy'); showToast(navTr('nail.prompt-copied', '提示词与清单已复制')); }
+        catch (e) { showToast(navTr('nail.copy-failed', '复制失败，请手动选择复制')); }
         if (ta.parentNode) ta.parentNode.removeChild(ta);
     }
 
@@ -351,7 +356,7 @@ jQuery(function ($) {
 
     function parseAiReply(text) {
         const raw = String(text || '').trim();
-        if (!raw) return { error: '没有粘贴内容' };
+        if (!raw) return { error: navTr('nail.no-content', '没有粘贴内容') };
         const stripped = raw.replace(/```(?:json)?/gi, '').trim();
         let arr = null;
         const li = stripped.indexOf('['), ri = stripped.lastIndexOf(']');
@@ -361,7 +366,7 @@ jQuery(function ($) {
         if (Array.isArray(arr)) {
             const items = arr.map(normalizeParsed).filter(Boolean);
             if (items.length) return { items: items };
-            return { error: 'JSON 里没有可识别的条目' };
+            return { error: navTr('nail.no-json', 'JSON 里没有可识别的条目') };
         }
         const lines = stripped.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
         const textItems = [];
@@ -370,7 +375,7 @@ jQuery(function ($) {
             if (m) textItems.push({ url: m[1].trim(), newUrl: m[2].trim() });
         });
         if (textItems.length) return { items: textItems };
-        return { error: '解析失败:未找到 JSON 数组或「原网址 -> 新网址」文本行' };
+        return { error: navTr('nail.parse-failed', '解析失败:未找到 JSON 数组或「原网址 -> 新网址」文本行') };
     }
 
     function parseImport() {
@@ -392,11 +397,11 @@ jQuery(function ($) {
             const site = byUrl[String(it.url || '').trim()];
             let valid = /^https?:\/\//i.test(it.newUrl || '');
             let conflict = false, reason = '';
-            if (!site) { valid = false; reason = '库里找不到该网址'; }
+            if (!site) { valid = false; reason = navTr('nail.not-in-lib', '库里找不到该网址'); }
             else if (valid && existing[it.newUrl] && it.newUrl !== site.url) {
-                conflict = true; reason = '冲突,跳过';
+                conflict = true; reason = navTr('nail.conflict-skip', '冲突,跳过');
             } else if (valid && seenTargets[it.newUrl]) {
-                conflict = true; reason = '与本次批次内重复';
+                conflict = true; reason = navTr('nail.dup-in-batch', '与本次批次内重复');
             }
             if (valid && !conflict) seenTargets[it.newUrl] = 1;
             return Object.assign({}, it, {
@@ -405,7 +410,7 @@ jQuery(function ($) {
             });
         });
         renderImportPreview();
-        if ($result) $result.text('解析出 ' + linkPreview.length + ' 条,请核对后应用。');
+        if ($result) $result.text(navTr('nail.parsed-n', '解析出 {n} 条,请核对后应用。', {n: linkPreview.length}));
     }
 
     function renderImportPreview() {
@@ -418,11 +423,11 @@ jQuery(function ($) {
             $cb.on('change', function () { r.checked = this.checked; });
             const $from = $('<div class="nail-url">').text(r.url);
             const $arrow = $('<div class="nail-arrow">→</div>');
-            const $to = $('<div class="nail-url">').text(r.newUrl || '(仅补字段)');
+            const $to = $('<div class="nail-url">').text(r.newUrl || navTr('nail.fields-only', '(仅补字段)'));
             const $badge = $('<div class="nail-meta">');
             if (r.conflict) $badge.addClass('nail-badge-dead').text(r.reason);
-            else if (!r.valid) $badge.addClass('nail-badge-warn').text(r.reason || '非法 URL');
-            else $badge.addClass('nail-badge-ok').text('可应用');
+            else if (!r.valid) $badge.addClass('nail-badge-warn').text(r.reason || navTr('nail.invalid-url', '非法 URL'));
+            else $badge.addClass('nail-badge-ok').text(navTr('nail.applicable', '可应用'));
             $row.append($cb, $from, $arrow, $to, $badge);
             $box.append($row);
         });
@@ -493,7 +498,7 @@ jQuery(function ($) {
 
     function applyLinkFix() {
         const targets = linkPreview.filter(function (r) { return r.checked && !r.conflict && r.valid && r.site; });
-        if (!targets.length) { showToast('没有可应用的勾选条目'); return; }
+        if (!targets.length) { showToast(navTr('nail.none-applicable', '没有可应用的勾选条目')); return; }
         const owEl = $('#nailFillModeOverwrite');
         const overwrite = !!(owEl && owEl.prop('checked'));   // 默认仅补空字段:overwrite:false
         const snaps = targets.map(function (r) {
@@ -515,11 +520,11 @@ jQuery(function ($) {
                             if (x.r.newUrl) x.currentUrl = x.newUrl;
                             applied.push(x);
                         } else {
-                            skipped.push({ url: x.r.site.url, reason: (rs && rs.message) || '未写入' });
+                            skipped.push({ url: x.r.site.url, reason: (rs && rs.message) || navTr('nail.not-written', '未写入') });
                         }
                     });
                 }).catch(function () {
-                    batch.forEach(function (x) { skipped.push({ url: x.r.site.url, reason: '保存失败' }); });
+                    batch.forEach(function (x) { skipped.push({ url: x.r.site.url, reason: navTr('nail.save-failed', '保存失败') }); });
                 });
             });
         });
@@ -527,15 +532,15 @@ jQuery(function ($) {
             const $result = $('#nailResult');
             if (skipped.length) {
                 rollbackApplied(applied).then(function (failedCount) {
-                    let msg = '应用失败:' + skipped.length + ' 条未写入,已回滚本次已成功的改动';
-                    if (failedCount) msg += ';部分回滚未完成: ' + failedCount + ' 条';
+                    let msg = navTr('nail.apply-failed', '应用失败:{n} 条未写入,已回滚本次已成功的改动', {n: skipped.length});
+                    if (failedCount) msg += navTr('nail.rollback-partial', ';部分回滚未完成: {n} 条', {n: failedCount});
                     if ($result) $result.text(msg);
                     showToast(msg);
                     renderImportPreview();
                 });
                 return;
             }
-            const msg = '应用完成:成功 ' + applied.length + ' 条,跳过 ' + skipped.length + ' 条(冲突/非法/失败)';
+            const msg = navTr('nail.apply-done', '应用完成:成功 {ok} 条,跳过 {skipped} 条(冲突/非法/失败)', {ok: applied.length, skipped: skipped.length});
             if ($result) $result.text(msg);
             showToast(msg);
             setTimeout(function () { location.reload(); }, 800);

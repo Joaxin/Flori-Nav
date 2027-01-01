@@ -4,6 +4,24 @@
 (function () {
     // 2026-11-25:顶栏按钮已移除,不再引用 navGuestLoginBtn(留死变量只会让人以为还有按钮)
     function setBusy(v) {}
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
     var NAV_GUEST_URLS = {};
     try { NAV_GUEST_URLS = JSON.parse((document.getElementById('navGuestUrls') || {}).textContent || '{}') || {}; } catch (e) {}
     function csrfToken() {
@@ -13,9 +31,9 @@
     function openLogin() {
         if (!window.navPrompt) return;
         window.navPrompt({
-            title: '主人登录',
-            placeholder: '粘贴访问令牌；快捷键 Ctrl/Cmd+Shift+L',
-            confirmLabel: '登录'
+            title: T('menu.owner-sign-in', null, '主人登录'),
+            placeholder: T('gl.login_ph', null, '粘贴访问令牌；快捷键 Ctrl/Cmd+Shift+L'),
+            confirmLabel: T('gl.login_submit', null, '登录')
         }).then(function (token) {
             if (!token) return;
             setBusy(true);
@@ -29,11 +47,11 @@
                         location.reload();
                         return;
                     }
-                    throw new Error((d && d.message) || ('登录失败（' + r.status + '）'));
+                    throw new Error((d && d.message) || T('gl.login_failed', { status: r.status }, '登录失败（{status}）'));
                 });
             }).catch(function (err) {
                 setBusy(false);
-                if (window.navToast) window.navToast(err && err.message === 'timeout' ? '登录请求超时，请检查网络后重试' : (err && err.message ? err.message : '登录请求失败'));
+                if (window.navToast) window.navToast(err && err.message === 'timeout' ? T('gl.login_timeout', null, '登录请求超时，请检查网络后重试') : (err && err.message ? err.message : T('gl.login_error', null, '登录请求失败')));
             });
         });
         // 2026-11-25:顶栏按钮已删,「也可用快捷键…」这句提示一并去掉;

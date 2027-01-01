@@ -202,11 +202,15 @@ class NavWriteTokenTests(TestCase):
 
     def test_query_token_sets_cookie(self):
         resp = self.client.get(reverse('nav_sites'), {'nav_token': self.TOKEN})
-        self.assertEqual(200, resp.status_code)
+        # 写 cookie 后 302 到去掉 nav_token 的同一地址,令牌不留在浏览器历史/Referer 里
+        self.assertEqual(302, resp.status_code)
+        self.assertNotIn('nav_token', resp['Location'])
         cookie = resp.cookies['nav_token']
         self.assertEqual(self.TOKEN, cookie.value)
         self.assertTrue(cookie['httponly'])       # 前端从不读它,2026-11-14 改为 HttpOnly
         self.assertEqual('Lax', cookie['samesite'])
+        page = self.client.get(resp['Location'])
+        self.assertEqual(200, page.status_code)
 
     def test_non_write_method_path_unaffected(self):
         """不在 /api/nav/ 前缀下的路径不受令牌影响。"""

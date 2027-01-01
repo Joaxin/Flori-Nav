@@ -291,8 +291,8 @@ class DualEndSkeletonParityTests(_StaticGuestPagesMixin, TestCase):
         """2026-12-12 设置收为 3 个 tab 后,最后一个两端同名「维护」。"""
         owner, guest = self._pages()
         for name, html in (('owner', owner), ('guest', guest)):
-            seg = html[html.index('id="tabBtn-sort"'):][:160]
-            self.assertIn('维护', seg, name)
+            seg = html[html.index('id="tabBtn-sort"'):][:300]
+            self.assertIn('settings.maintenance', seg, name)
 
 
 class GuestParityTests(_StaticGuestPagesMixin, TestCase):
@@ -444,7 +444,7 @@ class GuestLocalToolingTests(_StaticGuestPagesMixin, TestCase):
     def test_single_backup_entry_per_menu(self):
         # 访客菜单与主人菜单各只有一个「整包备份」入口;旧的两条文案与按钮 id 都已删除。
         for html in (self.guest, self.owner):
-            self.assertEqual(html.count('整包备份</button>'), 1)
+            self.assertEqual(html.count('data-i18n="card.full-backup"'), 1)
             self.assertEqual(html.count('data-nav-backup'), 1)
         for gone in ('整包备份(JSON)', '整包备份(本机)', 'navGuestExportJson', '整包备份 JSON'):
             self.assertNotIn(gone, self.guest)
@@ -530,13 +530,18 @@ class GuestLocalAiTests(_StaticGuestPagesMixin, TestCase):
         for bad in ('/api/nav/pet-chat', '/api/nav/pet-quick', '/api/nav/pet-whisper',
                     '/api/nav/ai-generate', '/api/nav/ai-classify', '/api/nav/pet-balance'):
             self.assertNotIn(bad, self.ai_js)
-        # 提示词与 nav/ai.py 同文:两条路径(接口/手动粘贴)约束一致
-        self.assertIn('只推荐你非常确定真实存在的网站', self.ai_js)
-        self.assertIn('只推荐你非常确定真实存在的网站', self.ai_py)
-        self.assertIn('同类服务必须归到同一个分类', self.ai_js)
-        self.assertIn('同类服务必须归到同一个分类', self.ai_py)
-        self.assertIn('标签只能从用户给出的标签词表里选', self.ai_js)
-        self.assertIn('标签只能从用户给出的标签词表里选', self.ai_py)
+        # 提示词统一来自共享契约 nav-ai-spec.json(2026-12-31):访客端读 #navAiSpec,不再与 ai.py 手抄两份
+        import json
+        spec = json.loads((Path(__file__).resolve().parent / 'static' / 'nav-ai-spec.json')
+                          .read_text(encoding='utf-8'))
+        prompts = spec['prompts']
+        self.assertIn('只推荐你非常确定真实存在的网站', prompts['site_system'])
+        self.assertIn('同类服务必须归到同一个分类', prompts['classify_system'])
+        self.assertIn('标签只能从用户给出的标签词表里选', prompts['classify_system'])
+        for token in ("specPrompt('site_system'", "specPrompt('classify_system'",
+                      "specPrompt('guest_suggest_system'", 'navAiSpec'):
+            self.assertIn(token, self.ai_js)
+        self.assertNotIn('只推荐你非常确定真实存在的网站', self.ai_py)   # ai.py 侧同样从 spec 读
         # 添加站点 AI 推荐:国内版/国外版两个官方入口的规则双端同文
         for token in ('国内版', '国外版'):
             self.assertIn(token, self.ai_js)
@@ -556,7 +561,9 @@ class GuestLocalAiTests(_StaticGuestPagesMixin, TestCase):
         # 桌宠模型覆盖:cfg 清洗保留 modelPet,旧配置缺失时回落空串;modelFor 桌宠任务优先它
         self.assertIn('modelPet', ai)
         self.assertIn('modelPet: String(raw.modelPet', ai)
-        self.assertIn("task === 'pet' || task === 'whisper'", ai)
+        self.assertIn('modelFast: String(raw.modelFast', ai)
+        self.assertIn("if (task === 'pet') return c.modelPet || c.model;", ai)
+        self.assertIn("if (task === 'whisper' || task === 'suggest' || task === 'search') return c.modelFast || c.model;", ai)
         # 环形调用日志:键名、上限、对外快照与清空 API
         self.assertIn('navGuestAiLogV1', ai)
         self.assertIn('LOG_MAX = 100', ai)
@@ -589,7 +596,7 @@ class GuestLocalAiTests(_StaticGuestPagesMixin, TestCase):
         # 手机端顶栏减法:体检篮收进「更多」菜单；桌面顶栏的 data-nav-basket="nav" 仍保留
         self.assertIn('data-nav-basket="menu"', self.template)
         self.assertIn('data-nav-basket="nav"', self.template)
-        self.assertIn('体检篮（本机）', self.template)
+        self.assertIn('tip.health-basket-local', self.template)
         # 体检篮只做浏览器探测,不请求本站写接口
         self.assertIn('no-cors', self.ai_js)
         self.assertIn('window.navGuestProbeUrl', self.mg_js)
@@ -849,9 +856,9 @@ class GuestMetadataLineTests(_StaticGuestPagesMixin, TestCase):
         # 卡片图标三级回退:favicon 图片(失败回退字母)→ 文字图标 → 默认首字母
         for token in ('letterFav', 'ng-meta-fav-img', 'favicon', 'iconText', 'iconColor', 'iconSize'):
             self.assertIn(token, self.template)
-        # 子链接 / 备用入口改走统一渲染器的 .site-tags / .site-tag--link + .site-sub-btn 契约
+        # 子链接 / 备用入口改走统一渲染器的 .site-tags chip + 兄弟 .site-sub-btn 契约
         render = static_text('js/nav-card-render.js')
-        for token in ('site-tag--link', 'site-sub-btn', 'childN', 'altN', 'site-tags'):
+        for token in ('site-sub-btn', 'childN', 'altN', 'site-tags'):
             self.assertIn(token, render)
         for token in ('.ng-meta-badge', '.ng-meta-links', '.ng-meta-link-row',
                       '.nge-link-row', '.ng-tool-group'):
@@ -861,14 +868,12 @@ class GuestMetadataLineTests(_StaticGuestPagesMixin, TestCase):
         # 访客本机卡不再自建 ngMetaLinkPanel;按主人 _nav_site_card.html 的 data-has-sub
         # + site-sub/site-alt 契约,复用 stars-filter.js 的同一个 #subModal。
         render = static_text('js/nav-card-render.js')
-        for token in ('data-has-sub', 'data-main-url', 'site-subs', 'site-alt',
-                      'subLabel', 'site-tag--link'):
+        for token in ('data-has-sub', 'data-main-url', 'site-subs', 'site-alt', 'subLabel'):
             self.assertIn(token, render + self.template)
-        for token in ("setAttribute('data-subpages', '1')", "setAttribute('role', 'button')"):
+        for token in ("setAttribute('data-subpages', '1')",):
             self.assertIn(token, render)
         stars = (Path(__file__).resolve().parent / 'static' / 'js' / 'stars-filter.js').read_text(encoding='utf-8')
-        self.assertIn('site-card[data-has-sub]', stars)
-        self.assertIn('.ng-meta-badge[data-subpages]', stars)
+        self.assertIn(".site-sub-btn", stars)
         self.assertNotIn('ngMetaLinkPanel', self.template)
 
     def test_tool_meta_edit_and_grouped_render(self):
@@ -923,7 +928,7 @@ class GuestFavLocalizeTests(SimpleTestCase):
     def test_localize_entries_in_manage_and_template(self):
         for token in ('localizeAll', 'localizeFavicons'):
             self.assertIn(token, self.mg_js)
-        for token in ('本地化全部图标', '不做任何服务端下载', '整包备份'):
+        for token in ('card.cache-all-icons', 'tip.localize_all_hint'):
             self.assertIn(token, self.template)
 
 
@@ -1110,7 +1115,7 @@ class GuestSnapshotManageTests(_StaticGuestPagesMixin, TestCase):
 
     def test_snapshot_bulk_copy_and_large_select_guard(self):
         # D7 访客快照多选与主人侧同一口径:0 项文案、全选范围、>10 二次确认
-        for token in ("'已选 0 项'", '全选当前可见', "T('（{n} 项）')", 'cards.length > 10',
+        for token in ("'已选 0 项'", '全选当前可见', 'tip.n', '（{n} 项）', 'cards.length > 10',
                       '一次选中', 'confirmLabel'):
             self.assertIn(token, self.snap_js)
 
@@ -1226,7 +1231,7 @@ class S1MenuAndLoginContractTests(_StaticGuestPagesMixin, TestCase):
         # C1(2026-12-12):数据动作从「···」移入维护页,入口 id 与行为不动
         sort_tab = self.owner.split('id="setTabSort"', 1)[1].split('id="navBasketDrawer"', 1)[0]
         for label in ('服务端数据', '本机数据'):
-            self.assertIn('class="nav-set-h">%s</div>' % label, sort_tab)
+            self.assertRegex(sort_tab, r'class="nav-set-h"[^>]*>' + re.escape(label))
         self.assertIn('id="navDataCard"', sort_tab)
         menu = self.owner.split('nav-more-menu', 1)[1].split('</ul>', 1)[0]
         for bid in ('navExportBtn', 'navImportBtn', 'navExportBookmarkBtn'):
@@ -1256,7 +1261,7 @@ class S1MenuAndLoginContractTests(_StaticGuestPagesMixin, TestCase):
         # C2:访客「添加站点」可见文案收短为「添加本机」——与主人「添加站点」等宽,顶栏 chip 位置两端对齐;id/aria-label/tooltip 保留
         self.assertIn('id="navGuestAddBtn"', self.guest)
         self.assertIn('aria-label="添加本机站点"', self.guest)
-        self.assertIn('<span>添加本机</span>', self.guest)
+        self.assertIn('<span data-i18n="menu.add-local">添加本机</span>', self.guest)
         self.assertNotIn('<span>添加站点</span>', self.guest)
 
     def test_guest_menu_merged_two_rows(self):
@@ -1264,14 +1269,14 @@ class S1MenuAndLoginContractTests(_StaticGuestPagesMixin, TestCase):
         for attr in ('data-nav-stats', 'data-nav-foot', 'data-nav-care', 'data-nav-localize-all'):
             self.assertIn(attr, self.guest)
         self.assertEqual(self.guest.count('<li class="d-flex gap-1'), 2)
-        first_row = self.guest[self.guest.index('data-nav-stats'):self.guest.index('data-nav-stats') + 220]
+        first_row = self.guest[self.guest.index('data-nav-stats'):self.guest.index('data-nav-stats') + 420]
         self.assertIn('data-nav-foot', first_row)
-        second_row = self.guest[self.guest.index('data-nav-care'):self.guest.index('data-nav-care') + 220]
+        second_row = self.guest[self.guest.index('data-nav-care'):self.guest.index('data-nav-care') + 420]
         self.assertIn('data-nav-localize-all', second_row)
 
     def test_guest_bookmark_json_label_drops_version(self):
         # C6:版本号字样去掉,格式常量与文件名不受影响
-        self.assertIn('访客书签 JSON</button>', self.guest)
+        self.assertIn('data-i18n="menu.guest-bookmarks-json"', self.guest)
         self.assertNotIn('访客书签 JSON(v2)', self.guest)
         self.assertNotIn('打包成 v2 JSON', self.guest)
 
@@ -1281,7 +1286,7 @@ class S1MenuAndLoginContractTests(_StaticGuestPagesMixin, TestCase):
         # 也进本机工具上传;不再为了隐藏入口把整块删掉(那会让访客页面比主人矮 48px)
         self.assertNotIn('id="navGuestToolBtn"', self.guest)
         self.assertIn('id="toolsEmpty"', self.guest)
-        self.assertIn('<i class="fas fa-upload"></i>上传工具', self.owner)
+        self.assertIn('<i class="fas fa-upload"></i><span data-i18n="card.upload-tool">上传工具</span>', self.owner)
         self.assertNotIn('<i class="fas fa-screwdriver-wrench"></i>上传工具', self.guest)
         self.assertNotIn('<i class="fas fa-screwdriver-wrench"></i>上传工具', self.owner)
         self.assertIn('id="navGuestExportHtml" data-tip="浏览器收藏夹格式 HTML', self.guest)
@@ -1292,8 +1297,11 @@ class S1MenuAndLoginContractTests(_StaticGuestPagesMixin, TestCase):
     def test_cmd_palette_hint_says_local(self):
         # B6:命令面板整包备份/恢复 hint 不再写 JSON,统一为本机口径
         js = (Path(__file__).resolve().parent / 'static' / 'js' / 'nav-cmd.js').read_text(encoding='utf-8')
-        self.assertIn("title: '整包备份', hint: '本机'", js)
-        self.assertIn("title: '整包恢复(本机)', hint: '本机'", js)
+        self.assertIn("id: 'backup',", js)
+        self.assertIn("titleZh: '整包备份'", js)
+        self.assertIn("hintKey: 'gm.local', hintZh: '本机'", js)
+        self.assertIn("id: 'restore',", js)
+        self.assertIn("titleKey: 'menu.full-restore-local', titleZh: '整包恢复(本机)'", js)
         self.assertNotIn("hint: 'JSON'", js)
 
 
@@ -1669,13 +1677,12 @@ class GuestWebdavContractTests(_StaticGuestPagesMixin, TestCase):
         self.js = (base / 'nav-webdav.js').read_text(encoding='utf-8')
         self.backup = (base / 'nav-backup.js').read_text(encoding='utf-8')
 
-    def test_only_guest_mounts_webdav(self):
-        self.assertIn('data-nav-webdav', self.guest)
-        self.assertIn('navWebdavModal', self.guest)
-        self.assertIn('js/nav-webdav.js', self.guest)
-        self.assertNotIn('data-nav-webdav', self.owner)
-        self.assertNotIn('navWebdavModal', self.owner)
-        self.assertNotIn('js/nav-webdav.js', self.owner)
+    def test_webdav_available_in_both_modes(self):
+        """2026-12-31：主人端也补齐 WebDAV 备份入口，与游客端共用同一套前端直连实现。"""
+        for html in (self.guest, self.owner):
+            self.assertIn('data-nav-webdav', html)
+            self.assertIn('navWebdavModal', html)
+            self.assertIn('js/nav-webdav.js', html)
 
     def test_direct_browser_webdav_no_owner_api(self):
         for token in ('PROPFIND', 'PUT', 'GET', 'Authorization', 'Basic ', 'Depth',
@@ -1731,7 +1738,7 @@ class GuestFolderBackupTests(_StaticGuestPagesMixin, TestCase):
         # 文件夹恢复必须回到 nav-backup 的同一套 format 校验 + 覆盖确认 + 落盘 + 刷新。
         for token in ('restoreObject: restorePackObject', 'parse: parsePack'):
             self.assertIn(token, self.backup)
-        self.assertIn("title: '恢复整包备份'", self.backup)
+        self.assertIn("title: navTr('bk.restore-title', '恢复整包备份')", self.backup)
         self.assertIn('danger: true', self.backup)
         self.assertIn('window.navBackup.restoreObject(pack, { source: item.name })', self.fs)
 

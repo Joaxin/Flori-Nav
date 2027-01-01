@@ -2,6 +2,17 @@
    csrf/post 自带，toast 走 navToast，URL 读 #navAiUrls。 */
 jQuery(function ($) {
     'use strict';
+    function navTr(key, zhDefault, vars) {
+        try {
+            if (window.NavI18n && window.NavI18n.t) {
+                var v = window.NavI18n.t(key, vars);
+                if (v && v !== key) return v;
+            }
+        } catch (e) {}
+        var s = zhDefault || key;
+        if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+        return s;
+    }
     const NAC_URLS = (() => {
         try { return JSON.parse(document.getElementById('navAiClassifyUrls').textContent) || {}; } catch (e) { return {}; }
     })();
@@ -69,7 +80,7 @@ jQuery(function ($) {
         return post(NAC_URLS.items, {scope: $('#nacScope').val(), category: $('#nacCat').val(),
                                      limit: $('#nacLimit').val()}, 15000)
             .then(d => {
-                if (d.status !== 'ok') throw new Error(d.message || '取站点失败');
+                if (d.status !== 'ok') throw new Error(d.message || navTr('nac.fetch-failed', '取站点失败'));
                 nacItems = d.items || [];
                 return d;
             });
@@ -85,27 +96,27 @@ jQuery(function ($) {
     function render(total, note) {
         const hidden = Math.max(0, total - nacRows.length);
         $('#nacResult').empty();
-        say('AI 返回 ' + total + ' 条：其中 ' + hidden + ' 条分类和标签本来就对（已隐藏），'
-            + nacRows.length + ' 条建议调整。');
+        say(navTr('nac.summary', 'AI 返回 {total} 条：其中 {hidden} 条分类和标签本来就对（已隐藏），{rows} 条建议调整。',
+            {total: total, hidden: hidden, rows: nacRows.length}));
         // 中途某批失败时,已拿到的建议照样列出来,别让用户白等
         if (note) {
             $('#nacResult').append($('<div class="alert alert-warning py-1 px-2 small mt-2"></div>').text(note));
         }
         if (!nacRows.length) {
             $('#nacResult').append($('<div class="alert alert-success mb-0"></div>')
-                .text('这批站点的分类和标签都没问题，不用改。'));
+                .text(navTr('nac.all-ok', '这批站点的分类和标签都没问题，不用改。')));
             return;
         }
         const $tools = $('<div class="nac-toolbar d-flex align-items-center gap-2 mb-1"></div>');
         $('<span class="small text-muted me-auto nac-count"></span>').appendTo($tools);
-        $('<button type="button" class="btn btn-sm btn-outline-secondary" data-adopt="all">全选</button>').appendTo($tools);
-        $('<button type="button" class="btn btn-sm btn-outline-secondary" data-adopt="none">全部忽略</button>').appendTo($tools);
+        $('<button type="button" class="btn btn-sm btn-outline-secondary" data-adopt="all">').text(navTr('tip.select-all', '全选')).appendTo($tools);
+        $('<button type="button" class="btn btn-sm btn-outline-secondary" data-adopt="none">').text(navTr('nac.select-none', '全部忽略')).appendTo($tools);
         $('#nacResult').append($tools);
 
         const $wrap = $('<div class="table-responsive nac-tablewrap"></div>');
         const $t = $('<table class="table table-sm align-middle mb-0 w-100 nac-table"><thead>'
-            + '<tr><th style="width:17%">站点</th><th style="width:41%">现分类 → 建议</th>'
-            + '<th style="width:26%">标签（逗号分隔）</th><th class="text-end" style="width:16%">是否采纳</th>'
+            + '<tr><th style="width:17%">' + navTr('form.site', '站点') + '</th><th style="width:41%">' + navTr('nac.th-current', '现分类 → 建议') + '</th>'
+            + '<th style="width:26%">' + navTr('nac.th-tags', '标签（逗号分隔）') + '</th><th class="text-end" style="width:16%">' + navTr('nac.th-adopt', '是否采纳') + '</th>'
             + '</tr></thead><tbody></tbody></table>');
         const $tb = $t.find('tbody');
         nacRows.forEach(function (r, i) {
@@ -117,16 +128,17 @@ jQuery(function ($) {
             // 一行读完:现分类 → [新大类][新小分类];分类没变时整行弱化并标「分类不变」
             const $line = $('<div class="d-flex align-items-center gap-1 nac-catline"></div>')
                 .toggleClass('nac-same', sameCat);
+            const oldLabel = (r.old_category || navTr('order.uncategorized', '未分类')) + (r.old_subcat ? ' / ' + r.old_subcat : '');
             $('<span class="text-muted small text-truncate nac-old">')
-                .text((r.old_category || '未分类') + (r.old_subcat ? ' / ' + r.old_subcat : ''))
-                .attr('title', (r.old_category || '未分类') + (r.old_subcat ? ' / ' + r.old_subcat : ''))
+                .text(oldLabel)
+                .attr('title', oldLabel)
                 .appendTo($line);
             $('<span class="text-muted small nac-arrow">→</span>').appendTo($line);
-            $('<input class="form-control form-control-sm nac-cat" aria-label="新大类">')
+            $('<input class="form-control form-control-sm nac-cat" aria-label="' + navTr('nac.aria-new-cat', '新大类') + '">')
                 .val(r.category).appendTo($line);
-            $('<input class="form-control form-control-sm nac-sub" placeholder="小分类(可空)" aria-label="新小分类">')
+            $('<input class="form-control form-control-sm nac-sub" placeholder="' + navTr('nac.placeholder-sub', '小分类(可空)') + '" aria-label="' + navTr('nac.aria-new-sub', '新小分类') + '">')
                 .val(r.subcat).appendTo($line);
-            if (sameCat) $('<span class="badge nac-same-badge">分类不变</span>').appendTo($line);
+            if (sameCat) $('<span class="badge nac-same-badge">').text(navTr('nac.badge-same', '分类不变')).appendTo($line);
             const $catTd = $('<td>').append($line);
             if (r.reason) {
                 $('<div class="small text-muted nac-reason">').text(r.reason).attr('title', r.reason).appendTo($catTd);
@@ -135,19 +147,20 @@ jQuery(function ($) {
 
             // 标签 diff:标签有变化时,输入框下方挂一行原标签,Review 时不用凭记忆对
             const $tagsTd = $('<td>');
-            $tagsTd.append($('<input class="form-control form-control-sm nac-tags" aria-label="标签">')
+            $tagsTd.append($('<input class="form-control form-control-sm nac-tags" aria-label="' + navTr('form.tags', '标签') + '">')
                 .val((r.tags || []).join(', ')));
             if (tagKey(r.tags) !== tagKey(r.old_tags)) {
+                const oldTags = (r.old_tags || []).join(', ') || navTr('nac.old-tags-none', '（无）');
                 $tagsTd.append($('<div class="small text-muted text-truncate nac-diff">')
-                    .text('原：' + ((r.old_tags || []).join(', ') || '（无）'))
-                    .attr('title', '原标签：' + ((r.old_tags || []).join(', ') || '（无）')));
+                    .text(navTr('nac.old-tags', '原：{tags}', {tags: oldTags}))
+                    .attr('title', navTr('nac.old-tags-title', '原标签：{tags}', {tags: oldTags})));
             }
             $tagsTd.appendTo($tr);
 
             const $adopt = $('<label class="form-check form-switch nac-adopt-wrap mb-0">');
             $('<input type="checkbox" class="form-check-input nac-adopt" role="switch">')
                 .prop('checked', !!nacAdopt[i]).appendTo($adopt);
-            $('<span class="nac-adopt-txt"></span>').text(nacAdopt[i] ? '已采纳' : '已忽略').appendTo($adopt);
+            $('<span class="nac-adopt-txt"></span>').text(nacAdopt[i] ? navTr('nac.adopt', '已采纳') : navTr('nac.ignore', '已忽略')).appendTo($adopt);
             $('<td class="text-end">').append($adopt).appendTo($tr);
             $tr.appendTo($tb);
         });
@@ -167,7 +180,7 @@ jQuery(function ($) {
             const on = !!nacAdopt[i];
             $(this).toggleClass('nac-row-off', !on);
             $(this).find('.nac-adopt').prop('checked', on);
-            $(this).find('.nac-adopt-txt').text(on ? '已采纳' : '已忽略');
+            $(this).find('.nac-adopt-txt').text(on ? navTr('nac.adopt', '已采纳') : navTr('nac.ignore', '已忽略'));
         });
         paintApply();
     }
@@ -175,16 +188,16 @@ jQuery(function ($) {
     function paintApply() {
         const n = nacAdopt.filter(Boolean).length;
         const total = nacAdopt.length;
-        $('#nacApplyCount').text('已采纳 ' + n + ' / 共 ' + total + ' 条');
-        $('#nacResult .nac-count').text('共 ' + total + ' 条建议，默认全采纳');
-        $('#nacApply').text('应用已采纳的 ' + n + ' 条').prop('disabled', n === 0);
+        $('#nacApplyCount').text(navTr('nac.adopt-count', '已采纳 {n} / 共 {total} 条', {n: n, total: total}));
+        $('#nacResult .nac-count').text(navTr('nac.count-note', '共 {total} 条建议，默认全采纳', {total: total}));
+        $('#nacApply').text(navTr('nac.apply-n', '应用已采纳的 {n} 条', {n: n})).prop('disabled', n === 0);
     }
 
     $('#nacResult').on('change', '.nac-adopt', function () {
         const i = +$(this).closest('tr').attr('data-i');
         nacAdopt[i] = this.checked;
         $(this).closest('tr').toggleClass('nac-row-off', !this.checked);
-        $(this).closest('.nac-adopt-wrap').find('.nac-adopt-txt').text(this.checked ? '已采纳' : '已忽略');
+        $(this).closest('.nac-adopt-wrap').find('.nac-adopt-txt').text(this.checked ? navTr('nac.adopt', '已采纳') : navTr('nac.ignore', '已忽略'));
         paintApply();
     });
     $('#nacResult').on('click', '[data-adopt]', function () {
@@ -204,19 +217,19 @@ jQuery(function ($) {
                        subcat: String($(this).find('.nac-sub').val() || '').trim(),
                        tags: splitTags($(this).find('.nac-tags').val())});
         });
-        if (!rows.length) { toast('没有勾选任何变更'); return; }
-        const $btn = $('#nacApply').prop('disabled', true).text('正在应用…');
+        if (!rows.length) { toast(navTr('nac.none-selected', '没有勾选任何变更')); return; }
+        const $btn = $('#nacApply').prop('disabled', true).text(navTr('nac.applying', '正在应用…'));
         post(NAC_URLS.apply, {rows: rows}, 30000).then(d => {
             if (d.status !== 'ok') {
-                $btn.prop('disabled', false).text('重试');
-                say(d.message || '应用失败', 'danger');
+                $btn.prop('disabled', false).text(navTr('care.retry', '重试'));
+                say(d.message || navTr('nac.apply-failed', '应用失败'), 'danger');
                 return;
             }
-            toast('已更新 ' + d.updated + ' 个站点,正在刷新…');
+            toast(navTr('nac.updated-n', '已更新 {n} 个站点,正在刷新…', {n: d.updated}));
             setTimeout(() => location.reload(), 900);
         }).catch(() => {
-            $btn.prop('disabled', false).text('重试');
-            say('请求失败,请重试', 'danger');
+            $btn.prop('disabled', false).text(navTr('care.retry', '重试'));
+            say(navTr('nac.request-failed', '请求失败,请重试'), 'danger');
         });
     }
 
@@ -224,9 +237,9 @@ jQuery(function ($) {
     window.nacRun = function () {
         const $btn = $('#nacGo').prop('disabled', true);
         $('#nacResult').empty();
-        say('正在取站点…');
+        say(navTr('nac.fetching', '正在取站点…'));
         fetchItems().then(function () {
-            if (!nacItems.length) { say('没有符合条件的站点'); $btn.prop('disabled', false); return; }
+            if (!nacItems.length) { say(navTr('nac.no-sites', '没有符合条件的站点')); $btn.prop('disabled', false); return; }
             const chunks = [];
             for (let i = 0; i < nacItems.length; i += NAC_BATCH) chunks.push(nacItems.slice(i, i + NAC_BATCH));
             const acc = [];
@@ -237,24 +250,25 @@ jQuery(function ($) {
                     applyRows(acc, done);
                     return;
                 }
-                say('AI 正在分类:' + done + '/' + nacItems.length
-                    + '(第 ' + (k + 1) + '/' + chunks.length + ' 批)…');
-                post(NAC_URLS.batch, {items: chunks[k]}, 120000).then(function (d) {
+                say(navTr('nac.classifying', 'AI 正在分类:{done}/{total} (第 {batch}/{chunks} 批)…',
+                    {done: done, total: nacItems.length, batch: k + 1, chunks: chunks.length}));
+                post(NAC_URLS.batch, {items: chunks[k]}, 50000).then(function (d) {
                     if (d.status !== 'ok') {
                         $btn.prop('disabled', false);
-                        const note = '第 ' + (k + 1) + '/' + chunks.length + ' 批失败:'
-                            + (d.message || '未知错误');
+                        const note = navTr('nac.batch-failed', '第 {batch}/{chunks} 批失败:',
+                            {batch: k + 1, chunks: chunks.length})
+                            + (d.message || navTr('nac.unknown-error', '未知错误'));
                         if (d.code === 'ai_not_configured') {
                             // 没配接口不是错误路径:直接把手动模式摊开
                             $('#nacManual').removeClass('d-none');
                             $('#nacStatus').empty().append(
                                 $('<span class="text-danger"></span>').text(d.message));
-                            say('未配置 AI 接口 —— 用下面的提示词模式,一样能跑。');
+                            say(navTr('nac.ai-not-configured', '未配置 AI 接口 —— 用下面的提示词模式,一样能跑。'));
                         } else if (acc.length) {
                             // 已经跑出来的几批照样摆出来,标注哪一批断的
-                            applyRows(acc, acc.length, note + ';前面的 ' + acc.length + ' 条建议已保留');
+                            applyRows(acc, acc.length, note + navTr('nac.batch-kept', ';前面的 {n} 条建议已保留', {n: acc.length}));
                         } else {
-                            say(d.message || '分类失败', 'danger');
+                            say(d.message || navTr('nac.classify-failed', '分类失败'), 'danger');
                         }
                         return;
                     }
@@ -263,71 +277,72 @@ jQuery(function ($) {
                     step(k + 1);
                 }).catch(function () {
                     $btn.prop('disabled', false);
-                    const note = '第 ' + (k + 1) + '/' + chunks.length + ' 批请求失败(网络/超时)';
+                    const note = navTr('nac.batch-request-failed', '第 {batch}/{chunks} 批请求失败(网络/超时)',
+                        {batch: k + 1, chunks: chunks.length});
                     if (acc.length) {
-                        applyRows(acc, acc.length, note + ';前面的 ' + acc.length + ' 条建议已保留');
+                        applyRows(acc, acc.length, note + navTr('nac.batch-kept', ';前面的 {n} 条建议已保留', {n: acc.length}));
                     } else {
-                        say('请求失败,请重试', 'danger');
+                        say(navTr('nac.request-failed', '请求失败,请重试'), 'danger');
                     }
                 });
             };
             step(0);
         }).catch(function (e) {
             $btn.prop('disabled', false);
-            say(e.message || '取站点失败', 'danger');
+            say(e.message || navTr('nac.fetch-failed', '取站点失败'), 'danger');
         });
     };
 
     // ==== 无 API 手动模式:提示词复制出去跑,回复粘回来解析 ====
     window.nacPrompt = function () {
         const $btn = $('#nacPromptGo').prop('disabled', true);
-        $('#nacStatus').empty().append($('<span class="text-muted"></span>').text('正在生成提示词…'));
+        $('#nacStatus').empty().append($('<span class="text-muted"></span>').text(navTr('nac.generating-prompt', '正在生成提示词…')));
         (nacItems.length ? Promise.resolve() : fetchItems())
             .then(function () {
-                if (!nacItems.length) throw new Error('没有符合条件的站点');
+                if (!nacItems.length) throw new Error(navTr('nac.no-sites', '没有符合条件的站点'));
                 return post(NAC_URLS.prompt, {items: nacItems}, 30000);
             })
             .then(function (d) {
                 $btn.prop('disabled', false);
-                if (d.status !== 'ok') throw new Error(d.message || '生成失败');
+                if (d.status !== 'ok') throw new Error(d.message || navTr('nac.gen-failed', '生成失败'));
                 $('#nacPrompt').val(d.prompt);
                 const copy = window.navCopyText ? window.navCopyText(d.prompt) : Promise.reject();
                 copy.then(() => {
                     $('#nacStatus').empty().append($('<span class="text-success"></span>')
-                        .text('✓ 提示词已复制(共 ' + d.count + ' 个站点)——去任意 AI 粘贴发送,再把回复整段粘回来。'));
+                        .text(navTr('nac.prompt-copied', '✓ 提示词已复制(共 {n} 个站点)——去任意 AI 粘贴发送,再把回复整段粘回来。', {n: d.count})));
                 }).catch(() => {
                     $('#nacStatus').empty().append($('<span class="text-warning"></span>')
-                        .text('已生成,但自动复制失败:请手动全选复制上方提示词。'));
+                        .text(navTr('nac.prompt-copy-failed', '已生成,但自动复制失败:请手动全选复制上方提示词。')));
                 });
             })
             .catch(function (e) {
                 $btn.prop('disabled', false);
-                $('#nacStatus').empty().append($('<span class="text-danger"></span>').text(e.message || '生成失败'));
+                $('#nacStatus').empty().append($('<span class="text-danger"></span>').text(e.message || navTr('nac.gen-failed', '生成失败')));
             });
     };
 
     window.nacParse = function () {
         const text = $('#nacPaste').val();
         if (!text || !text.trim()) {
-            $('#nacStatus').empty().append($('<span class="text-danger"></span>').text('请先粘贴 AI 的回复'));
+            $('#nacStatus').empty().append($('<span class="text-danger"></span>').text(navTr('fai.paste-first', '请先粘贴 AI 的回复')));
             return;
         }
         const $btn = $('#nacParseGo').prop('disabled', true);
         (nacItems.length ? Promise.resolve() : fetchItems())
             .then(function () {
-                if (!nacItems.length) throw new Error('没有符合条件的站点');
+                if (!nacItems.length) throw new Error(navTr('nac.no-sites', '没有符合条件的站点'));
                 return post(NAC_URLS.parse, {text: text, items: nacItems}, 30000);
             })
             .then(function (d) {
                 $btn.prop('disabled', false);
-                if (d.status !== 'ok') throw new Error(d.message || '解析失败');
+                if (d.status !== 'ok') throw new Error(d.message || navTr('nac.parse-failed', '解析失败'));
                 $('#nacStatus').empty().append($('<span class="text-success"></span>')
-                    .text('✓ 解析到 ' + (d.rows || []).length + ' 条结果,下面只列需要调整的。'));
+                    .text(navTr('nac.parse-result', '✓ 解析到 {n} 条结果,下面只列需要调整的。', {n: (d.rows || []).length})));
                 applyRows(d.rows || [], nacItems.length);
             })
             .catch(function (e) {
                 $btn.prop('disabled', false);
-                $('#nacStatus').empty().append($('<span class="text-danger"></span>').text(e.message || '解析失败'));
+                $('#nacStatus').empty().append($('<span class="text-danger"></span>').text(e.message || navTr('nac.parse-failed', '解析失败')));
             });
     };
 });

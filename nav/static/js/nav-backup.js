@@ -4,6 +4,18 @@
 (function () {
     'use strict';
 
+    function navTr(key, zhDefault, vars) {
+        try {
+            if (window.NavI18n && window.NavI18n.t) {
+                var v = window.NavI18n.t(key, vars);
+                if (v && v !== key) return v;
+            }
+        } catch (e) {}
+        var s = zhDefault || key;
+        if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+        return s;
+    }
+
     var FORMAT = 'pinsflora-nav-local';
     var VERSION = 1;
     var BIG_KEYS = {'navCustomBg': 1};   // 大对象必须走 IDB,不能塞回 localStorage
@@ -119,11 +131,11 @@
     function exportPack() {
         return collect().then(function (pack) {
             var n = Object.keys(pack.entries).length;
-            if (!n) { toast('本机还没有可备份的数据'); return pack; }
+            if (!n) { toast(navTr('bk.no-local-data', '本机还没有可备份的数据')); return pack; }
             download('nav_backup_' + stamp() + '.json', JSON.stringify(pack));
-            toast('整包备份已下载:' + n + ' 项本机数据');
+            toast(navTr('bk.downloaded-n', '整包备份已下载:{n} 项本机数据', { n: n }));
             return pack;
-        }).catch(function () { toast('备份失败:本机存储读取异常'); });
+        }).catch(function () { toast(navTr('bk.export-failed', '备份失败:本机存储读取异常')); });
     }
 
     // ---------- 恢复 ----------
@@ -160,14 +172,14 @@
     function restorePackObject(pack, opts) {
         opts = opts || {};
         if (!pack || pack.format !== FORMAT || !pack.entries || typeof pack.entries !== 'object') {
-            toast('不是整包备份文件(整包备份的 format 是 ' + FORMAT + ')');
+            toast(navTr('bk.not-full-pack', '不是整包备份文件(整包备份的 format 是 {format})', { format: FORMAT }));
             return Promise.resolve(false);
         }
         var keys = Object.keys(pack.entries);
-        if (!keys.length) { toast('备份文件里没有内容'); return Promise.resolve(false); }
+        if (!keys.length) { toast(navTr('bk.empty-pack', '备份文件里没有内容')); return Promise.resolve(false); }
         var created = localTime(pack.created_at);
         var source = String(opts.source || '');
-        var where = source ? '「' + source + '」里的备份' : '备份';
+        var where = source ? navTr('bk.backup-from-source', '「{source}」里的备份', { source: source }) : navTr('bk.backup-word', '备份');
         return new Promise(function (resolve) {
             function ask(ok) {
                 if (ok) applyPack(pack, keys);
@@ -175,11 +187,10 @@
             }
             if (window.navConfirm) {
                 window.navConfirm({
-                    title: '恢复整包备份',
-                    body: '将用' + where + '写回 ' + keys.length + ' 项本机数据'
-                        + (created ? '(备份时间 ' + created + ')' : '')
-                        + ',备份里有的项会覆盖当前的本地书签、设置和足迹;备份里没有的本机数据保持不动。服务端站点库不受影响。',
-                    confirmLabel: '覆盖恢复', danger: true
+                    title: navTr('bk.restore-title', '恢复整包备份'),
+                    body: navTr('bk.restore-body', '将用 {where} 写回 {n} 项本机数据{time}，备份里有的项会覆盖当前的本地书签、设置和足迹；备份里没有的本机数据保持不动。服务端站点库不受影响。',
+                        { where: where, n: keys.length, time: created ? navTr('bk.restore-body-time', '（备份时间 {time}）', { time: created }) : '' }),
+                    confirmLabel: navTr('bk.confirm-overwrite', '覆盖恢复'), danger: true
                 }).then(ask);
             } else {
                 ask(true);
@@ -192,12 +203,12 @@
         reader.onload = function () {
             var pack = parsePack(reader.result);
             if (!pack) {
-                toast('不是整包备份文件(整包备份的 format 是 ' + FORMAT + ')');
+                toast(navTr('bk.not-full-pack', '不是整包备份文件(整包备份的 format 是 {format})', { format: FORMAT }));
                 return;
             }
             restorePackObject(pack);
         };
-        reader.onerror = function () { toast('备份文件读取失败'); };
+        reader.onerror = function () { toast(navTr('bk.read-failed', '备份文件读取失败')); };
         reader.readAsText(file, 'utf-8');
     }
 
@@ -287,8 +298,8 @@
             }).catch(function () { failed++; });
         });
         chain.then(function () {
-            if (failed) toast('恢复完成,' + failed + ' 项写入失败(多半是存储空间不足)');
-            else toast('整包恢复完成,正在刷新…');
+            if (failed) toast(navTr('bk.partial-failed', '恢复完成,{n} 项写入失败(多半是存储空间不足)', { n: failed }));
+            else toast(navTr('bk.done-refreshing', '整包恢复完成,正在刷新…'));
             setTimeout(function () { location.reload(); }, 900);
         });
     }

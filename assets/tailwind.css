@@ -94,11 +94,11 @@
             .ui-backdrop.fade { opacity: 0; }
             .ui-backdrop.show { opacity: 1; }
             body.ui-modal-open { overflow: hidden; }
-            /* ---- offcanvas-md 手机抽屉(目录 <768px 滑出):之前只有 .show{visibility:visible} 一条,
+            /* ---- offcanvas-md 抽屉(目录 <1024px 滑出):之前只有 .show{visibility:visible} 一条,
                没有基础定位/默认隐藏样式,手机端目录以普通流式常驻、汉堡按钮点了没反应(2026-10-06 修复)。
-               z-index 1045 > .ui-backdrop 1040(与 Bootstrap 一致);桌面 ≥768px 无这些规则,
+               z-index 1045 > .ui-backdrop 1040(与 Bootstrap 一致);桌面 ≥1024px 无这些规则,
                nav_sites.html 的 sticky 侧栏样式照常生效 ---- */
-            @media (max-width: 767.98px) {
+            @media (max-width: 1023.98px) {
                 .offcanvas-md {
                     position: fixed; bottom: 0; z-index: 1045;
                     display: flex; flex-direction: column;
@@ -181,6 +181,13 @@
             .border-bottom { @apply border-b border-b-[var(--bs-border-color)]; }
             .list-unstyled { @apply list-none p-0 m-0; }
             .row { @apply flex flex-wrap; }
+            /* Bootstrap 栅格槽距 .g-0..g-5:兼容层没有负外边距列,用 flex gap 等效实现 */
+            .g-0 { gap: 0; }
+            .g-1 { gap: .25rem; }
+            .g-2 { gap: .5rem; }
+            .g-3 { gap: 1rem; }
+            .g-4 { gap: 1.5rem; }
+            .g-5 { gap: 3rem; }
             .col-4 { @apply w-1/3; } .col-5 { @apply w-[41.666%]; } .col-6 { @apply w-1/2; } .col-7 { @apply w-[58.333%]; } .col-12 { @apply w-full; }
             .col-md-2 { @apply md:w-1/6; } .col-md-3 { @apply md:w-1/4; } .col-md-4 { @apply md:w-1/3; } .col-md-5 { @apply md:w-[41.666%]; }
             [data-bs-toggle="tooltip"] { @apply cursor-help; }

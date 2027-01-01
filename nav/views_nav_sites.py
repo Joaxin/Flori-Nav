@@ -10,6 +10,7 @@ from django.views.decorators.http import require_POST, require_http_methods
 from .views_nav_base import NAV_SEARCH_ENGINES
 from .views_nav_check import NAV_MOVED_READ_MAX, NAV_SUBCAT_SEPS, _nav_split_subcat, _parse_moved_urls
 
+from . import ai_spec
 from .models import NavSite, NavCategory, NavSubcategory, NavTool, NavAiConfig, NavPublicConfig, NavTombstone
 from .nav_access import nav_is_owner, nav_render_guest, nav_token_enabled
 from .nav_data import DEFAULT_SITES, NAV_BUILTIN_CATEGORY
@@ -293,6 +294,55 @@ def _nav_preview_sites(group, limit):
     return sites
 
 
+# 主人页整页缓存指纹覆盖的站点渲染列:点击易变的 click_count / usage_score /
+# last_click_at 刻意排除,点击后重复请求仍命中;其余模板会读到的字段全部进摘要。
+_OWNER_SITE_FINGERPRINT_COLS = (
+    'id', 'name', 'url', 'category', 'subcat', 'description', 'note', 'site_title',
+    'favicon', 'icon_text', 'icon_color', 'icon_size', 'children', 'alternates',
+    'tags', 'order', 'is_builtin', 'archived_at', 'last_check_at', 'last_check_ok',
+    'last_check_note', 'last_check_code', 'last_check_ms',
+)
+
+
+def _owner_page_fingerprint():
+    """主人页整页缓存的轻量指纹:只 values_list 渲染输入列,不构 ORM 实例。
+
+    覆盖:站点(增删改/分组/排序/归档/体检结果)、分类显隐与顺序、显式子分类、
+    工具、墓碑(内置站复活判定)、游客公开范围与答题配置、AI 配置/探活状态、
+    令牌开关。点击统计字段不进指纹。
+    """
+    sites = list(NavSite.objects.values_list(*_OWNER_SITE_FINGERPRINT_COLS).order_by('id'))
+    cats = list(NavCategory.objects.values_list('name', 'order', 'hidden').order_by('order', 'name'))
+    subs = list(NavSubcategory.objects.values_list(
+        'category', 'parent', 'name', 'level').order_by('category', 'parent', 'name'))
+    tools = list(NavTool.objects.values_list(
+        'name', 'category', 'description', 'favicon', 'file', 'original_filename', 'size'
+    ).order_by('category', 'name'))
+    tombs = list(NavTombstone.objects.values_list('url').order_by('url'))
+    pub = NavPublicConfig.safe_current()
+    ai = NavAiConfig.get_solo()
+    ai_configured = bool(ai.base_url and ai.model)
+    return (
+        'owner', sites, cats, subs, tools, tombs,
+        (pub.scope, pub.gate_enabled, pub.quiz_question, pub.quiz_answers, pub.quiz_hint),
+        (ai_configured, bool(ai_configured and ai.last_check_ok is False)),
+        nav_token_enabled(),
+    )
+
+
+def _owner_click_stats():
+    """最新点击统计(命中/未命中各跑一次轻量查询),供整页缓存响应注入。"""
+    out = {}
+    rows = NavSite.objects.values_list('id', 'click_count', 'usage_score', 'last_click_at')
+    for sid, clicks, usage, last in rows:
+        out[str(sid)] = {
+            'c': int(clicks or 0),
+            'u': round(float(usage or 0), 6),
+            't': int(last.timestamp()) if last else 0,
+        }
+    return out
+
+
 @require_http_methods(["GET"])
 @ensure_csrf_cookie
 def nav_sites(request):
@@ -306,145 +356,158 @@ def nav_sites(request):
     判定必须在 `NavSite.objects.exists()` 之前,否则访客请求会先把站点库查一遍。"""
     if not nav_is_owner(request):
         return nav_render_guest(request)
-    # 一次 count 兼做「要不要播种」与页面总数,不再 exists + count 各查一遍
-    total = NavSite.objects.count()
-    if not total:
-        _seed_nav_sites()
-        total = NavSite.objects.count()
-    # 拖拽排序过的(order 非空)排前,未排的按 分类+名称 垫底
-    lazy_limit = int(getattr(settings, 'NAV_LAZY_MIN_SITES', 200) or 0)
-    active_sites = NavSite.objects.filter(archived_at__isnull=True).order_by(
-        F('order').asc(nulls_last=True), 'category', 'name')
-    # 大库先查轻量骨架；首屏真正渲染的卡片再按 ID 补全字段。小库保持原路径，
-    # 避免多一次查询。骨架字段同时覆盖分组、计数、内置站点自愈所需的最小信息。
-    light_fields = ('id', 'name', 'url', 'category', 'subcat', 'is_builtin', 'order')
-    use_light_sites = lazy_limit > 0 and total > lazy_limit
-    sites = list(active_sites.only(*light_fields) if use_light_sites else active_sites)
-    # 内置站点被拆组时自愈;正常库不再为它单独查一遍 is_builtin=True
-    if _repair_split_builtins(sites=sites):
-        sites = list(active_sites.only(*light_fields) if use_light_sites else active_sites)
-    by_cat, _cat_urls, _cat_child_urls, cat_subs, _site_map = _collect_site_index(sites, include_links=False)
-    category_rows = list(NavCategory.objects.order_by('order', 'name'))
-    categories, rows = _nav_category_names(by_cat, category_rows)
-    cat_items = [(c, rows[c].hidden if c in rows else False) for c in categories]
-    groups = []
-    hidden_cats = []
-    hidden_site_count = 0
-    for c, hidden in cat_items:
-        if hidden:
-            # 分类被隐藏时整组不进主列表。若所有有站点的分类都被隐藏,页面会只剩空态,
-            # 必须把「站还在、只是分类隐藏了」如实告诉用户,否则会被当成数据丢失。
-            count = sum(len(v) for v in by_cat.get(c, {}).values())
-            if count:
-                hidden_cats.append({'name': c, 'count': count})
-                hidden_site_count += count
-            continue
-        subs = by_cat.get(c, {})
-        groups.append(_nav_make_group(c, subs, len(groups) + 1))
 
-    # 大页面首屏只渲染前若干分类，其余保留标题/目录/锚点，由 IntersectionObserver 按需拉 body。
-    # 阈值与首屏站点预算从 settings 读（默认 200 站以上启用、首屏 32 张卡）。
-    lazy_budget = max(0, int(getattr(settings, 'NAV_LAZY_INITIAL_SITES', 32) or 0))
-    preview_limit = max(0, int(getattr(settings, 'NAV_LAZY_PREVIEW_SITES', 32) or 0))
-    visible_total = sum(g['count'] for g in groups)
-    seen = 0
-    lazy_on = lazy_limit > 0 and visible_total > lazy_limit
-    for gi, g in enumerate(groups, 1):
-        g['no'] = gi
-        # 首组：站点不多就全量保留；站点很多时先给前 preview_limit 张卡，
-        # 避免「2000 站全在一个分类」把首屏 HTML 又撑回 4MB。
-        g['preview_sites'] = []
-        if lazy_on and gi == 1 and g['count'] > preview_limit:
-            g['preview_sites'] = _nav_preview_sites(g, preview_limit)
-            g['preview_count'] = len(g['preview_sites'])
-            g['preview_remaining'] = max(0, g['count'] - g['preview_count'])
-            g['lazy'] = True
-        else:
-            # 后续分类：累计已超过预算，或这一组自己就超过预算，都直接延后——
-            # 否则「首组只有 1 个站、第二组 2000 个」会把 2000 个全塞回首屏。
-            g['lazy'] = bool(lazy_on and gi > 1 and (seen >= lazy_budget or g['count'] > lazy_budget))
-        seen += g['count']
-    # 骨架查询只够分组/计数；首屏真正会渲染的卡片按 ID 补全全字段。
-    # 懒加载组只补 preview，未渲染部分仍等 api_nav_category_body 再查。
-    if use_light_sites:
-        render_ids = {site.pk for site in _nav_rendered_sites(groups)}
-        if render_ids:
-            full_by_id = NavSite.objects.in_bulk(render_ids)
-            for group in groups:
-                _nav_replace_group_sites(group, full_by_id)
-    # 游客页公开范围与访客准入（主人可在 维护 → 游客页内容 调整）
-    # safe_current:线上少跑一次迁移也照样能开页,准入门回退为关闭
-    guest_cfg = NavPublicConfig.safe_current()
-    context = {
-        'nav_base_template': getattr(settings, 'NAV_BASE_TEMPLATE', 'nav/base.html'),
-        'groups': groups,
-        'total': total,
-        # 休眠清单(抽屉「🩺 保养」页下方渲染,服务端一次查出,页面打开零请求)
-        'archived': list(NavSite.objects.filter(archived_at__isnull=False).only(
-            'id', 'name', 'url', 'category', 'subcat', 'archived_at', 'click_count').order_by('archived_at')),
-        'all_categories': categories,
-        'cat_items': cat_items,
-        # 设置抽屉的分类排序表:40 个分类若服务端逐行渲染 <li> 约 27 KB,
-        # 首屏根本看不到;只给紧凑 JSON,由模板内的小脚本在 DOM 解析时生成同款行。
-        'cat_items_json': json.dumps([{'n': c, 'h': bool(h)} for c, h in cat_items],
-                                     ensure_ascii=False).replace('</', '<\\/'),
-        # 整页空态的一键恢复入口:有站点但分类全被隐藏时才有值
-        'hidden_cats': hidden_cats,
-        'hidden_site_count': hidden_site_count,
-        'hidden_cat_names': [h['name'] for h in hidden_cats],
-        'tools': list(NavTool.objects.all()),
-        # 链接测活索引改为按需接口 api_nav_link_index，避免首页内嵌大 JSON
-        'nav_cat_subs_json': json.dumps({c: sorted(s) for c, s in _nav_subcat_hints(cat_subs).items()},
-                                        ensure_ascii=False).replace('</', '<\\/'),
-        # 顶部搜索框引擎列表(nav_data.NAV_SEARCH_ENGINES)
-        'search_engines': NAV_SEARCH_ENGINES,
-        # 配了访问令牌才显示「退出主人态」:没配时这个地址本来就是自用版
-        'nav_token_enabled': nav_token_enabled(),
-        # 游客页公开范围（主人可在 维护 → 游客页内容 切换）
-        'nav_guest_scope': guest_cfg.scope,
-        # 访客准入答题（同一段设置里配；游客页不渲染这些字段）
-        'nav_quiz_enabled': guest_cfg.gate_enabled,
-        'nav_quiz_ready': guest_cfg.gate_ready(),
-        'nav_quiz_question': guest_cfg.quiz_question,
-        'nav_quiz_answers': guest_cfg.quiz_answers,
-        'nav_quiz_hint': guest_cfg.quiz_hint,
-    }
-    # AI 是否已配置(2026-12-18):独立 AI 入口保留并标注未配置/接口异常,
-    # 嵌在日常流程里的增强触点(单站 AI 推荐、搜索 0 结果 AI 找站)未配置时静默隐藏。
-    ai_cfg = NavAiConfig.get_solo()
-    ai_configured = bool(ai_cfg.base_url and ai_cfg.model)
-    ai_check_failed = bool(ai_configured and ai_cfg.last_check_ok is False)
-    context['nav_ai_configured'] = ai_configured
-    context['nav_ai_check_failed'] = ai_check_failed
-    # 2026-11-07 脚本外置:模板里的 {% url %} 在这里统一算好,交给 #navSiteUrls 配置块
-    context['nav_site_urls'] = {
-        'categoryBody': reverse('nav_category_body'),
-        'siteTree': reverse('nav_site_tree'),
-        'siteOrder': reverse('nav_site_order'),
-        'fetchMeta': reverse('nav_fetch_meta'),
-        'iconUpload': reverse('api_nav_icon_upload'),
-        'add': reverse('nav_add'),
-        'edit': reverse('nav_edit'),
-        'card': reverse('api_nav_site_card'),
-        'delete': reverse('nav_delete'),
-        'restore': reverse('nav_restore'),
-        'toolEdit': reverse('nav_tool_edit'),
-        'toolUpload': reverse('nav_tool_upload'),
-        'toolDelete': reverse('nav_tool_delete'),
-        'unhide': reverse('api_nav_category_unhide'),
-        'categoryTree': reverse('api_nav_category_tree'),
-        'categoryCreate': reverse('api_nav_category_create'),
-        'categoryDelete': reverse('api_nav_category_delete'),
-        # 链接测活弹窗数据(2026-12-11):按需拉,不再内联进首页
-        'linkIndex': reverse('api_nav_link_index'),
-        # 新建/编辑站点时实时判重(2026-12-18):粘贴网址失焦就提示已在库里的哪条
-        'checkUrl': reverse('api_nav_check_url'),
-        # 前端增强触点是否启用(与 petAiMarkStatus 同步,配置后无需刷新即可生效):
-        # 未配置或最近一次探活失败时都静默隐藏,主入口仍保留并标注状态
-        'aiConfigured': bool(ai_configured and not ai_check_failed),
-        'aiSearch': reverse('api_nav_ai_search'),
-    }
-    return render_nav_page(request, 'nav/nav_sites.html', context)
+    fingerprint = _owner_page_fingerprint()
+
+    def build_context():
+        # 一次 count 兼做「要不要播种」与页面总数,不再 exists + count 各查一遍
+        total = NavSite.objects.count()
+        if not total:
+            _seed_nav_sites()
+            total = NavSite.objects.count()
+        # 拖拽排序过的(order 非空)排前,未排的按 分类+名称 垫底
+        lazy_limit = int(getattr(settings, 'NAV_LAZY_MIN_SITES', 200) or 0)
+        active_sites = NavSite.objects.filter(archived_at__isnull=True).order_by(
+            F('order').asc(nulls_last=True), 'category', 'name')
+        # 大库先查轻量骨架；首屏真正渲染的卡片再按 ID 补全字段。小库保持原路径，
+        # 避免多一次查询。骨架字段同时覆盖分组、计数、内置站点自愈所需的最小信息。
+        light_fields = ('id', 'name', 'url', 'category', 'subcat', 'is_builtin', 'order')
+        use_light_sites = lazy_limit > 0 and total > lazy_limit
+        sites = list(active_sites.only(*light_fields) if use_light_sites else active_sites)
+        # 内置站点被拆组时自愈;正常库不再为它单独查一遍 is_builtin=True
+        if _repair_split_builtins(sites=sites):
+            sites = list(active_sites.only(*light_fields) if use_light_sites else active_sites)
+        by_cat, _cat_urls, _cat_child_urls, cat_subs, _site_map = _collect_site_index(sites, include_links=False)
+        category_rows = list(NavCategory.objects.order_by('order', 'name'))
+        categories, rows = _nav_category_names(by_cat, category_rows)
+        cat_items = [(c, rows[c].hidden if c in rows else False) for c in categories]
+        groups = []
+        hidden_cats = []
+        hidden_site_count = 0
+        for c, hidden in cat_items:
+            if hidden:
+                # 分类被隐藏时整组不进主列表。若所有有站点的分类都被隐藏,页面会只剩空态,
+                # 必须把「站还在、只是分类隐藏了」如实告诉用户,否则会被当成数据丢失。
+                count = sum(len(v) for v in by_cat.get(c, {}).values())
+                if count:
+                    hidden_cats.append({'name': c, 'count': count})
+                    hidden_site_count += count
+                continue
+            subs = by_cat.get(c, {})
+            groups.append(_nav_make_group(c, subs, len(groups) + 1))
+
+        # 大页面首屏只渲染前若干分类，其余保留标题/目录/锚点，由 IntersectionObserver 按需拉 body。
+        # 阈值与首屏站点预算从 settings 读（默认 200 站以上启用、首屏 32 张卡）。
+        lazy_budget = max(0, int(getattr(settings, 'NAV_LAZY_INITIAL_SITES', 32) or 0))
+        preview_limit = max(0, int(getattr(settings, 'NAV_LAZY_PREVIEW_SITES', 32) or 0))
+        visible_total = sum(g['count'] for g in groups)
+        seen = 0
+        lazy_on = lazy_limit > 0 and visible_total > lazy_limit
+        for gi, g in enumerate(groups, 1):
+            g['no'] = gi
+            # 首组：站点不多就全量保留；站点很多时先给前 preview_limit 张卡，
+            # 避免「2000 站全在一个分类」把首屏 HTML 又撑回 4MB。
+            g['preview_sites'] = []
+            if lazy_on and gi == 1 and g['count'] > preview_limit:
+                g['preview_sites'] = _nav_preview_sites(g, preview_limit)
+                g['preview_count'] = len(g['preview_sites'])
+                g['preview_remaining'] = max(0, g['count'] - g['preview_count'])
+                g['lazy'] = True
+            else:
+                # 后续分类：累计已超过预算，或这一组自己就超过预算，都直接延后——
+                # 否则「首组只有 1 个站、第二组 2000 个」会把 2000 个全塞回首屏。
+                g['lazy'] = bool(lazy_on and gi > 1 and (seen >= lazy_budget or g['count'] > lazy_budget))
+            seen += g['count']
+        # 骨架查询只够分组/计数；首屏真正会渲染的卡片按 ID 补全全字段。
+        # 懒加载组只补 preview，未渲染部分仍等 api_nav_category_body 再查。
+        if use_light_sites:
+            render_ids = {site.pk for site in _nav_rendered_sites(groups)}
+            if render_ids:
+                full_by_id = NavSite.objects.in_bulk(render_ids)
+                for group in groups:
+                    _nav_replace_group_sites(group, full_by_id)
+        # 游客页公开范围与访客准入（主人可在 维护 → 游客页内容 调整）
+        # safe_current:线上少跑一次迁移也照样能开页,准入门回退为关闭
+        guest_cfg = NavPublicConfig.safe_current()
+        context = {
+            'nav_base_template': getattr(settings, 'NAV_BASE_TEMPLATE', 'nav/base.html'),
+            'groups': groups,
+            'total': total,
+            # 休眠清单(抽屉「🩺 保养」页下方渲染,服务端一次查出,页面打开零请求)
+            'archived': list(NavSite.objects.filter(archived_at__isnull=False).only(
+                'id', 'name', 'url', 'category', 'subcat', 'archived_at', 'click_count').order_by('archived_at')),
+            'all_categories': categories,
+            'cat_items': cat_items,
+            # 设置抽屉的分类排序表:40 个分类若服务端逐行渲染 <li> 约 27 KB,
+            # 首屏根本看不到;只给紧凑 JSON,由模板内的小脚本在 DOM 解析时生成同款行。
+            'cat_items_json': json.dumps([{'n': c, 'h': bool(h)} for c, h in cat_items],
+                                         ensure_ascii=False).replace('</', '<\\/'),
+            # 整页空态的一键恢复入口:有站点但分类全被隐藏时才有值
+            'hidden_cats': hidden_cats,
+            'hidden_site_count': hidden_site_count,
+            'hidden_cat_names': [h['name'] for h in hidden_cats],
+            'tools': list(NavTool.objects.all()),
+            # 链接测活索引改为按需接口 api_nav_link_index，避免首页内嵌大 JSON
+            'nav_cat_subs_json': json.dumps({c: sorted(s) for c, s in _nav_subcat_hints(cat_subs).items()},
+                                            ensure_ascii=False).replace('</', '<\\/'),
+            # 顶部搜索框引擎列表(nav_data.NAV_SEARCH_ENGINES)
+            'search_engines': NAV_SEARCH_ENGINES,
+            # 配了访问令牌才显示「退出主人态」:没配时这个地址本来就是自用版
+            'nav_token_enabled': nav_token_enabled(),
+            # 游客页公开范围（主人可在 维护 → 游客页内容 切换）
+            'nav_guest_scope': guest_cfg.scope,
+            # 访客准入答题（同一段设置里配；游客页不渲染这些字段）
+            'nav_quiz_enabled': guest_cfg.gate_enabled,
+            'nav_quiz_ready': guest_cfg.gate_ready(),
+            'nav_quiz_question': guest_cfg.quiz_question,
+            'nav_quiz_answers': guest_cfg.quiz_answers,
+            'nav_quiz_hint': guest_cfg.quiz_hint,
+        }
+        # AI 是否已配置(2026-12-18):独立 AI 入口保留并标注未配置/接口异常,
+        # 嵌在日常流程里的增强触点(单站 AI 推荐、搜索 0 结果 AI 找站)未配置时静默隐藏。
+        ai_cfg = NavAiConfig.get_solo()
+        ai_configured = bool(ai_cfg.base_url and ai_cfg.model)
+        ai_check_failed = bool(ai_configured and ai_cfg.last_check_ok is False)
+        context['nav_ai_configured'] = ai_configured
+        context['nav_ai_check_failed'] = ai_check_failed
+        # 共享 AI 契约(提示词/任务超时/路由/工具定义)：模板 json_script 输出给前端
+        context['nav_ai_spec'] = ai_spec.spec_for_client()
+        # 2026-11-07 脚本外置:模板里的 {% url %} 在这里统一算好,交给 #navSiteUrls 配置块
+        context['nav_site_urls'] = {
+            'categoryBody': reverse('nav_category_body'),
+            'siteTree': reverse('nav_site_tree'),
+            'siteOrder': reverse('nav_site_order'),
+            'fetchMeta': reverse('nav_fetch_meta'),
+            'iconUpload': reverse('api_nav_icon_upload'),
+            'add': reverse('nav_add'),
+            'edit': reverse('nav_edit'),
+            'card': reverse('api_nav_site_card'),
+            'delete': reverse('nav_delete'),
+            'restore': reverse('nav_restore'),
+            'toolEdit': reverse('nav_tool_edit'),
+            'toolUpload': reverse('nav_tool_upload'),
+            'toolDelete': reverse('nav_tool_delete'),
+            'unhide': reverse('api_nav_category_unhide'),
+            'categoryTree': reverse('api_nav_category_tree'),
+            'categoryCreate': reverse('api_nav_category_create'),
+            'categoryDelete': reverse('api_nav_category_delete'),
+            # 链接测活弹窗数据(2026-12-11):按需拉,不再内联进首页
+            'linkIndex': reverse('api_nav_link_index'),
+            # 新建/编辑站点时实时判重(2026-12-18):粘贴网址失焦就提示已在库里的哪条
+            'checkUrl': reverse('api_nav_check_url'),
+            # 前端增强触点是否启用(与 petAiMarkStatus 同步,配置后无需刷新即可生效):
+            # 未配置或最近一次探活失败时都静默隐藏,主入口仍保留并标注状态
+            'aiConfigured': bool(ai_configured and not ai_check_failed),
+            'aiSearch': reverse('api_nav_ai_search'),
+        }
+        return context
+
+    return render_nav_page(
+        request, 'nav/nav_sites.html',
+        fingerprint=fingerprint,
+        context_factory=build_context,
+        stats_provider=_owner_click_stats,
+    )
 
 
 @require_http_methods(["GET"])

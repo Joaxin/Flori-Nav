@@ -59,6 +59,21 @@ def _nav_write_token():
     return (os.environ.get(NAV_WRITE_TOKEN_ENV) or '').strip()
 
 
+def _request_write_token(request):
+    """从请求里提取候选令牌：header / cookie / query / Authorization: Bearer。
+
+    Bearer 为 REST 调用方的兼容入口;常量时间比较仍交给 `_token_eq`。
+    """
+    supplied = (request.headers.get(NAV_WRITE_TOKEN_HEADER)
+                or request.COOKIES.get(NAV_WRITE_TOKEN_COOKIE)
+                or request.GET.get(NAV_WRITE_TOKEN_QUERY) or '')
+    if not supplied:
+        auth = request.headers.get('Authorization') or ''
+        if auth[:7].lower() == 'bearer ':
+            supplied = auth[7:].strip()
+    return supplied.strip()
+
+
 class WriteTokenMiddleware:
     """配置了 NAV_WRITE_TOKEN 时,校验 /api/nav/ 下写请求的令牌。"""
 
@@ -81,7 +96,18 @@ class WriteTokenMiddleware:
         # ⚠️ 令牌会进浏览器历史/Referer/日志,只用于首次引导;日常请走请求头。
         query_token = request.GET.get(NAV_WRITE_TOKEN_QUERY)
         if query_token is not None and _token_eq(query_token, token):
-            response = self.get_response(request)
+            if request.method in ('GET', 'HEAD'):
+                # 写 cookie 后 302 去掉查询串里的令牌,不让它留在历史/Referer/日志里。
+                # 其余查询参数原样保留;写请求照旧直接处理(带 ?nav_token= 的写请求也能一次通过)。
+                params = request.GET.copy()
+                params.pop(NAV_WRITE_TOKEN_QUERY, None)
+                clean = request.path
+                qs = params.urlencode()
+                if qs:
+                    clean += '?' + qs
+                response = HttpResponseRedirect(clean)
+            else:
+                response = self.get_response(request)
             response.set_cookie(NAV_WRITE_TOKEN_COOKIE, token,
                                 max_age=NAV_WRITE_TOKEN_MAX_AGE,
                                 httponly=True,          # 前端从不读它(只给中间件自己用)
@@ -92,8 +118,7 @@ class WriteTokenMiddleware:
         if (request.method in NAV_WRITE_METHODS
                 and request.path.startswith(NAV_WRITE_PATH_PREFIX)
                 and request.path not in NAV_WRITE_EXEMPT_PATHS):
-            supplied = (request.headers.get(NAV_WRITE_TOKEN_HEADER)
-                        or request.COOKIES.get(NAV_WRITE_TOKEN_COOKIE) or '').strip()
+            supplied = _request_write_token(request)
             # 常量时间比较:避免按字节猜令牌
             if not _token_eq(supplied, token):
                 return JsonResponse({'status': 'error', 'message': '未授权'}, status=403)
@@ -115,7 +140,10 @@ NAV_QUIZ_COOKIE = 'nav_gate_pass'
 NAV_QUIZ_MAX_AGE = 30 * 24 * 3600
 NAV_QUIZ_PATH = '/nav/quiz/'
 NAV_GATE_PREFIXES = ('/nav/', '/api/nav/')
-NAV_QUIZ_EXEMPT_PATHS = ('/nav/quiz/', '/nav/login/', '/nav/logout/')
+# PWA 静态入口必须免检:浏览器装到主屏、拉 manifest / 图标时不会带答题 cookie,
+# 被 302 到答题页会导致图标与 manifest 解析失败。
+NAV_QUIZ_EXEMPT_PATHS = ('/nav/quiz/', '/nav/login/', '/nav/logout/',
+                         '/nav/manifest.webmanifest', '/nav/icon.svg')
 NAV_QUIZ_FAIL_WINDOW = 60          # 同一 IP 60 秒最多错 8 次,挡脚本穷举
 NAV_QUIZ_FAIL_MAX = 8
 NAV_LOGIN_FAIL_WINDOW = 300        # 主人令牌登录:同一 IP 5 分钟最多错 10 次
@@ -182,8 +210,21 @@ def _client_ip(request):
     remote = request.META.get('REMOTE_ADDR') or ''
     if not _trust_proxy_headers():
         return remote
-    forwarded = (request.headers.get('X-Forwarded-For') or '').split(',')[0].strip()
-    return forwarded or remote
+    # 平台写入的头优先(Vercel 会写,客户端伪造不了)
+    platform = request.headers.get('X-Vercel-Forwarded-For') or ''
+    if isinstance(platform, str) and platform.strip():
+        return platform.split(',')[0].strip()
+    # 取可信反代层数对应的一跳(Trailing 侧,由最近的反代写入),而不是最左端 ——
+    # 最左端是客户端可以随便填的,用来绕过限流。默认 1 层(Vercel);多级反代用 NAV_TRUST_PROXY_HOPS 配。
+    forwarded = request.headers.get('X-Forwarded-For') or ''
+    parts = [p.strip() for p in str(forwarded).split(',') if p.strip()]
+    if not parts:
+        return remote
+    try:
+        hops = max(1, int(os.environ.get('NAV_TRUST_PROXY_HOPS') or 1))
+    except (TypeError, ValueError):
+        hops = 1
+    return parts[-hops] if len(parts) >= hops else parts[0]
 
 
 def _rate_key(scope, ip):
@@ -387,3 +428,25 @@ class SnapshotErrorMiddleware:
                            '访客页仍是旧快照，请检查部署目录写权限或改用手动导出。',
             }, status=503)
         return None
+
+
+class SecurityHeadersMiddleware:
+    """主站基线响应头（2026-12-31 审计第八节）：所有响应补三条安全头。
+
+    - nosniff：禁止浏览器把 JSON/文本按脚本猜类型执行；
+    - Referrer-Policy：跨站只带 origin，站内路径/令牌查询串不外泄；
+    - Permissions-Policy：本站不用摄像头/麦克风/定位，显式关闭，防第三方 iframe 借权。
+    仅补缺省值：视图自己设置过的头不覆盖。"""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        response = self.get_response(request)
+        try:
+            response.setdefault('X-Content-Type-Options', 'nosniff')
+            response.setdefault('Referrer-Policy', 'strict-origin-when-cross-origin')
+            response.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=()')
+        except Exception:
+            pass
+        return response

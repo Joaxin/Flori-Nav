@@ -5,6 +5,18 @@
     'use strict';
     if (!window.NAV_GUEST_MODE) return;
 
+    function navTr(key, zhDefault, vars) {
+        try {
+            if (window.NavI18n && window.NavI18n.t) {
+                var v = window.NavI18n.t(key, vars);
+                if (v && v !== key) return v;
+            }
+        } catch (e) {}
+        var s = zhDefault || key;
+        if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+        return s;
+    }
+
     var DB_NAME = 'pinsflora-nav-fs';
     var DB_VER = 1;
     var STORE = 'kv';
@@ -35,7 +47,7 @@
             + '_' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + '.json';
     }
     function stampText(ms) {
-        if (!ms) return '时间未知';
+        if (!ms) return navTr('fs.unknown-time', '时间未知');
         var d = new Date(ms);
         return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
             + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
@@ -46,29 +58,29 @@
         if (n >= 1024) return Math.round(n / 1024) + ' KB';
         return n + ' B';
     }
-    function folderLabel() { return dirHandle && dirHandle.name ? dirHandle.name : '未选择文件夹'; }
+    function folderLabel() { return dirHandle && dirHandle.name ? dirHandle.name : navTr('fs.no-folder', '未选择文件夹'); }
 
     function supported() {
         return !!(window.showDirectoryPicker && window.isSecureContext !== false);
     }
     function whyUnsupported() {
         if (!window.showDirectoryPicker) {
-            return '当前浏览器没有 File System Access API,需要 Chrome / Edge 等 Chromium 浏览器';
+            return navTr('fs.no-fs-api', '当前浏览器没有 File System Access API,需要 Chrome / Edge 等 Chromium 浏览器');
         }
-        return '页面不是 HTTPS / localhost,浏览器不允许网页写本地文件夹';
+        return navTr('fs.not-secure', '页面不是 HTTPS / localhost,浏览器不允许网页写本地文件夹');
     }
     function friendlyError(e) {
         var name = (e && e.name) || '';
-        if (name === 'AbortError') return '已取消';
+        if (name === 'AbortError') return navTr('fs.cancelled', '已取消');
         if (name === 'NotAllowedError' || name === 'SecurityError') {
-            return '没有拿到文件夹权限(需要 HTTPS / localhost,并在系统弹窗里点允许)';
+            return navTr('fs.permission-denied', '没有拿到文件夹权限(需要 HTTPS / localhost,并在系统弹窗里点允许)');
         }
-        if (name === 'NotFoundError') return '文件夹或文件已经不在了,请重新选择';
+        if (name === 'NotFoundError') return navTr('fs.missing', '文件夹或文件已经不在了,请重新选择');
         if (name === 'NoModificationAllowedError' || name === 'InvalidStateError') {
-            return '文件正被其他程序占用,稍后再试';
+            return navTr('fs.busy', '文件正被其他程序占用,稍后再试');
         }
-        if (name === 'QuotaExceededError') return '磁盘空间不足';
-        return (e && e.message) || '未知错误';
+        if (name === 'QuotaExceededError') return navTr('fs.quota', '磁盘空间不足');
+        return (e && e.message) || navTr('nac.unknown-error', '未知错误');
     }
 
     // ---------- 独立 IDB:只存 DirectoryHandle,不进整包 ----------
@@ -164,7 +176,7 @@
             // 不能让它冒到事件处理器外面变成一条无声的 console 错误。
             picker = window.showDirectoryPicker({ id: 'pinsflora-nav-backup', mode: 'readwrite' });
         } catch (e) {
-            toast('选择文件夹失败:' + friendlyError(e));
+            toast(navTr('fs.choose-failed', '选择文件夹失败:{err}', { err: friendlyError(e) }));
             return Promise.resolve(false);
         }
         return Promise.resolve(picker)
@@ -174,14 +186,14 @@
                 var preview = document.getElementById('navFsPreview');
                 if (preview) preview.classList.add('d-none');
                 return idbSet(DIR_KEY, handle).then(function (ok) {
-                    if (!ok) toast('文件夹已选,但浏览器没记住授权;下次备份需要重新选择');
+                    if (!ok) toast(navTr('fs.dir-not-remembered', '文件夹已选,但浏览器没记住授权;下次备份需要重新选择'));
                     renderFolderState();
                     return true;
                 });
             })
             .catch(function (e) {
                 if (e && e.name === 'AbortError') return false;
-                toast('选择文件夹失败:' + friendlyError(e));
+                toast(navTr('fs.choose-failed', '选择文件夹失败:{err}', { err: friendlyError(e) }));
                 return false;
             });
     }
@@ -205,24 +217,24 @@
         if (busy) return Promise.resolve(false);
         if (!dirHandle) return Promise.resolve(false);
         busy = true;
-        setStatus('正在打包…');
+        setStatus(navTr('fs.packaging', '正在打包…'));
         var handle = dirHandle;
         var label = folderLabel();
         var wrote = false;
         return ensurePermission(handle, 'readwrite', true).then(function (ok) {
-            if (!ok) throw new Error('没有拿到文件夹读写权限,请点「选择/更换」重新授权');
+            if (!ok) throw new Error(navTr('fs.write-permission', '没有拿到文件夹读写权限,请点「选择/更换」重新授权'));
             return flushGuestData();
         }).then(function () {
             return window.navBackup.collect();
         }).then(function (pack) {
             var count = Object.keys(pack.entries || {}).length;
-            if (!count) { toast('本机还没有可备份的数据'); return false; }
+            if (!count) { toast(navTr('bk.no-local-data', '本机还没有可备份的数据')); return false; }
             var text = JSON.stringify(pack, null, 2);
             var name = stampName();
             return writeFile(handle, name, text).then(function () {
                 wrote = true;
-                setStatus('已备份 ' + name + ' · ' + count + ' 项 · ' + stampText(Date.now()));
-                toast('已备份到「' + label + '」:' + name + '(' + count + ' 项)');
+                setStatus(navTr('fs.backup-status', '已备份 {name} · {count} 项 · {stamp}', { name: name, count: count, stamp: stampText(Date.now()) }));
+                toast(navTr('fs.backup-toast', '已备份到「{label}」:{name}({count} 项)', { label: label, name: name, count: count }));
                 return refreshList(false);
             });
         }).then(function () {
@@ -231,8 +243,8 @@
         }).catch(function (e) {
             busy = false;
             var msg = friendlyError(e);
-            setStatus('备份失败:' + msg, true);
-            toast('文件夹备份失败:' + msg);
+            setStatus(navTr('fs.backup-fail', '备份失败:{msg}', { msg: msg }), true);
+            toast(navTr('fs.folder-backup-fail', '文件夹备份失败:{msg}', { msg: msg }));
             if (e && e.name === 'NotFoundError') {
                 dirHandle = null;
                 idbDel(DIR_KEY);
@@ -244,7 +256,7 @@
     // 菜单「备份到文件夹」:没有句柄就同步拉系统选择框,选完直接保存。
     function save() {
         if (!supported()) {
-            toast(whyUnsupported() + ',已改为下载整包备份');
+            toast(whyUnsupported() + navTr('fs.fallback-download', '，已改为下载整包备份'));
             if (window.navBackup) window.navBackup.exportPack();
             return Promise.resolve(false);
         }
@@ -301,48 +313,49 @@
         }
         var createdMs = pack.created_at ? new Date(pack.created_at).getTime() : 0;
         var created = (createdMs && !isNaN(createdMs)) ? stampText(createdMs) : '';
-        return (created || '时间未知') + ' · ' + (pack.mode === 'owner' ? '主人' : '访客')
-            + ' · ' + count + ' 项 · 书签 ' + sites + ' 个';
+        var mode = pack.mode === 'owner' ? navTr('fs.mode-owner', '主人') : navTr('settings.guest-badge', '访客');
+        return navTr('fs.summary', '{created} · {mode} · {count} 项 · 书签 {sites} 个',
+            { created: created || navTr('fs.unknown-time', '时间未知'), mode: mode, count: count, sites: sites });
     }
     function loadPack(item) {
         return item.handle.getFile().then(function (file) {
             return readText(file);
         }).then(function (text) {
             var pack = window.navBackup && window.navBackup.parse ? window.navBackup.parse(text) : null;
-            if (!pack) throw new Error('这个文件不是 pinsflora 整包备份');
+            if (!pack) throw new Error(navTr('fs.not-pack', '这个文件不是 pinsflora 整包备份'));
             return pack;
         });
     }
     function peekAt(item) {
         if (!item) return Promise.resolve(false);
-        setStatus('读取 ' + item.name + '…');
+        setStatus(navTr('fs.reading', '读取 {name}…', { name: item.name }));
         return loadPack(item).then(function (pack) {
             showPreview(item.name, summaryOf(pack));
             setStatus('');
             return true;
         }).catch(function (e) {
-            setStatus('读取失败:' + friendlyError(e), true);
-            toast('读取备份失败:' + friendlyError(e));
+            setStatus(navTr('fs.read-fail', '读取失败:{err}', { err: friendlyError(e) }), true);
+            toast(navTr('fs.read-backup-fail', '读取备份失败:{err}', { err: friendlyError(e) }));
             return false;
         });
     }
     function restoreAt(item) {
         if (!item || busy) return Promise.resolve(false);
         busy = true;
-        setStatus('读取并准备恢复 ' + item.name + '…');
+        setStatus(navTr('fs.preparing-restore', '读取并准备恢复 {name}…', { name: item.name }));
         return loadPack(item).then(function (pack) {
             showPreview(item.name, summaryOf(pack));
             setStatus('');
             return window.navBackup.restoreObject(pack, { source: item.name });
         }).then(function (ok) {
             busy = false;
-            if (!ok) setStatus('已取消恢复');
+            if (!ok) setStatus(navTr('fs.restore-cancelled', '已取消恢复'));
             return !!ok;
         }).catch(function (e) {
             busy = false;
             var msg = friendlyError(e);
-            setStatus('恢复失败:' + msg, true);
-            toast('恢复失败:' + msg);
+            setStatus(navTr('fs.restore-fail', '恢复失败:{msg}', { msg: msg }), true);
+            toast(navTr('fs.restore-fail', '恢复失败:{msg}', { msg: msg }));
             return false;
         });
     }
@@ -357,29 +370,29 @@
         modal.innerHTML =
             '<div class="modal-dialog modal-lg modal-dialog-scrollable">' +
             '<div class="modal-content">' +
-            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-folder-open me-2"></i>文件夹备份' +
-            '<small class="text-muted fw-normal fs-6 ms-2">整站本机数据</small></h5>' +
-            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-folder-open me-2"></i>' + navTr('fs.title', '文件夹备份') +
+            '<small class="text-muted fw-normal fs-6 ms-2">' + navTr('fs.subtitle', '整站本机数据') + '</small></h5>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + navTr('card.close', '关闭') + '"></button></div>' +
             '<div class="modal-body">' +
             '<div class="nav-fs-folder">' +
             '<div class="nav-fs-folder__icon"><i class="fas fa-folder"></i></div>' +
-            '<div class="nav-fs-folder__main"><b id="navFsFolderName">未选择文件夹</b>' +
-            '<div class="small text-muted" id="navFsFolderMeta">第一次备份会打开系统文件夹选择框</div></div>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary" id="navFsChoose">选择/更换</button>' +
-            '<button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" id="navFsForget">忘记</button>' +
+            '<div class="nav-fs-folder__main"><b id="navFsFolderName">' + navTr('fs.no-folder', '未选择文件夹') + '</b>' +
+            '<div class="small text-muted" id="navFsFolderMeta">' + navTr('fs.first-time-hint', '第一次备份会打开系统文件夹选择框') + '</div></div>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" id="navFsChoose">' + navTr('fs.choose-replace', '选择/更换') + '</button>' +
+            '<button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" id="navFsForget">' + navTr('fs.forget', '忘记') + '</button>' +
             '</div>' +
             '<div class="d-flex align-items-center gap-2 flex-wrap my-2">' +
-            '<button type="button" class="btn btn-sm btn-primary" id="navFsSave"><i class="fas fa-floppy-disk me-1"></i>立即备份</button>' +
-            '<button type="button" class="btn btn-sm btn-outline-secondary" id="navFsRefresh"><i class="fas fa-rotate me-1"></i>刷新列表</button>' +
+            '<button type="button" class="btn btn-sm btn-primary" id="navFsSave"><i class="fas fa-floppy-disk me-1"></i>' + navTr('card.back-up-now', '立即备份') + '</button>' +
+            '<button type="button" class="btn btn-sm btn-outline-secondary" id="navFsRefresh"><i class="fas fa-rotate me-1"></i>' + navTr('fs.refresh-list', '刷新列表') + '</button>' +
             '<span class="small text-muted ms-auto" id="navFsStatus"></span>' +
             '</div>' +
             '<div class="alert alert-warning py-2 small d-none" id="navFsUnsupported"></div>' +
-            '<div class="small fw-semibold mb-1">文件夹里的备份</div>' +
+            '<div class="small fw-semibold mb-1">' + navTr('fs.list-title', '文件夹里的备份') + '</div>' +
             '<div id="navFsList" class="nav-fs-list"></div>' +
             '<div class="nav-fs-preview d-none" id="navFsPreview"></div>' +
-            '<div class="form-text small mt-2">只写你指定的文件夹,不经过服务器;备份内含书签 / 工具 / 分组 / 外观 / 桌宠 / 足迹 / 本机设置(不含 API Key,换机需重填),与「整包备份」同一格式,请选自己可控的目录。</div>' +
+            '<div class="form-text small mt-2">' + navTr('fs.help-note', '只写你指定的文件夹,不经过服务器;备份内含书签 / 工具 / 分组 / 外观 / 桌宠 / 足迹 / 本机设置(不含 API Key,换机需重填),与「整包备份」同一格式,请选自己可控的目录。') + '</div>' +
             '</div>' +
-            '<div class="modal-footer"><button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">关闭</button></div>' +
+            '<div class="modal-footer"><button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">' + navTr('card.close', '关闭') + '</button></div>' +
             '</div></div>';
         document.body.appendChild(modal);
 
@@ -401,9 +414,9 @@
         });
         document.getElementById('navFsRefresh').addEventListener('click', function () {
             if (busy) return;
-            if (!dirHandle) { toast('先选择一个文件夹'); return; }
+            if (!dirHandle) { toast(navTr('fs.pick-first', '先选择一个文件夹')); return; }
             ensurePermission(dirHandle, 'read', true).then(function (ok) {
-                if (!ok) { toast('没有文件夹读取权限,请点「选择/更换」重新授权'); return; }
+                if (!ok) { toast(navTr('fs.read-permission', '没有文件夹读取权限,请点「选择/更换」重新授权')); return; }
                 refreshList(false);
             });
         });
@@ -442,15 +455,15 @@
         if (nameEl) nameEl.textContent = folderLabel();
         if (metaEl) {
             if (!dirHandle) {
-                metaEl.textContent = '第一次备份会打开系统文件夹选择框';
+                metaEl.textContent = navTr('fs.first-time-hint', '第一次备份会打开系统文件夹选择框');
             } else {
-                metaEl.textContent = '已记住这个文件夹;需要时点「选择/更换」重新授权';
+                metaEl.textContent = navTr('fs.dir-remembered', '已记住这个文件夹;需要时点「选择/更换」重新授权');
                 var current = dirHandle;
                 permState(current, 'readwrite').then(function (state) {
                     if (!modal || dirHandle !== current) return;
-                    if (state === 'granted') metaEl.textContent = '已授权读写,只存在这台浏览器';
-                    else if (state === 'prompt') metaEl.textContent = '授权已过期,备份时会再问一次';
-                    else metaEl.textContent = '授权被拒绝,请点「选择/更换」重新选';
+                    if (state === 'granted') metaEl.textContent = navTr('fs.granted', '已授权读写,只存在这台浏览器');
+                    else if (state === 'prompt') metaEl.textContent = navTr('fs.prompt', '授权已过期,备份时会再问一次');
+                    else metaEl.textContent = navTr('fs.denied', '授权被拒绝,请点「选择/更换」重新选');
                 });
             }
         }
@@ -460,11 +473,11 @@
         if (!box) return;
         listCache = list || [];
         if (!dirHandle) {
-            box.innerHTML = '<div class="nav-fs-empty">还没有选择文件夹。点「选择/更换」指定一个目录。</div>';
+            box.innerHTML = '<div class="nav-fs-empty">' + navTr('fs.no-dir-yet', '还没有选择文件夹。点「选择/更换」指定一个目录。') + '</div>';
             return;
         }
         if (!listCache.length) {
-            box.innerHTML = '<div class="nav-fs-empty">这个文件夹里还没有 nav_backup*.json 备份。点「立即备份」写第一份。</div>';
+            box.innerHTML = '<div class="nav-fs-empty">' + navTr('fs.no-backup-yet', '这个文件夹里还没有 nav_backup*.json 备份。点「立即备份」写第一份。') + '</div>';
             return;
         }
         var html = '';
@@ -473,8 +486,8 @@
                 '<div class="nav-fs-row__icon"><i class="fas fa-file-code"></i></div>' +
                 '<div class="nav-fs-row__main"><b title="' + esc(it.name) + '">' + esc(it.name) + '</b>' +
                 '<span class="nav-fs-row__meta">' + esc(stampText(it.modified)) + ' · ' + esc(sizeText(it.size)) + '</span></div>' +
-                '<button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" data-fs-act="peek" data-fs-i="' + i + '">详情</button>' +
-                '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-fs-act="restore" data-fs-i="' + i + '">恢复</button>' +
+                '<button type="button" class="btn btn-sm btn-link p-0 text-decoration-none" data-fs-act="peek" data-fs-i="' + i + '">' + navTr('fs.detail', '详情') + '</button>' +
+                '<button type="button" class="btn btn-sm btn-outline-primary py-0 px-2" data-fs-act="restore" data-fs-i="' + i + '">' + navTr('card.restore', '恢复') + '</button>' +
                 '</div>';
         });
         box.innerHTML = html;
@@ -499,7 +512,7 @@
             if (state !== 'granted') {
                 listCache = [];
                 if (box) {
-                    box.innerHTML = '<div class="nav-fs-empty">还没有这个文件夹的读取权限。点「选择/更换」重新选中同一目录即可授权。</div>';
+                    box.innerHTML = '<div class="nav-fs-empty">' + navTr('fs.no-read-permission', '还没有这个文件夹的读取权限。点「选择/更换」重新选中同一目录即可授权。') + '</div>';
                 }
                 return false;
             }
@@ -511,7 +524,7 @@
             });
         }).catch(function (e) {
             if (box) {
-                box.innerHTML = '<div class="nav-fs-empty">读文件夹失败:' + esc(friendlyError(e)) + '</div>';
+                box.innerHTML = '<div class="nav-fs-empty">' + navTr('fs.read-dir-fail', '读文件夹失败:{err}', { err: esc(friendlyError(e)) }) + '</div>';
             }
             return false;
         });
@@ -522,9 +535,9 @@
         var listEl = document.getElementById('navFsList');
         if (alertEl) {
             alertEl.classList.remove('d-none');
-            alertEl.textContent = whyUnsupported() + '。可以继续用「整包备份」下载,再用「整包恢复」打开。';
+            alertEl.textContent = whyUnsupported() + navTr('fs.unsupported-hint', '。可以继续用「整包备份」下载,再用「整包恢复」打开。');
         }
-        if (listEl) listEl.innerHTML = '<div class="nav-fs-empty">当前环境不支持文件夹读写。</div>';
+        if (listEl) listEl.innerHTML = '<div class="nav-fs-empty">' + navTr('fs.unsupported-env', '当前环境不支持文件夹读写。') + '</div>';
         ['navFsChoose', 'navFsSave', 'navFsRefresh'].forEach(function (id) {
             var el = document.getElementById(id);
             if (el) el.disabled = true;
@@ -540,11 +553,11 @@
         if (preview) preview.classList.add('d-none');
         renderFolderState();
         renderList([]);
-        toast('已忘记这个文件夹;磁盘上的备份文件没有动');
+        toast(navTr('fs.forgotten', '已忘记这个文件夹;磁盘上的备份文件没有动'));
     }
     function openModal() {
         if (!supported()) {
-            toast(whyUnsupported() + ',已改为选择备份文件');
+            toast(whyUnsupported() + navTr('fs.fallback-pick-file', '，已改为选择备份文件'));
             if (window.navBackup) window.navBackup.restorePack();
             return;
         }

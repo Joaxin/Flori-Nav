@@ -26,6 +26,25 @@
     var datalist = null;
     var raf = 0;
 
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
+
     /* ---------- 稳定哈希:FNV-1a 32-bit,纯字符串确定性映射 ---------- */
 
     function hashTag(name) {
@@ -145,7 +164,7 @@
         if (!datalistExists()) {
             datalist = document.createElement('datalist');
             datalist.id = TAG_DATALIST_ID;
-            datalist.setAttribute('aria-label', '常用标签建议');
+            datalist.setAttribute('aria-label', T('gt.tags-datalist-aria', null, '常用标签建议'));
             document.body.appendChild(datalist);
         } else {
             datalist = document.getElementById(TAG_DATALIST_ID);

@@ -9,11 +9,29 @@ window.NavPetBoot = function ($) {
     const navCardInfo = window.navCardInfo, navTouchRecent = window.navTouchRecent;
     const renderNavStars = window.renderNavStars, petNotify = window.petNotify;
     const PET_AI_URLS = (() => { try { return JSON.parse(document.getElementById('navPetAiUrls').textContent) || {}; } catch (e) { return {}; } })();
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
     // ===== 实验功能:桌宠物(小鲸鱼)——全部代码仅在 nav 模块内,只随导航页加载 =====
     // 台词只聊导航功能本身(不碰具体业务内容)
     const PET_QUOTES = ['找不到网站?上面大框直接搜', 'Ctrl+K 一秒聚焦搜索框',
         '点卡片角上的 ☆ 就能星标', '双击我看看家底', '拖我挪窝,甩一下也行',
-        '🎨 菜单里能换 10 套主题', '链接测活帮你扫死链', '搜索引擎随时可以换',
+        '🎨 菜单里能换主题皮肤', '链接测活帮你扫死链', '搜索引擎随时可以换',
         '今天收藏新网站了吗?', '设置里能换必应今日壁纸'];
     // ===== 形态进化(2026-10-25 brainstorm 落地):Lv 越高形态越高,体型默认值/说话风格/闲置动作池跟着变 =====
     // 说话台词分档:幼鲸软萌 → 少年鲸精神 → 壮年鲸老练 → 传奇鲸淡定沧桑
@@ -85,12 +103,12 @@ window.NavPetBoot = function ($) {
     const PET_MEMES = ['Ciallo', 'token给妈妈保管', '假如给我三天多模态', '先养着吧', '厉害了我的鲸', '压力一只大肥鱼', '可爱', '吃白饭的大肥鱼', '吃饱饱摸肚子', '哦鲸鲸', '哪来的电脑病毒', '大师这个区是什么意思', '大烧货', '大的药来了', '大的要来啦', '完蛋了把黄油删了', '就一碗', '就骚了怎么滴吧', '我不更新你们用什么', '死掉了', '深度睡眠', '电死你', '要不直接骂他', '誓死践行开源精神', '除了调情没啥用', '鱼片有资源吗', '黎曼猜想没证明喵'];
     // 动作点播弹窗的分组展示顺序(工作池合并雀跃庆祝;拖拽并入走路行)
     const PET_GROUPS = [
-        ['待机', PET_POOL.idle], ['回应', PET_POOL.click],
-        ['工作', PET_POOL.work.concat(PET_POOL.happy)],
-        ['吃饭', PET_POOL.eat], ['玩耍', PET_POOL.play],
-        ['节日', PET_POOL.festival], ['表演', PET_POOL.show],
-        ['睡觉', PET_POOL.sleep], ['走路 / 拖拽', PET_POOL.walk.concat(PET_POOL.drag)],
-        ['余额', PET_POOL.balance]
+        ['menu.idle', '待机', PET_POOL.idle], ['petcore.group_click', '回应', PET_POOL.click],
+        ['petcore.group_work', '工作', PET_POOL.work.concat(PET_POOL.happy)],
+        ['menu.eat', '吃饭', PET_POOL.eat], ['menu.play', '玩耍', PET_POOL.play],
+        ['menu.holiday', '节日', PET_POOL.festival], ['menu.perform', '表演', PET_POOL.show],
+        ['petcore.group_sleep', '睡觉', PET_POOL.sleep], ['petcore.group_walk', '走路 / 拖拽', PET_POOL.walk.concat(PET_POOL.drag)],
+        ['petcore.group_balance', '余额', PET_POOL.balance]
     ];
     // 稀有动作组(积分商店购买后出现在点播弹窗;不进随机池)
     const PET_RARE = ['蓝鲸现世', '凭空生花', '扑克魔术', '鲸鱼吐泡泡特效'];
@@ -149,14 +167,14 @@ window.NavPetBoot = function ($) {
         '深度思考碎碎念': '照镜子'
     };
 
-    /* 桌宠默认开启；手机端(≤767.98px)无显式设置时默认关闭，可在设置里手动叫回来。
+    /* 桌宠默认开启；手机/平板端(≤1023.98px)无显式设置时默认关闭，可在设置里手动叫回来。
        显式存过 '0' / '1' 的一律以用户选择为准。 */
     function petWanted() {
         if (typeof window.navPetWanted === 'function') return window.navPetWanted();
         const v = window.navStorageGet('navPetOn');
         if (v === '0') return false;
         if (v === '1') return true;
-        return !(window.matchMedia && window.matchMedia('(max-width: 767.98px)').matches);
+        return !(window.matchMedia && window.matchMedia('(max-width: 1023.98px)').matches);
     }
 
     /* 开关必须和真实状态对齐：复选框初始化也要显示勾选，否则像开关坏了。 */
@@ -955,15 +973,15 @@ window.NavPetBoot = function ($) {
     }
     function petNoiseStart(kind) {
         if (window.navStorageGet('navPetSound') === '0') {
-            petSay('8bit 音效已关,去宠物设置里打开再听白噪音~', 3000);
+            petSay(T('petcore.audio_off', {}, '8bit 音效已关,去宠物设置里打开再听白噪音~'), 3000);
             return false;
         }
         if (!petGestured) {
-            petSay('先随便点一下页面(浏览器要手势解锁音频),再开~', 3000);
+            petSay(T('petcore.audio_gesture', {}, '先随便点一下页面(浏览器要手势解锁音频),再开~'), 3000);
             return false;
         }
         const AC = window.AudioContext || window.webkitAudioContext;
-        if (!AC) { petSay('这个浏览器不支持音频…', 2400); return false; }
+        if (!AC) { petSay(T('petcore.audio_unsupported', {}, '这个浏览器不支持音频…'), 2400); return false; }
         if (!petAudioCtx) petAudioCtx = new AC();
         const ctx = petAudioCtx;
         if (ctx.state !== 'running') { ctx.resume(); }
@@ -1002,7 +1020,7 @@ window.NavPetBoot = function ($) {
         return true;
     }
     function petNoiseMenuLabel(kind) {
-        return (petNoiseKind === kind ? '⏹ ' : '') + (kind === 'wave' ? '🌊 海浪声' : '🌧 雨声') + (petNoiseKind === kind ? '(播放中)' : '');
+        return (petNoiseKind === kind ? '⏹ ' : '') + (kind === 'wave' ? T('tip.waves', {}, '🌊 海浪声') : T('tip.rain', {}, '🌧 雨声')) + (petNoiseKind === kind ? T('petcore.noise_on', {}, '(播放中)') : '');
     }
     // 气泡脸色(2026-10-25):精力满=亮金,饿了=发灰,无聊=泛蓝;看颜色就知道它状态
     function petMoodColor() {
@@ -1122,7 +1140,7 @@ window.NavPetBoot = function ($) {
         const sites = document.querySelectorAll('.nav-hub [data-site-item]').length;
         const stars = navLsGet('navStars').filter(Boolean).length;
         const recents = navLsGet('navRecent').filter(Boolean).length;
-        petSay('已收录 ' + sites + ' 个站点 · 星标 ' + stars + ' · 最近使用 ' + recents + ' 条', 3200);
+        petSay(T('petcore.stats_line', { sites: sites, stars: stars, recents: recents }, '已收录 {sites} 个站点 · 星标 {stars} · 最近使用 {recents} 条'), 3200);
     }
     // 散步(蒸馏 dsh-pet 屏幕漫游的网页版):播走路动画循环 + 滑到可视区随机处停稳存档,拖拽可打断
     let petWalkT = null;
@@ -1301,7 +1319,7 @@ window.NavPetBoot = function ($) {
         if (!window.navDragSrcEl || !e.target.closest || !e.target.closest('#navPet')) return;
         e.preventDefault();
         if (e.dataTransfer) e.dataTransfer.dropEffect = 'move';
-        if (!petDragHover) { petDragHover = true; petSay('松手我就帮你星标!', 1800); }
+        if (!petDragHover) { petDragHover = true; petSay(T('petcore.drag_star_hint', {}, '松手我就帮你星标!'), 1800); }
     });
     document.addEventListener('dragleave', function(e) {
         const to = e.relatedTarget;
@@ -1313,17 +1331,17 @@ window.NavPetBoot = function ($) {
         e.preventDefault(); e.stopPropagation();
         petDragHover = false;
         const $src = $(window.navDragSrcEl);
-        const name = String($src.attr('data-name') || '新站点');
+        const name = String($src.attr('data-name') || T('petcore.fallback_new_site', {}, '新站点'));
         const url = String($src.attr('data-url') || '');
         const stars = new Set(navLsGet('navStars'));
         if (stars.has(url)) {
-            petSay('它早就在星标里啦~', 2000);
+            petSay(T('petcore.star_already', {}, '它早就在星标里啦~'), 2000);
         } else {
             stars.add(url);
             navLsSet('navStars', Array.from(stars));
             if (typeof renderNavStars === 'function') renderNavStars();
             window.navPetState('happy');
-            petSay('我帮你星标了 ' + name + '!', 2400);
+            petSay(T('petcore.star_added', { name: name }, '我帮你星标了 {name}!'), 2400);
             petBeep('ding');
             petScoreAdd(3);
         }
@@ -1393,8 +1411,9 @@ window.NavPetBoot = function ($) {
                 // 跨形态:进化仪式(换装试色 + 播报新形态与解锁内容)
                 petPlayByName('整体换装试色');
                 const unlocked = PET_TIERS[newTier].pools.filter(function(k) { return PET_TIERS[oldTier].pools.indexOf(k) === -1; });
-                const poolNames = {idle: '待机', play: '玩耍', eat: '吃饭', show: '表演', festival: '节日'};
-                const unlockText = unlocked.length ? ',解锁了「' + unlocked.map(function(k) { return poolNames[k] || k; }).join('」「') + '」闲置动作' : '';
+                const poolKeys = {idle: 'menu.idle', play: 'menu.play', eat: 'menu.eat', show: 'menu.perform', festival: 'menu.holiday'};
+                const poolZh = {idle: '待机', play: '玩耍', eat: '吃饭', show: '表演', festival: '节日'};
+                const unlockText = unlocked.length ? T('petcore.unlock_text', { names: unlocked.map(function(k) { return poolKeys[k] ? T(poolKeys[k], {}, poolZh[k]) : k; }).join('」「') }, ',解锁了「{names}」闲置动作') : '';
                 petSay('✨ 进化!我现在是「' + PET_TIERS[newTier].name + '」啦(Lv.' + newLv + ')' + unlockText, 5200);
                 petBeep('ding');
                 const el = document.getElementById('navPet');
@@ -1462,19 +1481,20 @@ window.NavPetBoot = function ($) {
         b.textContent = '';
         b.classList.remove('d-none');
         b.classList.add('nav-pet-bubble-card');
-        [['心情', v.mood], ['精力', v.energy], ['无聊', v.bored]].forEach(function(pair) {
+        const vitalLabels = { 'petcore.vital_mood': '心情', 'petcore.vital_energy': '精力', 'petcore.vital_bored': '无聊' };
+        [['petcore.vital_mood', v.mood], ['petcore.vital_energy', v.energy], ['petcore.vital_bored', v.bored]].forEach(function(pair) {
             const d = document.createElement('div');
-            d.textContent = pair[0] + ' ' + petBar(pair[1]) + ' ' + Math.round(pair[1]);
+            d.textContent = T(pair[0], {}, vitalLabels[pair[0]]) + ' ' + petBar(pair[1]) + ' ' + Math.round(pair[1]);
             b.appendChild(d);
         });
         const sign = petSignData();
         const lv = document.createElement('div');
-        lv.textContent = '⭐ Lv.' + petLevelOf(sign.score) + ' ' + petTier().name + ' · 积分 ' + sign.score + ' · 连签 ' + sign.days + ' 天';
+        lv.textContent = T('petcore.level_line', { lv: petLevelOf(sign.score), tier: petTier().name, score: sign.score, days: sign.days }, '⭐ Lv.{lv} {tier} · 积分 {score} · 连签 {days} 天');
         b.appendChild(lv);
         const tip = document.createElement('div');
         tip.style.fontSize = '.78em';   // 相对气泡字号,跟着界面缩放走
         tip.style.opacity = '.7';
-        tip.textContent = '点我逗乐,喂食回血,挂着不动会无聊';
+        tip.textContent = T('petcore.status_tip', {}, '点我逗乐,喂食回血,挂着不动会无聊');
         b.appendChild(tip);
         clearTimeout(petBubbleT);
         petPlaceBubble(b);
@@ -1509,7 +1529,11 @@ window.NavPetBoot = function ($) {
         '12-8': ['腊八节,喝腊八粥啦', '吃腊八粥']
     };
     function petLunarFest(now) {
-        if (!window.calendar || !calendar.solar2lunar) return null;   // 库没加载就不触发,公历节日照常
+        if (!window.calendar || !calendar.solar2lunar) {
+            // 农历库不在主链:缺库时静默触发按需加载,本轮安全降级(公历节日照常)
+            if (typeof window.navLoadPetCalendar === 'function') window.navLoadPetCalendar();
+            return null;
+        }
         const lu = calendar.solar2lunar(now.getFullYear(), now.getMonth() + 1, now.getDate());
         if (!lu || lu === -1) return null;
         if (PET_FESTIVALS_LUNAR[lu.lMonth + '-' + lu.lDay]) return PET_FESTIVALS_LUNAR[lu.lMonth + '-' + lu.lDay];
@@ -1556,14 +1580,22 @@ window.NavPetBoot = function ($) {
             const now = new Date();
             const key = ('0' + (now.getMonth() + 1)).slice(-2) + '-' + ('0' + now.getDate()).slice(-2);
             const today2 = navLocalDateStr(now);
-            const fest = PET_FESTIVALS[key] || petLunarFest(now);
-            if (fest) petLanternApply();   // 是节日:分类标题挂灯笼(先挂,祝福一天一次)
-            if (!fest) return;
-            if (window.navStorageGet('navPetFestDay') === today2) return;
-            try { localStorage.setItem('navPetFestDay', today2); } catch (e) {}
-            petSay('🎉 ' + fest[0], 4000);
-            petPlayByName(fest[1]);
-            petBeep('greet');
+            const applyFest = function() {
+                const fest = PET_FESTIVALS[key] || petLunarFest(now);
+                if (fest) petLanternApply();   // 是节日:分类标题挂灯笼(先挂,祝福一天一次)
+                if (!fest) return;
+                if (window.navStorageGet('navPetFestDay') === today2) return;
+                try { localStorage.setItem('navPetFestDay', today2); } catch (e) {}
+                petSay('🎉 ' + fest[0], 4000);
+                petPlayByName(fest[1]);
+                petBeep('greet');
+            };
+            // 农历换算库按需加载:没就绪时先拉,就绪后再补算节日;拉取失败则本轮跳过,不报错
+            if (!window.calendar && typeof window.navLoadPetCalendar === 'function') {
+                window.navLoadPetCalendar(applyFest);
+            } else {
+                applyFest();
+            }
         }, 4500);
         setTimeout(function() {
             const today = navLocalDateStr();
@@ -1573,7 +1605,7 @@ window.NavPetBoot = function ($) {
             const stars = navLsGet('navStars').filter(Boolean).length;
             const clicks = navLsGet('navRecent').reduce(function(a, x) { return a + (x.n || 0); }, 0);
             const sign = petSignData();
-            petSay('📊 家底速报:' + sites + ' 个站点 · 星标 ' + stars + ' · 累计打开 ' + clicks + ' 次 · 连签 ' + sign.days + ' 天' + (sign.justSigned ? '(今日已签到)' : ''), 4200);
+            petSay(T('petcore.daily_report', { sites: sites, stars: stars, clicks: clicks, days: sign.days, signed: sign.justSigned ? T('petcore.signed_today', {}, '(今日已签到)') : '' }, '📊 家底速报:{sites} 个站点 · 星标 {stars} · 累计打开 {clicks} 次 · 连签 {days} 天{signed}'), 4200);
             if (navLsGet('navRecent').filter(Boolean).length) {   // 没有历史不主动推荐
                 setTimeout(function() { petSuggest(petGreetText() + '~'); }, 4200);
             }
@@ -1615,7 +1647,7 @@ window.NavPetBoot = function ($) {
     function petCommand(text) {
         const t = String(text || '').trim();
         if (t === '/help' || t === '/?' || t === '/指令') {
-            petSay('指令:' + Object.keys(PET_COMMANDS).join(' ') + '(直接打字发送即可)', 7000, PET_BUBBLE_PRIO.work);
+            petSay(T('petcore.cmd_list', { list: Object.keys(PET_COMMANDS).join(' ') }, '指令: {list}(直接打字发送即可)'), 7000, PET_BUBBLE_PRIO.work);
             return true;
         }
         const cmd = PET_COMMANDS[t];
@@ -1654,42 +1686,42 @@ window.NavPetBoot = function ($) {
         '<div class="dropdown-item pet-sub-toggle">' + label + '</div>' +
         '<div class="pet-sub-list">' + items + '</div></div>';
     petMenu.innerHTML =
-        petMenuItem('random', '🎲 随机来一个') +
-        petMenuItem('actions', '🎬 动作点播…') +
-        petMenuItem('feed', '🍚 喂食') +
-        petMenuItem('status', '❤️ 状态') +
+        petMenuItem('random', T('tip.surprise-me', {}, '🎲 随机来一个')) +
+        petMenuItem('actions', T('tip.request-an-action', {}, '🎬 动作点播…')) +
+        petMenuItem('feed', T('tip.feed', {}, '🍚 喂食')) +
+        petMenuItem('status', T('tip.status', {}, '❤️ 状态')) +
         '<div class="pet-menu-divider"></div>' +
-        petSub('🎭 演出与声音',
-            petMenuItem('meme', '🖼 来张表情包') +
-            petMenuItem('noise-wave', '🌊 海浪声', 'id="navPetNoiseWave"') +
-            petMenuItem('noise-rain', '🌧 雨声', 'id="navPetNoiseRain"') +
-            petMenuItem('whisper', '🔕 碎碎念：开', 'id="navPetWhisperItem"') +
-            petMenuItem('notifytest', '🔔 通知测试') +
-            petMenuItem('cmdhelp', '⌨️ 指令列表')) +
-        petSub('🧸 互动与聊天',
-            petMenuItem('home', '🏠 回初始位') +
-            petMenuItem('walk', '🚶 散步一会儿') +
-            petMenuItem('baifan', '🍱 吃白饭（玩法）') +
-            petMenuItem('sleep', '😴 打个盹') +
-            petMenuItem('say', '💬 说一句') +
-            petMenuItem('aichat', '💬 快捷问答…') +
-            petMenuItem('chatwin', '💬 聊天窗口…') +
-            (window.NAV_GUEST_MODE ? petMenuItem('localai', '🔑 自带 Key 对话') : '') +
-            petMenuItem('fish', '🎣 钓鱼')) +
-        petSub('🧭 导航帮手',
-            petMenuItem('suggest', '💡 帮我推荐站点') +
-            petMenuItem('openstar', '🎲 随机开个星标') +
-            petMenuItem('blindbox', '🎁 开个盲盒') +
-            petMenuItem('basket', '🧺 死链篮…', 'id="navPetBasketItem"') +
-            petMenuItem('shop', '🛒 积分商店…') +
-            petMenuItem('weather', '🌤 问问天气') +
-            petMenuItem('dailyen', '📖 每日英语') +
-            petMenuItem('balance', '💰 查看余额（AI）', 'id="navPetBalanceItem"') +
-            petMenuItem('stats', '📊 报家底')) +
+        petSub(T('tip.perform-sound', {}, '🎭 演出与声音'),
+            petMenuItem('meme', T('tip.send-a-sticker', {}, '🖼 来张表情包')) +
+            petMenuItem('noise-wave', T('tip.waves', {}, '🌊 海浪声'), 'id="navPetNoiseWave"') +
+            petMenuItem('noise-rain', T('tip.rain', {}, '🌧 雨声'), 'id="navPetNoiseRain"') +
+            petMenuItem('whisper', T('petcore.menu_whisper_on', {}, '🔕 碎碎念：开'), 'id="navPetWhisperItem"') +
+            petMenuItem('notifytest', T('tip.test-notification', {}, '🔔 通知测试')) +
+            petMenuItem('cmdhelp', T('tip.command-list', {}, '⌨️ 指令列表'))) +
+        petSub(T('petcore.sub_interact', {}, '🧸 互动与聊天'),
+            petMenuItem('home', T('petcore.menu_home', {}, '🏠 回初始位')) +
+            petMenuItem('walk', T('petcore.menu_walk', {}, '🚶 散步一会儿')) +
+            petMenuItem('baifan', T('petcore.menu_baifan', {}, '🍱 吃白饭（玩法）')) +
+            petMenuItem('sleep', T('petcore.menu_sleep', {}, '😴 打个盹')) +
+            petMenuItem('say', T('petcore.menu_say', {}, '💬 说一句')) +
+            petMenuItem('aichat', T('petcore.menu_aichat', {}, '💬 快捷问答…')) +
+            petMenuItem('chatwin', T('petcore.menu_chatwin', {}, '💬 聊天窗口…')) +
+            (window.NAV_GUEST_MODE ? petMenuItem('localai', T('petcore.menu_localai', {}, '🔑 自带 Key 对话')) : '') +
+            petMenuItem('fish', T('petcore.menu_fish', {}, '🎣 钓鱼'))) +
+        petSub(T('petcore.sub_helper', {}, '🧭 导航帮手'),
+            petMenuItem('suggest', T('petcore.menu_suggest', {}, '💡 帮我推荐站点')) +
+            petMenuItem('openstar', T('petcore.menu_openstar', {}, '🎲 随机开个星标')) +
+            petMenuItem('blindbox', T('petcore.menu_blindbox', {}, '🎁 开个盲盒')) +
+            petMenuItem('basket', T('petcore.menu_basket', {}, '🧺 死链篮…'), 'id="navPetBasketItem"') +
+            petMenuItem('shop', T('petcore.menu_shop', {}, '🛒 积分商店…')) +
+            petMenuItem('weather', T('petcore.menu_weather', {}, '🌤 问问天气')) +
+            petMenuItem('dailyen', T('petcore.menu_dailyen', {}, '📖 每日英语')) +
+            petMenuItem('balance', T('petcore.menu_balance', {}, '💰 查看余额（AI）'), 'id="navPetBalanceItem"') +
+            petMenuItem('stats', T('petcore.menu_stats', {}, '📊 报家底'))) +
         // 2026-11-24 按用户口径:设置不再走二级子菜单 —— 顶层「设置」点一下直接开宠物设置窗;
         // 回初始位/碎碎念/隐藏桌宠原来挤在这个二级里,分别归到互动与聊天、演出与声音、顶层末项。
-        petMenuItem('settings', '⚙️ 设置') +
-        petMenuItem('off', '👋 再见（隐藏桌宠）');
+        petMenuItem('settings', T('petcore.menu_settings', {}, '⚙️ 设置')) +
+        petMenuItem('off', T('petcore.menu_off', {}, '👋 再见（隐藏桌宠）'));
     document.body.appendChild(petMenu);
     function petMenuShow(x, y) {
         petMenu.style.display = 'block';
@@ -1699,7 +1731,7 @@ window.NavPetBoot = function ($) {
         petMenu.style.left = Math.max(4, Math.min(x, window.innerWidth - r.width - 8)) + 'px';
         petMenu.style.top = Math.max(48, Math.min(y, window.innerHeight - r.height - 8)) + 'px';
         const wi = document.getElementById('navPetWhisperItem');
-        if (wi) wi.textContent = window.navStorageGet('navPetWhisper') === '0' ? '💬 碎碎念：已关' : '🔕 碎碎念：开';
+        if (wi) wi.textContent = window.navStorageGet('navPetWhisper') === '0' ? T('petcore.menu_whisper_off', {}, '💬 碎碎念：已关') : T('petcore.menu_whisper_on', {}, '🔕 碎碎念：开');
         const bi = document.getElementById('navPetBalanceItem');
         if (bi) bi.style.display = (window.NavPetAi && window.NavPetAi.isReady && window.NavPetAi.isReady()) ? '' : 'none';   // 未接 AI 直接不显示(用户要求)
         const nw = document.getElementById('navPetNoiseWave'), nr = document.getElementById('navPetNoiseRain');
@@ -1807,24 +1839,24 @@ window.NavPetBoot = function ($) {
             petSuggest();
         } else if (action === 'openstar') {
             const stars = navLsGet('navStars').filter(Boolean);
-            if (!stars.length) { petSay('星标还是空的,拖张卡片给我就行~', 2400); return; }
+            if (!stars.length) { petSay(T('petcore.star_empty', {}, '星标还是空的,拖张卡片给我就行~'), 2400); return; }
             const url = stars[Math.floor(Math.random() * stars.length)];
             const info = navCardInfo(url) || { name: url, url: url };
             petOpenUrl(info.url);
             window.navPetState('happy');
-            petSay('翻开星标:「' + info.name + '」!', 2200);
+            petSay(T('petcore.star_open', { name: info.name }, '翻开星标:「{name}」!'), 2200);
         } else if (action === 'blindbox') {
             const cards = [...document.querySelectorAll('.nav-hub [data-site-item][data-url]')];
-            if (!cards.length) { petSay('页面上没有站点卡片可开盲盒~', 2400); return; }
+            if (!cards.length) { petSay(T('petcore.box_empty', {}, '页面上没有站点卡片可开盲盒~'), 2400); return; }
             const recentUrls = {};
             navLsGet('navRecent').slice(0, 5).forEach(function(x) { recentUrls[x.url] = 1; });
             const pool = cards.filter(function(c) { return !recentUrls[String(c.getAttribute('data-url'))]; });
             const src2 = pool.length ? pool : cards;
             const pick = src2[Math.floor(Math.random() * src2.length)];
-            const bname = String(pick.getAttribute('data-name') || '神秘站点');
+            const bname = String(pick.getAttribute('data-name') || T('petcore.fallback_mystery', {}, '神秘站点'));
             petOpenUrl(String(pick.getAttribute('data-url')));
             window.navPetState('happy');
-            petSay('🎁 盲盒开出:「' + bname + '」!', 2400);
+            petSay(T('petcore.box_open', { name: bname }, '🎁 盲盒开出:「{name}」!'), 2400);
         } else if (action === 'basket') {
             if (window.NAV_GUEST_MODE && window.navGuestBasket) window.navGuestBasket.open();
             else if (window.navBasketOpen) window.navBasketOpen('basket');
@@ -1832,8 +1864,8 @@ window.NavPetBoot = function ($) {
             petShopOpen();
         } else if (action === 'noise-wave' || action === 'noise-rain') {
             const kind = action === 'noise-wave' ? 'wave' : 'rain';
-            if (petNoiseKind === kind) { petNoiseStop(); petSay('白噪音停了,安静会儿', 2000); }
-            else if (petNoiseStart(kind)) { petSay(kind === 'wave' ? '🌊 海浪声响起,陪你干活' : '🌧 雨声淅沥,陪你干活', 2600); }
+            if (petNoiseKind === kind) { petNoiseStop(); petSay(T('petcore.noise_stop', {}, '白噪音停了,安静会儿'), 2000); }
+            else if (petNoiseStart(kind)) { petSay(kind === 'wave' ? T('petcore.noise_on_wave', {}, '🌊 海浪声响起,陪你干活') : T('petcore.noise_on_rain', {}, '🌧 雨声淅沥,陪你干活'), 2600); }
             petMenuShowRefreshNoise();
         } else if (action === 'fish') {
             petFish();
@@ -1845,10 +1877,10 @@ window.NavPetBoot = function ($) {
         } else if (action === 'say') {
             petSay();
         } else if (action === 'notifytest') {
-            const r = petNotify('小鲸鱼', '通知通道正常,可以在这儿叫我啦');
-            if (r === 'pending') petSay('浏览器问你要通知权限,点允许就行~', 4000, PET_BUBBLE_PRIO.work);
-            else if (r === 'off') petSay('先去设置勾上「任务完成系统通知」,我才能弹到桌面~', 4200, PET_BUBBLE_PRIO.work);
-            else if (r === 'denied') petSay('浏览器把通知权限拒了,去地址栏左边改一下~', 4200, PET_BUBBLE_PRIO.work);
+            const r = petNotify(T('petai.chat_title', {}, '小鲸鱼'), T('petcore.notify_ok', {}, '通知通道正常,可以在这儿叫我啦'));
+            if (r === 'pending') petSay(T('petcore.notify_pending', {}, '浏览器问你要通知权限,点允许就行~'), 4000, PET_BUBBLE_PRIO.work);
+            else if (r === 'off') petSay(T('petcore.notify_off', {}, '先去设置勾上「任务完成系统通知」,我才能弹到桌面~'), 4200, PET_BUBBLE_PRIO.work);
+            else if (r === 'denied') petSay(T('petcore.notify_denied', {}, '浏览器把通知权限拒了,去地址栏左边改一下~'), 4200, PET_BUBBLE_PRIO.work);
         } else if (action === 'cmdhelp') {
             petCommand('/help');
         } else if (action === 'aichat') {
@@ -1868,13 +1900,13 @@ window.NavPetBoot = function ($) {
                 const hy = Math.round(window.innerHeight * 0.72);
                 pet.style.left = '28px'; pet.style.top = hy + 'px';
                 try { localStorage.setItem('navPetX', 28); } catch (e) {} try { localStorage.setItem('navPetY', hy); } catch (e) {}
-                petSay('回家咯~', 1800);
+                petSay(T('petcore.home_ok', {}, '回家咯~'), 1800);
                 petBeep('ding');
             }
         } else if (action === 'whisper') {
             const off = window.navStorageGet('navPetWhisper') === '0';
             try { localStorage.setItem('navPetWhisper', off ? '1' : '0'); } catch (e) {}
-            petSay(off ? '好耶,我又可以说话啦' : '好吧,我闭嘴', 2000);
+            petSay(off ? T('petcore.whisper_on_msg', {}, '好耶,我又可以说话啦') : T('petcore.whisper_off_msg', {}, '好吧,我闭嘴'), 2000);
         } else if (action === 'off') {
             const cb = document.getElementById('setPetOn');
             if (cb) { cb.checked = false; cb.dispatchEvent(new Event('change', { bubbles: true })); }
@@ -1882,12 +1914,12 @@ window.NavPetBoot = function ($) {
     }
     // ===== 积分商店：纯本机零 AI；navPetShop = {spent, gold, hats, rare}，可用积分 = 累计 score - spent，消费不减等级 =====
     const PET_SHOP_ITEMS = [
-        {key: 'gold', kind: 'toggle', name: '✨ 金色体色', price: 300, desc: '给小鲸鱼镀一层金(纯滤镜,不换素材)'},
-        {key: 'hat:🧢', kind: 'hat', name: '🧢 棒球帽', price: 150, desc: '休闲风'},
-        {key: 'hat:🎓', kind: 'hat', name: '🎓 学士帽', price: 200, desc: '学霸风'},
-        {key: 'hat:🎩', kind: 'hat', name: '🎩 礼帽', price: 300, desc: '绅士风'},
-        {key: 'hat:👑', kind: 'hat', name: '👑 皇冠', price: 500, desc: '传奇鲸标配'},
-        {key: 'rare', kind: 'toggle', name: '🎬 稀有动作包', price: 800, desc: '动作点播弹窗解锁「✨ 稀有」组(蓝鲸现世/凭空生花/扑克魔术/鲸鱼吐泡泡)'}
+        {key: 'gold', kind: 'toggle', nameKey: 'petcore.shop_gold_name', name: '✨ 金色体色', descKey: 'petcore.shop_gold_desc', desc: '给小鲸鱼镀一层金(纯滤镜,不换素材)', price: 300},
+        {key: 'hat:🧢', kind: 'hat', nameKey: 'petcore.shop_cap_name', name: '🧢 棒球帽', descKey: 'petcore.shop_cap_desc', desc: '休闲风', price: 150},
+        {key: 'hat:🎓', kind: 'hat', nameKey: 'petcore.shop_grad_name', name: '🎓 学士帽', descKey: 'petcore.shop_grad_desc', desc: '学霸风', price: 200},
+        {key: 'hat:🎩', kind: 'hat', nameKey: 'petcore.shop_top_name', name: '🎩 礼帽', descKey: 'petcore.shop_top_desc', desc: '绅士风', price: 300},
+        {key: 'hat:👑', kind: 'hat', nameKey: 'petcore.shop_crown_name', name: '👑 皇冠', descKey: 'petcore.shop_crown_desc', desc: '传奇鲸标配', price: 500},
+        {key: 'rare', kind: 'toggle', nameKey: 'petcore.shop_rare_name', name: '🎬 稀有动作包', descKey: 'petcore.shop_rare_desc', desc: '动作点播弹窗解锁「✨ 稀有」组(蓝鲸现世/凭空生花/扑克魔术/鲸鱼吐泡泡)', price: 800}
     ];
     function petShopData() {
         let s = null;
@@ -1930,16 +1962,16 @@ window.NavPetBoot = function ($) {
             if (it.kind === 'hat') {
                 const equipped = (window.navStorageGet('navPetHat') || '') === it.key.slice(4);
                 op = owned
-                    ? '<button class="btn btn-sm ' + (equipped ? 'btn-success' : 'btn-outline-success') + ' py-0 px-2" data-shop-equip="' + i + '">' + (equipped ? '戴着' : '戴上') + '</button>'
-                    : '<button class="btn btn-sm btn-primary py-0 px-2" data-shop-buy="' + i + '">买 ' + it.price + '</button>';
+                    ? '<button class="btn btn-sm ' + (equipped ? 'btn-success' : 'btn-outline-success') + ' py-0 px-2" data-shop-equip="' + i + '">' + (equipped ? T('petcore.shop_worn', {}, '戴着') : T('petcore.shop_equip', {}, '戴上')) + '</button>'
+                    : '<button class="btn btn-sm btn-primary py-0 px-2" data-shop-buy="' + i + '">' + T('petcore.shop_buy', { n: it.price }, '买 {n}') + '</button>';
             } else {
                 op = owned
-                    ? '<button class="btn btn-sm btn-success py-0 px-2" data-shop-equip="' + i + '">' + (s[it.key] ? '已启用(点关)' : '已购(点开)') + '</button>'
-                    : '<button class="btn btn-sm btn-primary py-0 px-2" data-shop-buy="' + i + '">买 ' + it.price + '</button>';
+                    ? '<button class="btn btn-sm btn-success py-0 px-2" data-shop-equip="' + i + '">' + (s[it.key] ? T('petcore.shop_on', {}, '已启用(点关)') : T('petcore.shop_owned', {}, '已购(点开)')) + '</button>'
+                    : '<button class="btn btn-sm btn-primary py-0 px-2" data-shop-buy="' + i + '">' + T('petcore.shop_buy', { n: it.price }, '买 {n}') + '</button>';
             }
             return '<div class="d-flex align-items-center gap-2 py-1 border-bottom">' +
-                '<div class="flex-grow-1 min-w-0"><div class="small fw-bold">' + it.name + ' <span class="text-muted fw-normal">' + it.price + ' 分</span></div>' +
-                '<div class="text-muted" style="font-size:.72rem">' + it.desc + '</div></div>' + op + '</div>';
+                '<div class="flex-grow-1 min-w-0"><div class="small fw-bold">' + T(it.nameKey, {}, it.name) + ' <span class="text-muted fw-normal">' + T('petcore.shop_price', { n: it.price }, '{n} 分') + '</span></div>' +
+                '<div class="text-muted" style="font-size:.72rem">' + T(it.descKey, {}, it.desc) + '</div></div>' + op + '</div>';
         }).join('');
     }
     function petShopOpen() {
@@ -1954,10 +1986,10 @@ window.NavPetBoot = function ($) {
         petShopModal.tabIndex = -1;
         petShopModal.innerHTML =
             '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
-            '<div class="modal-header"><h6 class="modal-title">🛒 积分商店 <span class="badge bg-success ms-1">可用 <span id="navPetShopPts">0</span> 分</span></h6>' +
+            '<div class="modal-header"><h6 class="modal-title">' + T('petcore.shop_title', {}, '🛒 积分商店') + ' <span class="badge bg-success ms-1">' + T('petcore.shop_pts', {}, '可用 <span id="navPetShopPts">0</span> 分') + '</span></h6>' +
             '<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
             '<div class="modal-body" style="max-height:60vh;overflow-y:auto"><div id="navPetShopList"></div>' +
-            '<div class="form-text mt-2">积分来源:签到/互动/喂食/开站/星标;消费不减等级,放心花。</div>' +
+            '<div class="form-text mt-2">' + T('petcore.shop_source', {}, '积分来源:签到/互动/喂食/开站/星标;消费不减等级,放心花。') + '</div>' +
             '</div></div></div>';
         document.body.appendChild(petShopModal);
         petShopModal.addEventListener('click', function(e) {
@@ -1972,7 +2004,7 @@ window.NavPetBoot = function ($) {
         const s = petShopData();
         if (petShopOwned(s, it.key)) return;
         if (petShopAfford() < it.price) {
-            petSay('积分还差 ' + (it.price - petShopAfford()) + ' 分…多摸摸我攒攒~', 3200);
+            petSay(T('petcore.shop_not_enough', { n: it.price - petShopAfford() }, '积分还差 {n} 分…多摸摸我攒攒~'), 3200);
             petBeep('pick');
             return;
         }
@@ -1983,7 +2015,7 @@ window.NavPetBoot = function ($) {
         petShopSave(s);
         petShopEquip(i, true);   // 买完即戴上/启用(不反转开关)
         window.navPetState('happy');
-        petSay('🎉 买下「' + it.name + '」!花掉 ' + it.price + ' 分', 3200);
+        petSay(T('petcore.shop_bought', { name: T(it.nameKey, {}, it.name), n: it.price }, '🎉 买下「{name}」!花掉 {n} 分'), 3200);
         petBeep('ding');
     }
     function petShopEquip(i, fromBuy) {
@@ -1994,12 +2026,12 @@ window.NavPetBoot = function ($) {
             const emoji = it.key.slice(4);
             try { localStorage.setItem('navPetHat', (window.navStorageGet('navPetHat') || '') === emoji ? '' : emoji); } catch (e) {}
             petApplyShopLook();
-            petSay(window.navStorageGet('navPetHat') ? '好看吗?这是我新买的帽子~' : '帽子摘下来了', 2200);
+            petSay(window.navStorageGet('navPetHat') ? T('petcore.hat_on', {}, '好看吗?这是我新买的帽子~') : T('petcore.hat_off', {}, '帽子摘下来了'), 2200);
         } else {
             s[it.key] = fromBuy ? true : !s[it.key];   // 购买路径:直接启用;点按路径:开关切换
             petShopSave(s);
             petApplyShopLook();
-            if (it.key === 'rare') { petActRenderGroups(); petSay(s.rare ? '稀有动作已解锁,去动作点播看「✨ 稀有」组!' : '稀有动作包已收起', 3000); }
+            if (it.key === 'rare') { petActRenderGroups(); petSay(s.rare ? T('petcore.rare_on', {}, '稀有动作已解锁,去动作点播看「✨ 稀有」组!') : T('petcore.rare_off', {}, '稀有动作包已收起'), 3000); }
         }
         petShopRender();
     }
@@ -2017,15 +2049,15 @@ window.NavPetBoot = function ($) {
     petActModal.tabIndex = -1;
     petActModal.innerHTML =
         '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
-        '<div class="modal-header"><h6 class="modal-title">🎬 动作点播(' + PET_FUN.length + '+ 个)</h6>' +
-        '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+        '<div class="modal-header"><h6 class="modal-title">' + T('petcore.act_title', { n: PET_FUN.length }, '🎬 动作点播({n}+ 个)') + '</h6>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('card.close', {}, '关闭') + '"></button></div>' +
         '<div class="modal-body" style="max-height:62vh;overflow-y:auto;"><div id="navPetActGroups"></div>' +
         '</div></div></div>';
     // 分组可重建:稀有动作包买到的当刻就要出现在点播弹窗里(不能只在加载时算一次)
     function petActRenderGroups() {
         petActModal.querySelector('#navPetActGroups').innerHTML =
-            PET_GROUPS.map(function(g) { return petModalGroup(g[0], g[1]); }).join('') +
-            (petShopData().rare ? petModalGroup('✨ 稀有(已解锁)', PET_RARE) : '');
+            PET_GROUPS.map(function(g) { return petModalGroup(T(g[0], {}, g[1]), g[2]); }).join('') +
+            (petShopData().rare ? petModalGroup(T('petcore.rare_group', {}, '✨ 稀有(已解锁)'), PET_RARE) : '');
     }
     petActRenderGroups();
     document.body.appendChild(petActModal);
@@ -2048,152 +2080,152 @@ window.NavPetBoot = function ($) {
     petSetModal.setAttribute('data-no-resize', '1');
     petSetModal.innerHTML =
         '<div class="modal-dialog modal-sm modal-dialog-centered"><div class="modal-content">' +
-        '<div class="modal-header"><h6 class="modal-title">宠物设置</h6>' +
-        '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+        '<div class="modal-header"><h6 class="modal-title">' + T('settings.pet-settings-2', {}, '宠物设置') + '</h6>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('card.close', {}, '关闭') + '"></button></div>' +
         // 设置弹窗按用途分 3 组页签，保留 6 个原子 pane ID；切换走垫片 data-bs-toggle="tab" 委托，
         // 不 new Tab 实例；页签不加 fade（兼容层 .tab-content>.fade 默认 opacity:0，漏 show 会整页空白）。
         '<div class="modal-body">' +
         '<div class="nav-pet-set-tabs" role="tablist">' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary active" data-bs-toggle="tab" data-bs-target="#petPaneStyle" role="tab" aria-selected="true"><i class="fas fa-palette me-1"></i>外观与互动</button>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneChatAll" role="tab" aria-selected="false" title="💬 聊天与声音"><i class="fas fa-comment-dots me-1"></i>聊天与声音</button>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneInfo" role="tab" aria-selected="false"><i class="fas fa-bell me-1"></i>提醒与天气</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary active" data-bs-toggle="tab" data-bs-target="#petPaneStyle" role="tab" aria-selected="true"><i class="fas fa-palette me-1"></i>' + T('petcore.tab_style', {}, '外观与互动') + '</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneChatAll" role="tab" aria-selected="false" title="' + T('petcore.tab_chat_title', {}, '💬 聊天与声音') + '"><i class="fas fa-comment-dots me-1"></i>' + T('petcore.tab_chat', {}, '聊天与声音') + '</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" data-bs-toggle="tab" data-bs-target="#petPaneInfo" role="tab" aria-selected="false"><i class="fas fa-bell me-1"></i>' + T('petcore.tab_info', {}, '提醒与天气') + '</button>' +
         '</div>' +
         '<div class="tab-content">' +
         /* ① 外观:体型 / 透明度 / 气泡大小 —— 都是「看起来怎样」 */
         '<div class="tab-pane nav-pet-set-pane active" id="petPaneStyle" role="tabpanel">' +
-        '<div class="nav-pet-set-sub">外观</div>' +
+        '<div class="nav-pet-set-sub">' + T('quick.appearance', {}, '外观') + '</div>' +
         '<div id="petPaneLook">' +
-        '<label class="form-label d-flex justify-content-between">大小 <span id="navPetSizeV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between">' + T('petcore.set_size', {}, '大小') + ' <span id="navPetSizeV"></span></label>' +
         '<input type="range" class="form-range" id="navPetSizeR" min="64" max="448" step="8">' +
-        '<label class="form-label d-flex justify-content-between">透明度 <span id="navPetOpacityV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between">' + T('petcore.set_opacity', {}, '透明度') + ' <span id="navPetOpacityV"></span></label>' +
         '<input type="range" class="form-range" id="navPetOpacityR" min="40" max="100" step="5">' +
-        '<label class="form-label d-flex justify-content-between mt-2">气泡缩放 <span id="navPetBubbleV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between mt-2">' + T('petcore.set_bubble', {}, '气泡缩放') + ' <span id="navPetBubbleV"></span></label>' +
         '<input type="range" class="form-range" id="navPetBubbleR" min="60" max="160" step="10">' +
-        '<label class="form-label d-flex justify-content-between mt-2">界面字号 <span id="navPetUiScaleV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between mt-2">' + T('petcore.set_uiscale', {}, '界面字号') + ' <span id="navPetUiScaleV"></span></label>' +
         '<select class="form-select form-select-sm" id="navPetUiScaleSel">' +
-        '<option value="auto">自动（按屏幕分辨率）</option><option value="1">100%</option>' +
+        '<option value="auto">' + T('petcore.uiscale_auto', {}, '自动（按屏幕分辨率）') + '</option><option value="1">100%</option>' +
         '<option value="1.15">115%</option><option value="1.3">130%</option><option value="1.5">150%</option></select>' +
-        '<label class="form-label d-flex justify-content-between mt-2">播放速度 <span id="navPetSpeedV"></span></label>' +
+        '<label class="form-label d-flex justify-content-between mt-2">' + T('petcore.set_speed', {}, '播放速度') + ' <span id="navPetSpeedV"></span></label>' +
         '<input type="range" class="form-range" id="navPetSpeedR" min="50" max="200" step="10">' +
         '</div>' +
         /* ② 互动:说话频率 / 动作节奏 / 活动范围 —— 都是「它自己会干什么」 */
-        '<div class="nav-pet-set-sub">互动</div>' +
+        '<div class="nav-pet-set-sub">' + T('petcore.sub_interact2', {}, '互动') + '</div>' +
         '<div id="petPaneAct">' +
-        '<label class="form-label" for="navPetToneSel">语气程度</label>' +
+        '<label class="form-label" for="navPetToneSel">' + T('petcore.set_tone', {}, '语气程度') + '</label>' +
         '<select class="form-select form-select-sm" id="navPetToneSel">' +
-        '<option value="quiet">安静（少说话少动）</option><option value="std">标准</option>' +
-        '<option value="lively">活泼（话痨 + 爱动）</option></select>' +
-        '<label class="form-label mt-2" for="navPetWhisperSel">碎碎念频率</label>' +
+        '<option value="quiet">' + T('petcore.tone_quiet', {}, '安静（少说话少动）') + '</option><option value="std">' + T('menu.standard', {}, '标准') + '</option>' +
+        '<option value="lively">' + T('petcore.tone_lively', {}, '活泼（话痨 + 爱动）') + '</option></select>' +
+        '<label class="form-label mt-2" for="navPetWhisperSel">' + T('petcore.set_whisper_freq', {}, '碎碎念频率') + '</label>' +
         '<select class="form-select form-select-sm" id="navPetWhisperSel">' +
-        '<option value="0">关闭</option><option value="5">每 5 分钟</option>' +
-        '<option value="15">每 15 分钟</option><option value="30">每 30 分钟</option>' +
-        '<option value="60">每 60 分钟</option></select>' +
-        '<label class="form-label mt-2" for="navPetIdleSel">闲置动作间隔</label>' +
+        '<option value="0">' + T('card.close', {}, '关闭') + '</option><option value="5">' + T('menu.every-5-minutes', {}, '每 5 分钟') + '</option>' +
+        '<option value="15">' + T('petcore.every_15', {}, '每 15 分钟') + '</option><option value="30">' + T('petcore.every_30', {}, '每 30 分钟') + '</option>' +
+        '<option value="60">' + T('petcore.every_60', {}, '每 60 分钟') + '</option></select>' +
+        '<label class="form-label mt-2" for="navPetIdleSel">' + T('petcore.set_idle_gap', {}, '闲置动作间隔') + '</label>' +
         '<select class="form-select form-select-sm" id="navPetIdleSel">' +
-        '<option value="1">每 1 分钟</option><option value="3">每 3 分钟</option>' +
-        '<option value="5">每 5 分钟</option><option value="10">每 10 分钟</option></select>' +
-        '<label class="form-label mt-2">闲置动作来源</label>' +
+        '<option value="1">' + T('petcore.every_1', {}, '每 1 分钟') + '</option><option value="3">' + T('petcore.every_3', {}, '每 3 分钟') + '</option>' +
+        '<option value="5">' + T('menu.every-5-minutes', {}, '每 5 分钟') + '</option><option value="10">' + T('menu.every-10-minutes', {}, '每 10 分钟') + '</option></select>' +
+        '<label class="form-label mt-2">' + T('petcore.set_idle_src', {}, '闲置动作来源') + '</label>' +
         '<div class="d-flex flex-wrap gap-2" style="font-size:.75rem;">' +
-        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpIdle"><label class="form-check-label" for="navPetIpIdle">待机</label></div>' +
-        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpPlay"><label class="form-check-label" for="navPetIpPlay">玩耍</label></div>' +
-        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpEat"><label class="form-check-label" for="navPetIpEat">吃饭</label></div>' +
-        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpShow"><label class="form-check-label" for="navPetIpShow">表演</label></div>' +
-        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpFest"><label class="form-check-label" for="navPetIpFest">节日</label></div>' +
+        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpIdle"><label class="form-check-label" for="navPetIpIdle">' + T('menu.idle', {}, '待机') + '</label></div>' +
+        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpPlay"><label class="form-check-label" for="navPetIpPlay">' + T('menu.play', {}, '玩耍') + '</label></div>' +
+        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpEat"><label class="form-check-label" for="navPetIpEat">' + T('menu.eat', {}, '吃饭') + '</label></div>' +
+        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpShow"><label class="form-check-label" for="navPetIpShow">' + T('menu.perform', {}, '表演') + '</label></div>' +
+        '<div class="form-check"><input class="form-check-input" type="checkbox" id="navPetIpFest"><label class="form-check-label" for="navPetIpFest">' + T('menu.holiday', {}, '节日') + '</label></div>' +
         '</div>' +
-        '<label class="form-label mt-2" for="navPetWalkSel">自动散步</label>' +
+        '<label class="form-label mt-2" for="navPetWalkSel">' + T('petcore.set_walk', {}, '自动散步') + '</label>' +
         '<select class="form-select form-select-sm" id="navPetWalkSel">' +
-        '<option value="0">不散步（手动点菜单）</option><option value="5">每 5 分钟</option>' +
-        '<option value="10">每 10 分钟</option><option value="20">每 20 分钟</option></select>' +
+        '<option value="0">' + T('petcore.walk_off', {}, '不散步（手动点菜单）') + '</option><option value="5">' + T('menu.every-5-minutes', {}, '每 5 分钟') + '</option>' +
+        '<option value="10">' + T('menu.every-10-minutes', {}, '每 10 分钟') + '</option><option value="20">' + T('petcore.every_20', {}, '每 20 分钟') + '</option></select>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetCalmCk">' +
-        '<label class="form-check-label" for="navPetCalmCk">减少动态（关掉浮动/挤压动画）</label></div>' +
+        '<label class="form-check-label" for="navPetCalmCk">' + T('petcore.calm', {}, '减少动态（关掉浮动/挤压动画）') + '</label></div>' +
         '</div>' +
         // ③ 聊天：人设与记忆轮数存服务端（需点保存），碎碎念开关和聊天窗渲染是本机行为、勾选即生效。
         '</div>' +
         '<div class="tab-pane nav-pet-set-pane" id="petPaneChatAll" role="tabpanel">' +
-        '<div class="nav-pet-set-sub">聊天</div>' +
+        '<div class="nav-pet-set-sub">' + T('petcore.sub_chat', {}, '聊天') + '</div>' +
         '<div id="petPaneChat">' +
-        '<div class="nav-pet-set-sub">AI 设定（写入服务端）</div>' +
-        '<label class="form-label" for="petAiPersona">桌宠人设</label>' +
-        '<textarea id="petAiPersona" class="form-control form-control-sm" rows="3" maxlength="2000" placeholder="例：你是一个爱吐槽的程序员鲸鱼，说话简短毒舌但心软。"></textarea>' +
-        '<div class="form-text">只影响小鲸鱼说话的风格；空 = 默认女仆小鲸鱼。</div>' +
-        '<label class="form-label mt-2" for="petAiRounds">记忆轮数</label>' +
-        '<input id="petAiRounds" type="number" min="0" max="20" value="5" class="form-control form-control-sm" style="width:92px" aria-label="记忆对话轮数">' +
-        '<div class="form-text">0 = 只记当前这句，最多 20 轮。</div>' +
-        '<label class="form-label mt-2" for="petAiModelPet">桌宠模型</label>' +
+        '<div class="nav-pet-set-sub">' + T('petcore.sub_ai', {}, 'AI 设定（写入服务端）') + '</div>' +
+        '<label class="form-label" for="petAiPersona">' + T('petcore.persona_label', {}, '桌宠人设') + '</label>' +
+        '<textarea id="petAiPersona" class="form-control form-control-sm" rows="3" maxlength="2000" placeholder="' + T('petcore.persona_ph', {}, '例：你是一个爱吐槽的程序员鲸鱼，说话简短毒舌但心软。') + '"></textarea>' +
+        '<div class="form-text">' + T('petcore.persona_desc', {}, '只影响小鲸鱼说话的风格；空 = 默认女仆小鲸鱼。') + '</div>' +
+        '<label class="form-label mt-2" for="petAiRounds">' + T('petcore.rounds_label', {}, '记忆轮数') + '</label>' +
+        '<input id="petAiRounds" type="number" min="0" max="20" value="5" class="form-control form-control-sm" style="width:92px" aria-label="' + T('petcore.rounds_aria', {}, '记忆对话轮数') + '">' +
+        '<div class="form-text">' + T('petcore.rounds_desc', {}, '0 = 只记当前这句，最多 20 轮。') + '</div>' +
+        '<label class="form-label mt-2" for="petAiModelPet">' + T('petcore.pet_model_label', {}, '桌宠模型') + '</label>' +
         '<div class="input-group input-group-sm" style="position:relative">' +
-        '<input id="petAiModelPet" class="form-control form-control-sm" placeholder="默认（跟随主模型）" autocomplete="off">' +
-        '<button class="btn btn-outline-secondary" type="button" id="petAiModelPetBtn" data-bs-toggle="dropdown" aria-expanded="false" title="从检测到的模型里选">▾</button>' +
+        '<input id="petAiModelPet" class="form-control form-control-sm" placeholder="' + T('settings.default-follow-main-mo', {}, '默认（跟随主模型）') + '" autocomplete="off">' +
+        '<button class="btn btn-outline-secondary" type="button" id="petAiModelPetBtn" data-bs-toggle="dropdown" aria-expanded="false" title="' + T('settings.pick-from-detected-mod', {}, '从检测到的模型里选') + '">▾</button>' +
         '<div class="dropdown-menu" id="petAiModelPetMenu" style="top:100%;right:0;left:auto;min-width:100%;width:max-content;max-width:min(520px,92vw);max-height:260px;overflow:auto"></div>' +
         '</div>' +
-        '<div class="form-text">只影响桌宠聊天/碎碎念；留空 = 跟随默认模型。</div>' +
+        '<div class="form-text">' + T('petcore.pet_model_desc', {}, '只影响桌宠聊天/碎碎念；留空 = 跟随默认模型。') + '</div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="petAiWhisperOn">' +
-        '<label class="form-check-label" for="petAiWhisperOn">碎碎念走 AI（按碎碎念频率触发）</label></div>' +
+        '<label class="form-check-label" for="petAiWhisperOn">' + T('petcore.whisper_ai', {}, '碎碎念走 AI（按碎碎念频率触发）') + '</label></div>' +
         '<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" id="navPetPersonaSave">保存桌宠设置</button>' +
+        '<button type="button" class="btn btn-sm btn-outline-secondary" id="navPetPersonaSave">' + T('petcore.btn_save_settings', {}, '保存桌宠设置') + '</button>' +
         '<span class="small text-muted" id="navPetPersonaHint" aria-live="polite"></span></div>' +
-        '<div class="nav-pet-set-sub">界面选项（本机即时生效）</div>' +
+        '<div class="nav-pet-set-sub">' + T('petcore.sub_ui', {}, '界面选项（本机即时生效）') + '</div>' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetChatReasoningCk">' +
-        '<label class="form-check-label" for="navPetChatReasoningCk">显示「思考详情」</label></div>' +
-        '<div class="form-text">关掉后聊天窗口不再出现思考折叠行，回复本身照常显示。</div>' +
+        '<label class="form-check-label" for="navPetChatReasoningCk">' + T('petcore.show_reasoning', {}, '显示「思考详情」') + '</label></div>' +
+        '<div class="form-text">' + T('petcore.show_reasoning_desc', {}, '关掉后聊天窗口不再出现思考折叠行，回复本身照常显示。') + '</div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetChatCopyCk">' +
-        '<label class="form-check-label" for="navPetChatCopyCk">回复下方显示「复制」按钮</label></div>' +
-        '<div class="form-text">默认不显示；打开后每条回复（以及思考块）下方多一个复制按钮。</div>' +
+        '<label class="form-check-label" for="navPetChatCopyCk">' + T('petcore.show_copy', {}, '回复下方显示「复制」按钮') + '</label></div>' +
+        '<div class="form-text">' + T('petcore.show_copy_desc', {}, '默认不显示；打开后每条回复（以及思考块）下方多一个复制按钮。') + '</div>' +
         '<div class="d-flex align-items-center gap-2 mt-2 flex-wrap">' +
-        '<button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none" id="navPetChatClearInSet">清空聊天记录（本机）</button>' +
+        '<button type="button" class="btn btn-sm btn-link text-danger p-0 text-decoration-none" id="navPetChatClearInSet">' + T('petcore.clear_chat', {}, '清空聊天记录（本机）') + '</button>' +
         '<span class="small text-muted" id="navPetChatClearHint" aria-live="polite"></span></div>' +
         '</div>' +
         /* ④ 声音:音效开关/音量/界面 whoosh/朗读 */
-        '<div class="nav-pet-set-sub">声音</div>' +
+        '<div class="nav-pet-set-sub">' + T('petcore.sub_sound', {}, '声音') + '</div>' +
         '<div id="petPaneSnd">' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetSoundCk">' +
-        '<label class="form-check-label" for="navPetSoundCk">8bit 音效</label></div>' +
-        '<label class="form-label d-flex justify-content-between mt-2">音量 <span id="navPetVolV"></span></label>' +
+        '<label class="form-check-label" for="navPetSoundCk">' + T('petcore.sound_fx', {}, '8bit 音效') + '</label></div>' +
+        '<label class="form-label d-flex justify-content-between mt-2">' + T('petcore.set_volume', {}, '音量') + ' <span id="navPetVolV"></span></label>' +
         '<input type="range" class="form-range" id="navPetVolR" min="10" max="100" step="5">' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetUiSoundCk">' +
-        '<label class="form-check-label" for="navPetUiSoundCk">界面开合音效（弹窗 / 抽屉 / 下拉 whoosh）</label></div>' +
+        '<label class="form-check-label" for="navPetUiSoundCk">' + T('petcore.ui_sound', {}, '界面开合音效（弹窗 / 抽屉 / 下拉 whoosh）') + '</label></div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetSpeakCk">' +
-        '<label class="form-check-label" for="navPetSpeakCk">朗读气泡（浏览器语音，免 Key）</label></div>' +
+        '<label class="form-check-label" for="navPetSpeakCk">' + T('petcore.speak', {}, '朗读气泡（浏览器语音，免 Key）') + '</label></div>' +
         '</div>' +
         /* ⑤ 提醒:加载问候 / 整点报时 / 任务完成通知 */
         '</div>' +
         '<div class="tab-pane nav-pet-set-pane" id="petPaneInfo" role="tabpanel">' +
-        '<div class="nav-pet-set-sub">提醒</div>' +
+        '<div class="nav-pet-set-sub">' + T('petcore.sub_remind', {}, '提醒') + '</div>' +
         '<div id="petPaneRem">' +
         '<div class="form-check form-switch">' +
         '<input class="form-check-input" type="checkbox" id="navPetGreetCk">' +
-        '<label class="form-check-label" for="navPetGreetCk">加载问候 + 每日推荐</label></div>' +
+        '<label class="form-check-label" for="navPetGreetCk">' + T('petcore.greet', {}, '加载问候 + 每日推荐') + '</label></div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetChimeCk">' +
-        '<label class="form-check-label" for="navPetChimeCk">整点报时</label></div>' +
+        '<label class="form-check-label" for="navPetChimeCk">' + T('petcore.chime', {}, '整点报时') + '</label></div>' +
         '<div class="form-check form-switch mt-2">' +
         '<input class="form-check-input" type="checkbox" id="navPetNotifyCk">' +
-        '<label class="form-check-label" for="navPetNotifyCk">任务完成系统通知</label></div>' +
+        '<label class="form-check-label" for="navPetNotifyCk">' + T('petcore.notify', {}, '任务完成系统通知') + '</label></div>' +
         '</div>' +
         /* ⑥ 天气:省市两连选 + 手动输入 */
-        '<div class="nav-pet-set-sub">天气</div>' +
+        '<div class="nav-pet-set-sub">' + T('petcore.sub_wx', {}, '天气') + '</div>' +
         '<div id="petPaneWx">' +
-        '<label class="form-label">天气城市（中国城市列表）</label>' +
+        '<label class="form-label">' + T('petcore.wx_city_label', {}, '天气城市（中国城市列表）') + '</label>' +
         '<div class="d-flex gap-1 mb-1">' +
-        '<select class="form-select form-select-sm" id="navPetProvSel" title="选省"></select>' +
-        '<select class="form-select form-select-sm" id="navPetCitySel" title="选市，选中即生效并记住经纬度"></select>' +
+        '<select class="form-select form-select-sm" id="navPetProvSel" title="' + T('petcore.wx_prov_title', {}, '选省') + '"></select>' +
+        '<select class="form-select form-select-sm" id="navPetCitySel" title="' + T('petcore.wx_city_title', {}, '选市，选中即生效并记住经纬度') + '"></select>' +
         '</div>' +
-        '<label class="form-label" for="navPetCityIn">或手动输入（海外/列表外城市，走地名解析）</label>' +
-        '<input type="text" class="form-control form-control-sm" id="navPetCityIn" placeholder="城市名，如 广州">' +
-        '<div class="form-text">问天气用；数据来自中国气象局 weather.cma.cn（免 Key，国内实测 0.2 秒），海外城市回落 Open-Meteo。重名 / 区县名会自动消歧，气泡里显示解析到哪（如「朝阳→朝阳区 · 北京市」）</div>' +
+        '<label class="form-label" for="navPetCityIn">' + T('petcore.wx_city_manual', {}, '或手动输入（海外/列表外城市，走地名解析）') + '</label>' +
+        '<input type="text" class="form-control form-control-sm" id="navPetCityIn" placeholder="' + T('petcore.wx_city_ph', {}, '城市名，如 广州') + '">' +
+        '<div class="form-text">' + T('petcore.wx_city_desc', {}, '问天气用；数据来自中国气象局 weather.cma.cn（免 Key，国内实测 0.2 秒），海外城市回落 Open-Meteo。重名 / 区县名会自动消歧，气泡里显示解析到哪（如「朝阳→朝阳区 · 北京市」）') + '</div>' +
         '</div>' +
         '</div>' +
         '</div>' +
         '</div>' +
         '<div class="modal-footer">' +
-        '<button type="button" class="btn btn-outline-secondary btn-sm" id="navPetLookReset">恢复默认</button>' +
-        '<button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">完成</button>' +
+        '<button type="button" class="btn btn-outline-secondary btn-sm" id="navPetLookReset">' + T('card.restore-defaults', {}, '恢复默认') + '</button>' +
+        '<button type="button" class="btn btn-primary btn-sm" data-bs-dismiss="modal">' + T('tidy.done', {}, '完成') + '</button>' +
         '</div></div></div>';
     document.body.appendChild(petSetModal);
     // 弹窗标题栏拖动/缩放统一由 nav-modal-move.js 负责(所有弹窗同一套)，兼容层只负责初始宽度和双击复位。
@@ -2201,7 +2233,7 @@ window.NavPetBoot = function ($) {
         const dialog = petSetModal.querySelector('.modal-dialog');
         if (!dialog) return;
         const setHeader = petSetModal.querySelector('.modal-header');
-        if (setHeader) setHeader.title = '按住标题栏拖动窗口';
+        if (setHeader) setHeader.title = T('petcore.drag_title', {}, '按住标题栏拖动窗口');
         dialog.style.resize = 'none';
         // 弹窗自己不再滚动(内容由 .modal-body 滚):overflow:auto 会多出一条系统白滚动条
         dialog.style.overflow = 'hidden';
@@ -2230,8 +2262,8 @@ window.NavPetBoot = function ($) {
         window.addEventListener('resize', clampDialog, { passive: true });
         const grip = document.createElement('div');
         grip.className = 'nav-pet-resize-grip';
-        grip.title = '拖动调整设置窗口宽度';
-        grip.setAttribute('aria-label', '拖动调整设置窗口宽度');
+        grip.title = T('petcore.grip_title', {}, '拖动调整设置窗口宽度');
+        grip.setAttribute('aria-label', T('petcore.grip_title', {}, '拖动调整设置窗口宽度'));
         dialog.appendChild(grip);
         let gripCleanup = null;
         petSetModal.addEventListener('hide.bs.modal', function () { if (gripCleanup) gripCleanup(); });
@@ -2327,7 +2359,7 @@ window.NavPetBoot = function ($) {
         const cur = window.navStorageGet('navPetUiScale') || 'auto';
         petUiScaleSel.value = cur;
         const eff = Math.round(petUiScale() * 100);
-        petUiScaleV.textContent = cur === 'auto' ? ('自动 · ' + eff + '%') : (eff + '%');
+        petUiScaleV.textContent = cur === 'auto' ? T('petcore.uiscale_auto_pct', { pct: eff }, '自动 · {pct}%') : (eff + '%');
     }
     petUiScaleSel.addEventListener('change', function() {
         try { localStorage.setItem('navPetUiScale', petUiScaleSel.value); } catch (e) {}
@@ -2350,11 +2382,18 @@ window.NavPetBoot = function ($) {
         });
         petProvSel.innerHTML = Object.keys(provs).map(function(pname) {
             return '<option' + (pname === curProv ? ' selected' : '') + '>' + pname + '</option>';
-        }).join('') + (curProv ? '' : '<option selected>(列表外城市)</option>');
+        }).join('') + (curProv ? '' : '<option selected>' + T('petcore.outside_city', {}, '(列表外城市)') + '</option>');
         const cities = provs[curProv] || [];
         petCitySel.innerHTML = cities.map(function(c) {
             return '<option value="' + c[0] + '|' + c[1] + '|' + c[2] + '"' + (c[0] === curCity ? ' selected' : '') + '>' + c[0] + '</option>';
         }).join('') + (curProv ? '' : '<option selected>' + curCity + '</option>');
+    }
+    // 城市列表不在主链:打开天气面板时按需拉取,就绪后回填下拉;未加载时只留手动输入,不报错
+    function petCityEnsureLoaded() {
+        if (window.PET_CN_CITIES) { petCitySelSync(); return; }
+        if (typeof window.navLoadPetCities === 'function') {
+            window.navLoadPetCities(function () { petCitySelSync(); });
+        }
     }
     petProvSel.addEventListener('change', function() {
         const cities = (window.PET_CN_CITIES || {})[petProvSel.value] || [];
@@ -2430,7 +2469,7 @@ window.NavPetBoot = function ($) {
         const petWhisperOn = petSetModal.querySelector('#petAiWhisperOn');
         if (petWhisperOn) petWhisperOn.checked = window.navStorageGet('navPetAiWhisper') === '1';
         petCityIn.value = window.navStorageGet('navPetCity') || '广州';
-        if (window.PET_CN_CITIES) petCitySelSync();
+        petCityEnsureLoaded();
         petUiScaleSync();
         const spd = Math.round((parseFloat(window.navStorageGet('navPetSpeed')) || 1) * 100);
         petSpeedR.value = spd; petSpeedV.textContent = (spd / 100).toFixed(1) + 'x';
@@ -2536,46 +2575,46 @@ window.NavPetBoot = function ($) {
         r.value = rounds;
         if (window.NAV_GUEST_MODE) {
             if (!window.navGuestAi || !window.navGuestAi.savePetConfig) {
-                say('✗ 本机 AI 面板还没加载', 'text-danger');
+                say(T('petcore.panel_ai_off', {}, '✗ 本机 AI 面板还没加载'), 'text-danger');
                 return;
             }
             petPersonaBusy = true;
-            if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
-            say('正在保存到本机…', 'text-muted');
+            if (btn) { btn.disabled = true; btn.textContent = T('tidy.saving', {}, '保存中…'); }
+            say(T('petcore.saving_local', {}, '正在保存到本机…'), 'text-muted');
             window.navGuestAi.savePetConfig({
                 persona: p.value || '',
                 memoryRounds: rounds,
                 modelPet: mp ? (mp.value || '').trim() : ''
             }).then(function(ok) {
                 petPersonaBusy = false;
-                if (btn) { btn.disabled = false; btn.textContent = '保存桌宠设置'; }
-                if (!ok) { say('✗ 本机存储失败，设置没有保存', 'text-danger'); return; }
-                say('✓ 已保存到本机，下次对话生效', 'text-success');
-                if (typeof showToast === 'function') showToast('桌宠设置已保存到本机');
+                if (btn) { btn.disabled = false; btn.textContent = T('petcore.btn_save_settings', {}, '保存桌宠设置'); }
+                if (!ok) { say(T('petcore.save_local_fail', {}, '✗ 本机存储失败，设置没有保存'), 'text-danger'); return; }
+                say(T('petcore.saved_local', {}, '✓ 已保存到本机，下次对话生效'), 'text-success');
+                if (typeof showToast === 'function') showToast(T('petcore.saved_local_toast', {}, '桌宠设置已保存到本机'));
             }).catch(function(err) {
                 petPersonaBusy = false;
-                if (btn) { btn.disabled = false; btn.textContent = '保存桌宠设置'; }
-                say('✗ 保存失败：' + ((err && err.message) || '本机存储异常'), 'text-danger');
+                if (btn) { btn.disabled = false; btn.textContent = T('petcore.btn_save_settings', {}, '保存桌宠设置'); }
+                say(T('petcore.save_fail', { msg: (err && err.message) || T('petcore.save_fail_local_exc', {}, '本机存储异常') }, '✗ 保存失败：{msg}'), 'text-danger');
             });
             return;
         }
         petPersonaBusy = true;
-        if (btn) { btn.disabled = true; btn.textContent = '保存中…'; }
-        say('正在保存…', 'text-muted');
+        if (btn) { btn.disabled = true; btn.textContent = T('tidy.saving', {}, '保存中…'); }
+        say(T('petcore.saving', {}, '正在保存…'), 'text-muted');
         navPetAiCall('petAiPost', PET_AI_URLS.config, {
             persona: p.value || '',
             memory_rounds: rounds,
             model_pet: mp ? (mp.value || '').trim() : ''
         }).then(function(d) {
             petPersonaBusy = false;
-            if (btn) { btn.disabled = false; btn.textContent = '保存桌宠设置'; }
-            if (!d || d.status !== 'ok') { say('✗ 没保存成功：' + ((d && d.message) || '服务端返回异常'), 'text-danger'); return; }
-            say('✓ 已保存，下次对话生效', 'text-success');
-            if (typeof showToast === 'function') showToast('桌宠设置已保存');
+            if (btn) { btn.disabled = false; btn.textContent = T('petcore.btn_save_settings', {}, '保存桌宠设置'); }
+            if (!d || d.status !== 'ok') { say(T('petcore.save_fail_server', { msg: (d && d.message) || T('petcore.save_fail_server_exc', {}, '服务端返回异常') }, '✗ 没保存成功：{msg}'), 'text-danger'); return; }
+            say(T('petcore.saved_server', {}, '✓ 已保存，下次对话生效'), 'text-success');
+            if (typeof showToast === 'function') showToast(T('petcore.saved_toast', {}, '桌宠设置已保存'));
         }).catch(function(err) {
             petPersonaBusy = false;
-            if (btn) { btn.disabled = false; btn.textContent = '保存桌宠设置'; }
-            say('✗ 保存失败：' + ((err && err.message) || '网络或服务器错误'), 'text-danger');
+            if (btn) { btn.disabled = false; btn.textContent = T('petcore.btn_save_settings', {}, '保存桌宠设置'); }
+            say(T('petcore.save_fail', { msg: (err && err.message) || T('petai.net_server_error', {}, '网络或服务器错误') }, '✗ 保存失败：{msg}'), 'text-danger');
         });
     }
     petSetModal.querySelector('#navPetPersonaSave').addEventListener('click', petPersonaSave);
@@ -2584,15 +2623,15 @@ window.NavPetBoot = function ($) {
     function petChatClearAll() {
         navPetAiCall('clearChat');
         const hint = petSetModal.querySelector('#navPetChatClearHint');
-        if (hint) { hint.textContent = '✓ 已清空'; hint.className = 'small text-success'; }
-        if (typeof showToast === 'function') showToast('聊天记录已清空');
+        if (hint) { hint.textContent = T('petcore.cleared', {}, '✓ 已清空'); hint.className = 'small text-success'; }
+        if (typeof showToast === 'function') showToast(T('petai.history_cleared', {}, '聊天记录已清空'));
     }
     petSetModal.querySelector('#navPetChatClearInSet').addEventListener('click', function() {
         if (typeof window.navConfirm !== 'function') { petChatClearAll(); return; }
         window.navConfirm({
-            title: '清空聊天记录？',
-            body: '本机上和小鲸鱼的聊天记录会被删除，无法恢复。',
-            confirmLabel: '清空',
+            title: T('petcore.clear_title', {}, '清空聊天记录？'),
+            body: T('petcore.clear_body', {}, '本机上和小鲸鱼的聊天记录会被删除，无法恢复。'),
+            confirmLabel: T('menu.clear', {}, '清空'),
             danger: true
         }).then(function(ok) { if (ok) petChatClearAll(); });
     });
@@ -2647,7 +2686,7 @@ window.NavPetBoot = function ($) {
         const pet = document.getElementById('navPet');
         if (pet && pet._petApplyLook) pet._petApplyLook();
         petSettingsSync();
-        petSay('恢复默认身材啦', 1800);
+        petSay(T('petcore.body_reset', {}, '恢复默认身材啦'), 1800);
     });
     // 悬停展开只认真鼠标指针:触屏轻点也会先补发 mouseover/pointerover(touch),
     // 若在这里展开,同一次点击的 click 会看到子菜单已 open 又把它收回(点了没反应),
@@ -2708,7 +2747,7 @@ window.NavPetBoot = function ($) {
             const idlePet0 = document.getElementById('navPet');
             if (window.navStorageGet('navPetChime') !== '0' && window.navStorageGet('navPetTone') !== 'quiet'
                 && idlePet0 && !idlePet0.dataset.manualSleep) {
-                petSay('⏰ 现在 ' + nowH + ' 点啦', 2600);
+                petSay(T('petcore.chime_hour', { h: nowH }, '⏰ 现在 {h} 点啦'), 2600);
                 petBeep('greet');
             }
         }
@@ -2728,7 +2767,7 @@ window.NavPetBoot = function ($) {
         if (window.navStorageGet('navPetWhisper') !== '0') {
             const mins = parseInt(window.navStorageGet('navPetWhisperMin'), 10);
             const v = petVitals();
-            if (v.energy < 15 && Math.random() < 0.4) petSay('肚子空空…喂喂我吧~', 2600);   // 饿了讨食
+            if (v.energy < 15 && Math.random() < 0.4) petSay(T('petcore.hungry', {}, '肚子空空…喂喂我吧~'), 2600);   // 饿了讨食
             else if (mins !== 0) {   // 宠物设置里选了「关闭」(0)就彻底不念;旧代码 max(1,0)=1 反而每分钟念
                 const freq = Math.max(1, Math.round((isNaN(mins) ? 5 : mins) * petToneMult()));
                 if (petTickMins % freq === 0) {
@@ -2745,7 +2784,7 @@ window.NavPetBoot = function ($) {
         try { localStorage.setItem('navPetOn', this.checked ? '1' : '0'); } catch (e) {}
         navPetMount();
         navPetSyncToggle();
-        showToast(this.checked ? '桌宠回来啦' : '桌宠已收起(设置里随时叫回来)');
+        showToast(this.checked ? T('petcore.pet_on', {}, '桌宠回来啦') : T('petcore.pet_off', {}, '桌宠已收起(设置里随时叫回来)'));
     });
 
     // 面板每次打开都重新对齐一次;别的标签页改了开关也同步

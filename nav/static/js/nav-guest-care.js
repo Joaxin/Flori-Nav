@@ -71,17 +71,30 @@
     }
 
     // ---------- 保养分组 ----------
-    function isEn() {
-        try { return !!(window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en'); }
-        catch (e) { return false; }
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
     }
-    function t(zh, en) { return isEn() ? en : zh; }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
     var GROUP_META = [
-        { key: 'dead', title: '体检失败', titleEn: 'Check failed', hint: '最近一次本机探测打不开', hintEn: 'Could not be opened in the latest local check' },
-        { key: 'untested', title: '尚未体检', titleEn: 'Not checked yet', hint: '还没有本机体检记录', hintEn: 'No local check record yet' },
-        { key: 'never', title: '从未点击', titleEn: 'Never clicked', hint: '导入后一次都没打开过', hintEn: 'Never opened since import' },
-        { key: 'stale', title: '久未访问', titleEn: 'Not visited recently', hint: '按本机时间戳估算，超过 ' + STALE_DAYS + ' 天未更新', hintEn: 'Estimated from local timestamps; not updated for over ' + STALE_DAYS + ' days' },
-        { key: 'archived', title: '归档 / 休眠', titleEn: 'Archived / dormant', hint: '已归档，可在下方搜索并逐条唤醒', hintEn: 'Archived; search below and restore one by one' }
+        { key: 'dead', titleKey: 'gc.g_dead', titleZh: '体检失败', hintKey: 'gc.g_dead_hint', hintZh: '最近一次本机探测打不开' },
+        { key: 'untested', titleKey: 'gc.g_untested', titleZh: '尚未体检', hintKey: 'gc.g_untested_hint', hintZh: '还没有本机体检记录' },
+        { key: 'never', titleKey: 'gc.g_never', titleZh: '从未点击', hintKey: 'gc.g_never_hint', hintZh: '导入后一次都没打开过' },
+        { key: 'stale', titleKey: 'gm.stat_stale', titleZh: '久未访问', hintKey: 'gc.g_stale_hint', hintZh: '按本机时间戳估算，超过 {n} 天未更新' },
+        { key: 'archived', titleKey: 'gc.g_archived', titleZh: '归档 / 休眠', hintKey: 'gc.g_archived_hint', hintZh: '已归档，可在下方搜索并逐条唤醒' }
     ];
 
     function groupsOf(s) {
@@ -97,8 +110,8 @@
 
     function checkText(s) {
         var c = s.lastCheck;
-        if (!c) return '未体检';
-        var parts = [c.ok ? '可连' : '打不开'];
+        if (!c) return T('gc.untested_label', null, '未体检');
+        var parts = [c.ok ? T('menu.reachable', null, '可连') : T('menu.unreachable', null, '打不开')];
         if (c.note) parts.push(c.note);
         if (c.ms) parts.push(Math.round(c.ms) + 'ms');
         if (c.at) parts.push(fmtTime(c.at));
@@ -107,22 +120,22 @@
 
     function rowHtml(s) {
         var canClear = !!s.lastCheck;
-        var archLabel = s.archived ? '唤醒' : '归档';
+        var archLabel = s.archived ? T('tip.wake', null, '唤醒') : T('tip.archive', null, '归档');
         var html = '<div class="ngc-row" data-url="' + esc(s.url) + '">'
             + '<div class="ngc-main">'
             + '<b class="ngc-name text-truncate" title="' + esc(s.name) + '">' + esc(s.name) + '</b>'
             + '<span class="ngc-domain">' + esc(hostOf(s.url)) + '</span>'
             + '<span class="ngc-cat">' + esc(s.category) + (s.subcat ? ' / ' + esc(s.subcat) : '') + '</span>'
-            + '<span class="ngc-clicks">点击 ' + (s.clicks || 0) + '</span>'
+            + '<span class="ngc-clicks">' + T('gc.clicks_n', { n: s.clicks || 0 }, '点击 {n}') + '</span>'
             + '</div>'
             + '<div class="ngc-sub"><span class="text-truncate">' + esc(checkText(s)) + '</span></div>'
             + '<div class="ngc-ops">'
-            + '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="open">打开</button>'
-            + '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="edit">编辑</button>'
-            + '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="retest">重测</button>'
+            + '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="open">' + T('tip.open', null, '打开') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="edit">' + T('card.edit', null, '编辑') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="retest">' + T('gm.recheck', null, '重测') + '</button>'
             + '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="archive">' + archLabel + '</button>'
-            + (canClear ? '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="clearcheck">清记录</button>' : '')
-            + '<button type="button" class="btn btn-sm btn-link p-0 text-danger" data-ngc-act="del">删除</button>'
+            + (canClear ? '<button type="button" class="btn btn-sm btn-link p-0" data-ngc-act="clearcheck">' + T('gc.clear_check', null, '清记录') + '</button>' : '')
+            + '<button type="button" class="btn btn-sm btn-link p-0 text-danger" data-ngc-act="del">' + T('card.delete', null, '删除') + '</button>'
             + '</div></div>';
         return html;
     }
@@ -138,7 +151,7 @@
         if (!box) return;
         if (!document.getElementById('ngcArchiveSearch')) {
             box.innerHTML =
-                '<div class="mb-2"><input id="ngcArchiveSearch" class="form-control form-control-sm" placeholder="在归档区按名称 / 网址 / 分类 / 标签搜索" value="' + esc(archiveFilter) + '"></div>'
+                '<div class="mb-2"><input id="ngcArchiveSearch" class="form-control form-control-sm" placeholder="' + T('gc.archive_search_ph', null, '在归档区按名称 / 网址 / 分类 / 标签搜索') + '" value="' + esc(archiveFilter) + '"></div>'
                 + '<div id="ngcGroups"></div>';
             var search = document.getElementById('ngcArchiveSearch');
             search.addEventListener('input', function () { archiveFilter = search.value; renderGroups(); });
@@ -176,12 +189,12 @@
             var closed = explicit ? !!fold[meta.key] : (meta.key === 'archived' && !list.length);
             html += '<div class="ngc-group' + (closed ? ' is-collapsed' : '') + '" data-ngc-group="' + meta.key + '">'
                 + '<button type="button" class="ngc-group-title" data-ngc-fold="' + meta.key + '" aria-expanded="' + (closed ? 'false' : 'true') + '">'
-                + '<i class="fas fa-chevron-down ngc-fold-chev"></i><span>' + esc(t(meta.title, meta.titleEn)) + '</span>'
+                + '<i class="fas fa-chevron-down ngc-fold-chev"></i><span>' + esc(T(meta.titleKey, null, meta.titleZh)) + '</span>'
                 + '<span class="ngc-group-count">' + list.length + '</span></button>'
                 + '<div class="ngc-group-body">'
-                + '<div class="ngc-group-hint">' + esc(t(meta.hint, meta.hintEn)) + '</div>';
+                + '<div class="ngc-group-hint">' + esc(T(meta.hintKey, meta.key === 'stale' ? { n: STALE_DAYS } : null, meta.hintZh)) + '</div>';
             if (!list.length) {
-                html += '<div class="ngc-empty small text-muted">' + esc(t('没有匹配的书签。', 'No matching bookmarks.')) + '</div>';
+                html += '<div class="ngc-empty small text-muted">' + esc(T('gc.no_match', null, '没有匹配的书签。')) + '</div>';
             } else {
                 list.forEach(function (s) { html += rowHtml(s); });
             }
@@ -193,8 +206,8 @@
     // ---------- 保养动作 ----------
     function actArchive(url, archived) {
         L.bulkArchive([url], archived).then(function (r) {
-            if (!r || r.ok === false) { toast('保存失败:本机存储空间不足,改动已回滚'); return; }
-            toast(archived ? '已归档' : '已唤醒到主列表');
+            if (!r || r.ok === false) { toast(T('tip.save-failed-local-stor', null, '保存失败:本机存储空间不足,改动已回滚')); return; }
+            toast(archived ? T('gc.archived_one', null, '已归档') : T('gc.woke_one', null, '已唤醒到主列表'));
             renderCare();
         });
     }
@@ -202,16 +215,16 @@
         var it = L.find(url);
         function doDel() {
             L.remove(url).then(function (ok) {
-                if (!ok) { toast('删除失败:本机存储空间不足'); return; }
-                toast('已删除本机书签');
+                if (!ok) { toast(T('gc.delete_failed', null, '删除失败:本机存储空间不足')); return; }
+                toast(T('gm.deleted_local', null, '已删除本机书签'));
                 renderCare();
             });
         }
         if (window.navConfirm) {
             window.navConfirm({
-                title: '删除本机书签',
-                body: '只删这台浏览器里的「' + (it ? it.name : url) + '」,主人分享的站点不受影响;此操作不可恢复。',
-                danger: true, confirmLabel: '删除'
+                title: T('tip.delete-local-bookmark', null, '删除本机书签'),
+                body: T('gc.del_body', { name: it ? it.name : url }, '只删这台浏览器里的「{name}」,主人分享的站点不受影响;此操作不可恢复。'),
+                danger: true, confirmLabel: T('card.delete', null, '删除')
             }).then(function (ok) { if (ok) doDel(); });
         } else { doDel(); }
     }
@@ -220,15 +233,15 @@
         probe(url).then(function (r) {
             btn.disabled = false;
             writeCheck(url, r).then(function () {
-                toast(r.ok ? '已记录:可连' : '已记录:' + (r.error || '连不上'));
+                toast(r.ok ? T('gc.retest_ok', null, '已记录:可连') : T('gc.retest_note', { note: r.error || T('gm.unreachable', null, '连不上') }, '已记录:{note}'));
                 renderCare();
             });
         });
     }
     function actClearCheck(url) {
         L.clearCheck(url).then(function (r) {
-            if (r && r.ok === false) { toast('清除失败,请重试'); return; }
-            toast('已清除这条书签的本机体检记录');
+            if (r && r.ok === false) { toast(T('gc.clear_failed', null, '清除失败,请重试')); return; }
+            toast(T('gc.clear_done', null, '已清除这条书签的本机体检记录'));
             renderCare();
         });
     }
@@ -247,24 +260,24 @@
         if (drop.length) {
             drop.forEach(function (k) { u.searchParams.delete(k); });
             var shown = drop.slice(0, 3).join(', ');
-            rules.push({ key: 'track', label: '跟踪参数(' + shown + (drop.length > 3 ? '…' : '') + ')' });
+            rules.push({ key: 'track', label: T('gc.rule_track', { params: shown, more: drop.length > 3 ? '…' : '' }, '跟踪参数({params}{more})') });
         }
         // 2. 域名大写 → 小写
         var host = u.hostname;
         if (host !== host.toLowerCase()) {
             u.hostname = host.toLowerCase();
-            rules.push({ key: 'hostcase', label: '域名大写' });
+            rules.push({ key: 'hostcase', label: T('gc.rule_hostcase', null, '域名大写') });
         }
         // 3. 重复斜杠 / 尾斜杠(根路径 / 保留)
         var path = u.pathname;
         var path2 = path.replace(/\/{2,}/g, '/');
-        if (path2 !== path) { path = path2; rules.push({ key: 'slash', label: '重复斜杠' }); }
-        if (path.length > 1 && path.endsWith('/')) { path = path.slice(0, -1); rules.push({ key: 'trailing', label: '尾斜杠' }); }
+        if (path2 !== path) { path = path2; rules.push({ key: 'slash', label: T('gc.rule_slash', null, '重复斜杠') }); }
+        if (path.length > 1 && path.endsWith('/')) { path = path.slice(0, -1); rules.push({ key: 'trailing', label: T('gc.rule_trailing', null, '尾斜杠') }); }
         u.pathname = path;
         // 4. http → https 建议
         if (u.protocol === 'http:') {
             u.protocol = 'https:';
-            rules.push({ key: 'https', label: '建议升级 https' });
+            rules.push({ key: 'https', label: T('gc.rule_https', null, '建议升级 https') });
         }
         var next = u.toString();
         if (next === raw) return null;
@@ -295,27 +308,27 @@
         if (!box) return;
         if (!hygieneScanned) {
             box.innerHTML =
-                '<div class="alert alert-light border py-3 small mb-2">先在本机书签里扫描可规整的网址；只生成预览，确认前不会写入。</div>'
-                + '<button type="button" class="btn btn-sm btn-primary" id="ngcUrlScan">扫描本机书签</button>';
+                '<div class="alert alert-light border py-3 small mb-2">' + T('gc.hygine_intro', null, '先在本机书签里扫描可规整的网址；只生成预览，确认前不会写入。') + '</div>'
+                + '<button type="button" class="btn btn-sm btn-primary" id="ngcUrlScan">' + T('gc.hygine_scan', null, '扫描本机书签') + '</button>';
             document.getElementById('ngcUrlScan').addEventListener('click', scanHygiene);
             return;
         }
         if (!hygieneRows.length) {
-            box.innerHTML = '<div class="alert alert-light border py-3 small mb-0">没有发现需要规整的网址。</div>';
+            box.innerHTML = '<div class="alert alert-light border py-3 small mb-0">' + T('gc.hygine_none', null, '没有发现需要规整的网址。') + '</div>';
             return;
         }
         var issueCount = hygieneRows.length;
         var conflictCount = hygieneRows.filter(function (r) { return r.conflict; }).length;
         var html =
-            '<div class="alert alert-secondary small py-2 mb-2">本机书签网址规整：只改这台浏览器里保存的网址，不代表站点真实可用；删除跟踪参数可能影响来源统计，http 升级 https 若站点不支持会打不开。</div>'
+            '<div class="alert alert-secondary small py-2 mb-2">' + T('gc.hygine_alert', null, '本机书签网址规整：只改这台浏览器里保存的网址，不代表站点真实可用；删除跟踪参数可能影响来源统计，http 升级 https 若站点不支持会打不开。') + '</div>'
             + '<div class="d-flex align-items-center gap-2 mb-2 flex-wrap">'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlRescan">重新扫描</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlAll">全选</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlNone">清空勾选</button>'
-            + '<span class="small text-muted ms-auto">共 ' + issueCount + ' 条建议' + (conflictCount ? ',' + conflictCount + ' 条冲突已跳过' : '') + '</span>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlRescan">' + T('gc.rescan', null, '重新扫描') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlAll">' + T('tip.select-all', null, '全选') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" id="ngcUrlNone">' + T('gc.deselect_all', null, '清空勾选') + '</button>'
+            + '<span class="small text-muted ms-auto">' + T('gc.hygine_count', { n: issueCount }, '共 {n} 条建议') + (conflictCount ? T('gc.hygine_conflict_n', { n: conflictCount }, ',{n} 条冲突已跳过') : '') + '</span>'
             + '</div>'
             + '<div id="ngcUrlRows"></div>'
-            + '<div class="mt-2"><button type="button" class="btn btn-sm btn-primary" id="ngcUrlApply">应用勾选改动到本机书签</button></div>';
+            + '<div class="mt-2"><button type="button" class="btn btn-sm btn-primary" id="ngcUrlApply">' + T('gc.hygine_apply', null, '应用勾选改动到本机书签') + '</button></div>';
         box.innerHTML = html;
         renderHygieneRows();
         document.getElementById('ngcUrlRescan').addEventListener('click', scanHygiene);
@@ -346,7 +359,7 @@
                 + '<span class="ngc-hyg-arrow">→</span>'
                 + '<span class="ngc-hyg-new" title="' + esc(r.next) + '">' + esc(r.next) + '</span></div>'
                 + '<div class="ngc-hyg-meta"><span class="text-truncate">' + esc(r.name) + '</span>' + badges + '</div>'
-                + (r.conflict ? '<div class="ngc-hyg-conflict">建议网址已被本机其它书签占用，已跳过</div>' : '')
+                + (r.conflict ? '<div class="ngc-hyg-conflict">' + T('gc.conflict_badge', null, '建议网址已被本机其它书签占用，已跳过') + '</div>' : '')
                 + '</div></div>';
         });
         box.innerHTML = html;
@@ -360,7 +373,7 @@
 
     function applyHygiene() {
         var targets = hygieneRows.filter(function (r) { return r.checked && !r.conflict; });
-        if (!targets.length) { toast('先勾选要应用的网址改动'); return; }
+        if (!targets.length) { toast(T('gc.select_url_changes', null, '先勾选要应用的网址改动')); return; }
         function doApply() {
             var acc = { updated: 0, skipped: [] };
             var chain = Promise.resolve(acc);
@@ -373,17 +386,17 @@
                 });
             });
             chain.then(function () {
-                var msg = 'URL 规整完成:更新 ' + acc.updated + ' 条'
-                    + (acc.skipped.length ? ',跳过 ' + acc.skipped.length + ' 条(失败改动已回滚)' : '');
+                var msg = T('gc.hygine_done', { n: acc.updated }, 'URL 规整完成:更新 {n} 条')
+                    + (acc.skipped.length ? T('gc.hygine_skip', { n: acc.skipped.length }, ',跳过 {n} 条(失败改动已回滚)') : '');
                 toast(msg);
                 scanHygiene();
             });
         }
         if (window.navConfirm) {
             window.navConfirm({
-                title: '批量规整本机书签网址',
-                body: '将把勾选的 ' + targets.length + ' 条本机书签网址改为建议值;只改本机书签,不代表站点真实可用,删除跟踪参数可能影响来源统计。',
-                confirmLabel: '应用'
+                title: T('gc.hygine_title', null, '批量规整本机书签网址'),
+                body: T('gc.hygine_body', { n: targets.length }, '将把勾选的 {n} 条本机书签网址改为建议值;只改本机书签,不代表站点真实可用,删除跟踪参数可能影响来源统计。'),
+                confirmLabel: T('gc.apply', null, '应用')
             }).then(function (ok) { if (ok) doApply(); });
         } else { doApply(); }
     }
@@ -416,11 +429,11 @@
                 '<div class="modal-dialog modal-lg modal-dialog-centered">' +
                 '<div class="modal-content">' +
                 '<div class="modal-header">' +
-                '<h5 class="modal-title"><i class="fas fa-link me-2" style="color: var(--bs-primary);"></i>链接检测 / AI 提示词 ' +
-                '<small class="text-muted fw-normal fs-6">批量测活 · 复制提示词 · 粘贴回复预览后写本机</small></h5>' +
-                '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div>' +
+                '<h5 class="modal-title"><i class="fas fa-link me-2" style="color: var(--bs-primary);"></i>' + T('menu.link-check-ai-prompt', null, '链接检测 / AI 提示词') + ' ' +
+                '<small class="text-muted fw-normal fs-6">' + T('tool.batch-check-copy-promp', null, '批量测活 · 复制提示词 · 粘贴回复预览后写本机') + '</small></h5>' +
+                '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('card.close', null, '关闭') + '"></button></div>' +
                 '<div class="modal-body" id="ngcLinkHost"></div>' +
-                '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>' +
+                '<div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">' + T('card.close', null, '关闭') + '</button></div>' +
                 '</div></div>';
             document.body.appendChild(linkModal);
         }
@@ -497,7 +510,7 @@
     function runLinkCheck() {
         if (linkBusy) return;
         var sites = L.list() || [];
-        if (!sites.length) { toast('本机还没有书签'); return; }
+        if (!sites.length) { toast(T('gm.no_bookmarks', null, '本机还没有书签')); return; }
         linkBusy = true;
         linkRows = [];
         initLinkRows();
@@ -555,7 +568,7 @@
         var lines = selectedSiteLines();
         var text = promptText + '\n\n选中站点清单:\n' + (lines.length ? lines.join('\n') : '(未勾选站点)');
         if (navigator.clipboard && navigator.clipboard.writeText) {
-            navigator.clipboard.writeText(text).then(function () { toast('提示词与清单已复制'); })
+            navigator.clipboard.writeText(text).then(function () { toast(T('nail.prompt-copied', null, '提示词与清单已复制')); })
                 .catch(function () { fallbackCopy(text); });
             return;
         }
@@ -566,8 +579,8 @@
         ta.value = text;
         document.body.appendChild(ta);
         ta.select();
-        try { document.execCommand('copy'); toast('提示词与清单已复制'); }
-        catch (e) { toast('复制失败,请手动选择复制'); }
+        try { document.execCommand('copy'); toast(T('nail.prompt-copied', null, '提示词与清单已复制')); }
+        catch (e) { toast(T('gc.copy_manual', null, '复制失败,请手动选择复制')); }
         if (ta.parentNode) ta.parentNode.removeChild(ta);
     }
 
@@ -587,7 +600,7 @@
     }
     function parseAiReply(text) {
         var raw = String(text || '').trim();
-        if (!raw) return { error: '没有粘贴内容' };
+        if (!raw) return { error: T('nail.no-content', null, '没有粘贴内容') };
         raw = raw.replace(/```(?:json)?/gi, '').trim();
         var arr = null;
         var li = raw.indexOf('['), ri = raw.lastIndexOf(']');
@@ -597,7 +610,7 @@
         if (Array.isArray(arr)) {
             var items = arr.map(normalizeParsed).filter(Boolean);
             if (items.length) return { items: items };
-            return { error: 'JSON 里没有可识别的条目' };
+            return { error: T('nail.no-json', null, 'JSON 里没有可识别的条目') };
         }
         var lines = raw.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
         var textItems = [];
@@ -606,7 +619,7 @@
             if (m) textItems.push({ url: m[1].trim(), newUrl: m[2].trim() });
         });
         if (textItems.length) return { items: textItems };
-        return { error: '解析失败:未找到 JSON 数组或「原网址 -> 新网址」文本行' };
+        return { error: T('nail.parse-failed', null, '解析失败:未找到 JSON 数组或「原网址 -> 新网址」文本行') };
     }
     function parseImport() {
         var ta = document.getElementById('ngcImportInput');
@@ -627,7 +640,7 @@
             return Object.assign({}, it, { valid: valid, conflict: conflict, checked: valid && !conflict });
         });
         renderImportPreview();
-        if (result) result.textContent = '解析出 ' + linkPreview.length + ' 条，请核对后应用。';
+        if (result) result.textContent = T('nail.parsed-n', { n: linkPreview.length }, '解析出 {n} 条，请核对后应用。');
     }
     function changesForLink(r, overwrite) {
         var changes = {};
@@ -665,7 +678,7 @@
     }
     function applyLinkFix() {
         var targets = linkPreview.filter(function (r) { return r.checked && !r.conflict && r.valid; });
-        if (!targets.length) { toast('没有可应用的勾选条目'); return; }
+        if (!targets.length) { toast(T('nail.none-applicable', null, '没有可应用的勾选条目')); return; }
         var overwrite = false;
         var ow = document.getElementById('ngcFillModeOverwrite');
         if (ow) overwrite = !!ow.checked;
@@ -691,15 +704,15 @@
             var result = document.getElementById('ngcImportResult');
             if (skipped.length) {
                 rollbackSnaps(snaps, curUrl).then(function (failedCount) {
-                    var msg = '应用失败:' + skipped.length + ' 条未写入,已回滚本次已成功的改动';
-                    if (failedCount) msg += ';部分回滚未完成: ' + failedCount + ' 条(存储空间不足)';
+                    var msg = T('nail.apply-failed', { n: skipped.length }, '应用失败:{n} 条未写入,已回滚本次已成功的改动');
+                    if (failedCount) msg += T('nail.rollback-partial', { n: failedCount }, ';部分回滚未完成: {n} 条(存储空间不足)');
                     if (result) result.textContent = msg;
                     toast(msg);
                     renderImportPreview();
                 });
                 return;
             }
-            var msg = '应用完成:成功 ' + applied.length + ' 条,跳过 ' + skipped.length + ' 条(冲突/非法)';
+            var msg = T('nail.apply-done', { ok: applied.length, skipped: skipped.length }, '应用完成:成功 {ok} 条,跳过 {skipped} 条(冲突/非法)');
             if (result) result.textContent = msg;
             toast(msg);
             if (L.render) L.render();
@@ -711,42 +724,42 @@
     function linkViewShell() {
         return ''
             + '<ul class="nav nav-tabs small mb-2" role="tablist">'
-            + '<li class="nav-item" role="presentation"><button class="nav-link py-1 px-2 active" id="ngcTabCheck" data-bs-toggle="tab" data-bs-target="#ngcCheckPane" type="button" role="tab">链接检测</button></li>'
-            + '<li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="ngcTabPrompt" data-bs-toggle="tab" data-bs-target="#ngcPromptPane" type="button" role="tab">AI 提示词</button></li>'
-            + '<li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="ngcTabImport" data-bs-toggle="tab" data-bs-target="#ngcImportPane" type="button" role="tab">粘贴导入</button></li>'
+            + '<li class="nav-item" role="presentation"><button class="nav-link py-1 px-2 active" id="ngcTabCheck" data-bs-toggle="tab" data-bs-target="#ngcCheckPane" type="button" role="tab">' + T('menu.link-check', null, '链接检测') + '</button></li>'
+            + '<li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="ngcTabPrompt" data-bs-toggle="tab" data-bs-target="#ngcPromptPane" type="button" role="tab">' + T('menu.ai-prompt', null, 'AI 提示词') + '</button></li>'
+            + '<li class="nav-item" role="presentation"><button class="nav-link py-1 px-2" id="ngcTabImport" data-bs-toggle="tab" data-bs-target="#ngcImportPane" type="button" role="tab">' + T('menu.paste-to-import', null, '粘贴导入') + '</button></li>'
             + '</ul>'
             + '<div class="tab-content">'
             + '<div class="tab-pane fade show active" id="ngcCheckPane" role="tabpanel">'
             + '<div class="d-flex gap-2 mb-2 flex-wrap align-items-center">'
-            + '<button type="button" class="btn btn-sm btn-primary" id="ngcLinkRun"><i class="fas fa-heart-pulse me-1"></i>检测全部书签</button>'
-            + '<span class="small text-muted">浏览器直连，只判能否连上；403 / 404 也可能算可连，不记状态码</span>'
+            + '<button type="button" class="btn btn-sm btn-primary" id="ngcLinkRun"><i class="fas fa-heart-pulse me-1"></i>' + T('gc.check_all_bookmarks', null, '检测全部书签') + '</button>'
+            + '<span class="small text-muted">' + T('gc.direct_note', null, '浏览器直连，只判能否连上；403 / 404 也可能算可连，不记状态码') + '</span>'
             + '<div class="ms-auto d-flex gap-1 align-items-center flex-wrap">'
-            + '<input type="search" id="ngcLinkSearch" class="form-control form-control-sm ngc-link-search" placeholder="筛名称 / 网址">'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary active" data-ngc-link-filter="all">全部</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="dead">失败</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="untested">未测</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="ok">可连</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="selected">只看勾选</button>'
+            + '<input type="search" id="ngcLinkSearch" class="form-control form-control-sm ngc-link-search" placeholder="' + T('order.filter-name-url', null, '筛名称 / 网址') + '">'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary active" data-ngc-link-filter="all">' + T('menu.all', null, '全部') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="dead">' + T('menu.failed', null, '失败') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="untested">' + T('menu.untested', null, '未测') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="ok">' + T('menu.reachable', null, '可连') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-secondary" data-ngc-link-filter="selected">' + T('order.selected-only', null, '只看勾选') + '</button>'
             + '</div></div>'
             + '<div id="ngcLinkRows"></div>'
             + '</div>'
             + '<div class="tab-pane fade" id="ngcPromptPane" role="tabpanel">'
             + '<div class="d-flex gap-2 mb-2 flex-wrap">'
-            + '<button type="button" class="btn btn-sm btn-outline-primary" data-ngc-prompt="alt">找替代网址</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-primary" data-ngc-prompt="fix">修正网址</button>'
-            + '<button type="button" class="btn btn-sm btn-outline-primary" data-ngc-prompt="info">补全信息</button>'
-            + '<button type="button" class="btn btn-sm btn-primary ms-auto" id="ngcPromptCopy"><i class="fas fa-copy me-1"></i>复制提示词与清单</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-primary" data-ngc-prompt="alt">' + T('menu.find-a-replacement-url', null, '找替代网址') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-primary" data-ngc-prompt="fix">' + T('gc.fix_url', null, '修正网址') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-primary" data-ngc-prompt="info">' + T('gc.fill_info', null, '补全信息') + '</button>'
+            + '<button type="button" class="btn btn-sm btn-primary ms-auto" id="ngcPromptCopy"><i class="fas fa-copy me-1"></i>' + T('menu.copy-prompt-and-list', null, '复制提示词与清单') + '</button>'
             + '</div>'
             + '<textarea id="ngcPromptInput" class="form-control font-monospace" rows="12" style="font-size:.78rem"></textarea>'
-            + '<div class="small text-muted mt-1">把清单发给任意 AI，再把整段回复粘回「粘贴导入」页签；提示词可直接在上方文本框里改。</div>'
+            + '<div class="small text-muted mt-1">' + T('tool.send-the-list-to-any-a', null, '把清单发给任意 AI，再把整段回复粘回「粘贴导入」页签；提示词可直接在上方文本框里改。') + '</div>'
             + '</div>'
             + '<div class="tab-pane fade" id="ngcImportPane" role="tabpanel">'
-            + '<textarea id="ngcImportInput" class="form-control font-monospace mb-2" rows="5" style="font-size:.78rem" placeholder="粘贴 AI 的整段回复（JSON 数组，或每行 原网址 -> 新网址）"></textarea>'
+            + '<textarea id="ngcImportInput" class="form-control font-monospace mb-2" rows="5" style="font-size:.78rem" placeholder="' + T('tool.paste_ai_reply_ph', null, '粘贴 AI 的整段回复（JSON 数组，或每行 原网址 -> 新网址）') + '"></textarea>'
             + '<div class="d-flex gap-2 mb-2 flex-wrap align-items-center">'
-            + '<button type="button" class="btn btn-sm btn-outline-primary" id="ngcImportParse"><i class="fas fa-clipboard-list me-1"></i>解析预览</button>'
-            + '<div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="ngcFillMode" id="ngcFillModeFill" checked><label class="form-check-label small" for="ngcFillModeFill">仅补空字段</label></div>'
-            + '<div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="ngcFillMode" id="ngcFillModeOverwrite"><label class="form-check-label small" for="ngcFillModeOverwrite">覆盖已有</label></div>'
-            + '<button type="button" class="btn btn-sm btn-primary ms-auto" id="ngcImportApply"><i class="fas fa-check me-1"></i>应用勾选改动</button>'
+            + '<button type="button" class="btn btn-sm btn-outline-primary" id="ngcImportParse"><i class="fas fa-clipboard-list me-1"></i>' + T('menu.parse-preview', null, '解析预览') + '</button>'
+            + '<div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="ngcFillMode" id="ngcFillModeFill" checked><label class="form-check-label small" for="ngcFillModeFill">' + T('menu.fill-empty-fields-only', null, '仅补空字段') + '</label></div>'
+            + '<div class="form-check form-check-inline mb-0"><input class="form-check-input" type="radio" name="ngcFillMode" id="ngcFillModeOverwrite"><label class="form-check-label small" for="ngcFillModeOverwrite">' + T('menu.overwrite-existing', null, '覆盖已有') + '</label></div>'
+            + '<button type="button" class="btn btn-sm btn-primary ms-auto" id="ngcImportApply"><i class="fas fa-check me-1"></i>' + T('menu.apply-selected-items', null, '应用勾选改动') + '</button>'
             + '</div>'
             + '<div id="ngcImportRows" class="mt-2"></div>'
             + '<div id="ngcImportResult" class="small mt-1"></div>'
@@ -799,12 +812,12 @@
             return true;
         });
         if (!list.length) {
-            box.innerHTML = '<div class="ngc-empty small text-muted">没有符合筛选的书签。点「检测全部书签」开始。</div>';
+            box.innerHTML = '<div class="ngc-empty small text-muted">' + T('gc.no_match_filter', null, '没有符合筛选的书签。点「检测全部书签」开始。') + '</div>';
             return;
         }
         var html = '';
         list.forEach(function (r) {
-            var status = r.ok == null ? '未测' : (r.ok ? '可连' : '失败');
+            var status = r.ok == null ? T('menu.untested', null, '未测') : (r.ok ? T('menu.reachable', null, '可连') : T('menu.failed', null, '失败'));
             var badgeCls = r.ok == null ? 'ngc-badge-muted' : (r.ok ? 'ngc-badge-ok' : 'ngc-badge-danger');
             html += '<div class="ngc-hyg-row">'
                 + '<label class="ngc-hyg-check"><input type="checkbox" data-ngc-link="' + esc(r.url) + '"'
@@ -833,15 +846,15 @@
         var html = '';
         linkPreview.forEach(function (r, i) {
             var badges = [];
-            if (!r.valid) badges.push('<span class="ngc-hyg-rule ngc-badge-danger">非法网址</span>');
-            if (r.conflict) badges.push('<span class="ngc-hyg-rule ngc-badge-danger">冲突，跳过</span>');
+            if (!r.valid) badges.push('<span class="ngc-hyg-rule ngc-badge-danger">' + T('gc.invalid_url', null, '非法网址') + '</span>');
+            if (r.conflict) badges.push('<span class="ngc-hyg-rule ngc-badge-danger">' + T('gc.conflict_skip', null, '冲突，跳过') + '</span>');
             html += '<div class="ngc-hyg-row' + (r.conflict || !r.valid ? ' is-conflict' : '') + '">'
                 + '<label class="ngc-hyg-check"><input type="checkbox" data-ngc-import="' + i + '"'
                 + (r.checked ? ' checked' : '') + ((r.conflict || !r.valid) ? ' disabled' : '') + '></label>'
                 + '<div class="ngc-hyg-body">'
                 + '<div class="ngc-hyg-line"><span class="ngc-hyg-old" title="' + esc(r.url) + '">' + esc(r.url) + '</span>'
                 + '<span class="ngc-hyg-arrow">→</span>'
-                + '<span class="ngc-hyg-new" title="' + esc(r.newUrl || '') + '">' + esc(r.newUrl || '（无新网址）') + '</span></div>'
+                + '<span class="ngc-hyg-new" title="' + esc(r.newUrl || '') + '">' + esc(r.newUrl || T('gc.no_new_url', null, '（无新网址）')) + '</span></div>'
                 + '<div class="ngc-hyg-meta"><span class="text-truncate">' + esc(r.name || r.description || '') + '</span>' + badges.join('') + '</div>'
                 + '</div></div>';
         });

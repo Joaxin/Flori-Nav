@@ -2,6 +2,17 @@
    共享工具从 window 取用，URL 读 #navIeUrls；对外无接口，仅事件绑定。 */
 jQuery(function ($) {
     'use strict';
+    function navTr(key, zhDefault, vars) {
+        try {
+            if (window.NavI18n && window.NavI18n.t) {
+                var v = window.NavI18n.t(key, vars);
+                if (v && v !== key) return v;
+            }
+        } catch (e) {}
+        var s = zhDefault || key;
+        if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+        return s;
+    }
     const csrf = window.navCsrf, showToast = window.navToast;
     const siteMap = window.siteMap;
     const IE_URLS = (() => { try { return JSON.parse(document.getElementById('navIeUrls').textContent) || {}; } catch (e) { return {}; } })();
@@ -35,7 +46,7 @@ jQuery(function ($) {
             url: IE_URLS.logout, type: 'POST', timeout: 15000,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() { window.location.href = IE_URLS.home; },
-            error: function() { showToast('退出失败，请重试'); }
+            error: function() { showToast(navTr('ie.logout-failed', '退出失败，请重试')); }
         });
     });
 
@@ -56,11 +67,12 @@ jQuery(function ($) {
         readTextAuto(file).then(function(text) {
             let data;
             try { data = JSON.parse(String(text || '')); }
-            catch (e) { showToast('这不是合法的 JSON 导出文件'); return; }
+            catch (e) { showToast(navTr('ie.invalid-json', '这不是合法的 JSON 导出文件')); return; }
             if (!data || !Array.isArray(data.sites)) {
-                showToast('格式不对:要的是含 sites 数组的导航 JSON'); return;
+                showToast(navTr('ie.bad-format', '格式不对:要的是含 sites 数组的导航 JSON')); return;
             }
             bmJsonFile = file;
+            bmCleanSeq++; bmCleanStats = null; bmCleaning = false;
             const known = {};
             Object.keys(siteMap || {}).forEach(function(k) { known[navBmNormalize(k)] = siteMap[k]; });
             bmItems = [];
@@ -74,18 +86,19 @@ jQuery(function ($) {
                 bmItems.push({name: it.name, url: url, description: it.description || '',
                               category: it.category, subcat: it.subcat});
                 rows.push({name: it.name, url: url, cat: it.category, sub: it.subcat,
-                           badge: hit ? '已存在' : '新增', cls: hit ? 'text-bg-warning' : 'text-bg-success'});
+                           badge: hit ? navTr('ie.badge-exists', '已存在') : navTr('ie.badge-new', '新增'),
+                           cls: hit ? 'text-bg-warning' : 'text-bg-success'});
             });
-            $('#bmModalTitle').html('<i class="fas fa-file-import me-2 acc-ico"></i>导入 JSON 预览 '
-                + '<small class="text-muted fw-normal fs-6">确认后原样入库,工具 ' + ((data.tools || []).length) + ' 个随文件一起导入</small>');
-            $('#bmSummary').html('共 ' + data.sites.length + ' 个站点:新增 ' + added + ',已存在 ' + exists
-                + '(JSON 文件按整包导入)');
+            $('#bmModalTitle').html('<i class="fas fa-file-import me-2 acc-ico"></i>' + navTr('ie.json-preview-title', '导入 JSON 预览')
+                + '<small class="text-muted fw-normal fs-6">' + navTr('ie.json-preview-note', '确认后原样入库,工具 {tools} 个随文件一起导入', {tools: (data.tools || []).length}) + '</small>');
+            $('#bmSummary').html(navTr('ie.json-summary', '共 {n} 个站点:新增 {added},已存在 {exists} (JSON 文件按整包导入)',
+                {n: data.sites.length, added: added, exists: exists}));
             bmRenderRows(rows);
             $('#bmImportConfirm').prop('disabled', bmItems.length === 0);
             $('#bmMetaWrap').addClass('d-none');   // JSON 恢复走原文件,不提供抓简介/合并
             $('#bmMergeWrap').addClass('d-none');
             bootstrap.Modal.getOrCreateInstance(document.getElementById('bookmarkModal')).show();
-        }).catch(function() { showToast('读取文件失败'); });
+        }).catch(function() { showToast(navTr('ie.read-file-failed', '读取文件失败')); });
     }
     function _legacy_json_import(file, wipe) {
         const fd = new FormData();
@@ -95,8 +108,8 @@ jQuery(function ($) {
             url: IE_URLS.import, type: 'POST', data: fd, timeout: 120000,
             processData: false, contentType: false,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-            success: function(data) { try { sessionStorage.setItem('navPetWelcome', '导入的 ' + data.created + ' 个新伙伴'); } catch (e) {} showToast(`导入完成：新增 ${data.created}，更新 ${data.updated}` + (data.wiped ? `，已清空 ${data.wiped}` : '')); setTimeout(() => location.reload(), 900); },
-            error: function(xhr) { showToast((xhr.responseJSON && xhr.responseJSON.message) || '导入失败'); }
+            success: function(data) { try { sessionStorage.setItem('navPetWelcome', navTr('ie.pet-welcome-new', '导入的 {n} 个新伙伴', {n: data.created})); } catch (e) {} showToast(navTr('ie.import-done', '导入完成：新增 {created}，更新 {updated}', {created: data.created, updated: data.updated}) + (data.wiped ? navTr('ie.import-done-wiped', '，已清空 {wiped}', {wiped: data.wiped}) : '')); setTimeout(() => location.reload(), 900); },
+            error: function(xhr) { showToast((xhr.responseJSON && xhr.responseJSON.message) || navTr('ie.import-failed', '导入失败')); }
         });
     }
     const bmExcluded = new Set();   // 预览里被取消勾选的 bmItems 下标
@@ -136,6 +149,9 @@ jQuery(function ($) {
     let bmMergeOn = true;      // 同域名合并为一个站点(其余作为子网页)
     let bmDescEls = {};        // 预览行里显示简介的节点,抓取完原地刷新
     let bmMetaHits = 0;
+    let bmCleanSeq = 0;       // 自动清洗请求序号:关预览/换文件后旧结果不能画进新预览
+    let bmCleanStats = null;  // 最近一次自动清洗统计 {titles,descriptions,categories,subcats}
+    let bmCleaning = false;   // 正在向后端清洗标题/简介/分类
     // 网址归一化:去空白、补 https://、只把 scheme/host 转小写(路径/参数大小写敏感,不能整串小写)、去结尾斜杠
     function navBmNormalize(u) {
         u = String(u || '').trim();
@@ -147,7 +163,7 @@ jQuery(function ($) {
     }
     function navBmReadFile(file) {
         readTextAuto(file).then(function(text) { navBmOpen(String(text || '')); })
-            .catch(function() { showToast('读取文件失败'); });
+            .catch(function() { showToast(navTr('ie.read-file-failed', '读取文件失败')); });
     }
     // 解析收藏夹 HTML：根 DL → 递归 DT；H3=文件夹（1层大类、2层小分类、3层+拼 ' / '），A=书签；书签栏容器层不占层级。
     function bmIsToolbarFolder(h3) {
@@ -194,7 +210,7 @@ jQuery(function ($) {
                 // 书签没有 <DD> 就留空:分类路径已经写进 category/subcat,不必再抄一遍当简介
                 out.push({name: (a.textContent || '').trim(), url: a.getAttribute('href'),
                           description: desc,
-                          category: category || '未分类', subcat: subcat || ''});
+                          category: category || navTr('order.uncategorized', '未分类'), subcat: subcat || ''});
             }
         }
         // DT 按层级处理；DD 与兄弟 DL 是透明容器，必须继续下钻（兼容 Firefox <DT><H3/></DT><DD><DL> 写法，否则丢整棵子树）。
@@ -233,7 +249,7 @@ jQuery(function ($) {
     }
     // 这条要不要抓:书签里没真简介,且库里也没有(库里已有就跳过 —— 再次导入只补缺)
     function bmNeedMeta(s) {
-        if (bmRealDesc(s.description)) return false;
+        if (bmRealDesc(s.description) && !s._autoDesc) return false;
         const hit = bmKnown[s.url];
         return !(hit && hit.d);
     }
@@ -256,8 +272,8 @@ jQuery(function ($) {
             function report() {
                 if (closed || isStale()) return;   // 取消/换预览后别再刷新文案,否则会把「已取消」冲掉
                 bmBar(done * 50 / targets.length);
-                $('#bmSummary').text('抓取简介 ' + done + '/' + targets.length
-                    + '(成功 ' + stats.ok + ' · 失败 ' + stats.fail + ')');
+                $('#bmSummary').text(navTr('ie.summary-fetch-meta', '抓取简介 {done}/{total} (成功 {ok} · 失败 {fail})',
+                    {done: done, total: targets.length, ok: stats.ok, fail: stats.fail}));
             }
             function close(stop) {   // 抓完/取消/超预算都走这里,只 resolve 一次
                 if (closed) return;
@@ -281,7 +297,7 @@ jQuery(function ($) {
                     success: function(data) {
                         if (closed || isStale()) return;
                         const d = String((data && data.description) || '').trim();
-                        if (d) { s.description = d.slice(0, 200); stats.ok++; } else { stats.fail++; }
+                        if (d) { s.description = d.slice(0, 200); s._autoDesc = false; stats.ok++; } else { stats.fail++; }
                         bmPaintDesc(s);
                     },
                     error: function() { if (!closed && !isStale()) stats.fail++; },
@@ -304,8 +320,8 @@ jQuery(function ($) {
     function bmPaintDesc(s) {
         const el = bmDescEls[s._i];
         if (!el) return;
-        const real = bmRealDesc(s.description);
-        $(el).text(real ? s.description : '（无简介）').toggleClass('bm-desc-ok', real);
+        const real = bmRealDesc(s.description) && !s._autoDesc;
+        $(el).text(s.description ? s.description : navTr('ie.desc-empty', '（无简介）')).toggleClass('bm-desc-ok', real);
     }
     // 同域名分组的规模:只用来决定「要不要问用户合并」
     function bmGroupStats() {
@@ -321,52 +337,113 @@ jQuery(function ($) {
         order.forEach(function(k) { if (count[k] > 1) { groups++; kids += count[k]; } });
         return {groups: groups, kids: kids};
     }
+    // 同源合并时选主站的分数:首页/空路径最优先,其次路径更短,查询/锚点靠后
+    function bmUrlScore(url) {
+        try {
+            const u = new URL(url);
+            const path = (u.pathname || '/').replace(/\/+$/, '');
+            return path.length * 10 + (u.search ? 2 : 0) + (u.hash ? 1 : 0);
+        } catch (e) { return 1e6; }
+    }
     // 原始解析结果 → 预览数据(切换合并/独立都走这里,不重新解析文件)
     function bmBuild() {
-        const seen = {}, groups = {}, items = [], ops = [];
-        let added = 0, exists = 0, skipped = 0, dup = 0, mergedRows = 0, mergedKids = 0;
+        const seen = {}, entries = [], ops = [];
+        let skipped = 0, dup = 0, seq = 0;
         bmRaw.forEach(function(it) {
             const raw = String(it.url || '').trim();
             const url = navBmNormalize(raw);
             // 无 href,或有协议但不是 http(s)(javascript:/ftp:/chrome:// 等)→ 跳过
             if (!raw || (/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(raw) && !/^https?:\/\//i.test(raw))) {
                 skipped++;
-                ops.push({skip: {name: it.name, url: raw || '(无链接)', cat: it.category, sub: it.subcat,
-                                 badge: '跳过', cls: 'text-bg-secondary'}});
+                ops.push({seq: seq++, skip: {name: it.name, url: raw || navTr('ie.link-none', '(无链接)'), cat: it.category, sub: it.subcat,
+                                             badge: navTr('ie.badge-skip', '跳过'), cls: 'text-bg-secondary'}});
                 return;
             }
             if (seen[url]) { dup++; return; }   // 同一份文件里重复的网址只留第一条
             seen[url] = 1;
-            const hit = bmKnown[url];
             const rec = {name: it.name, url: url, description: it.description || '',
-                         category: it.category, subcat: it.subcat};
-            if (bmMergeOn) {
-                const key = bmHostKey(url);
-                const g = key ? groups[key] : null;
-                if (g) {   // 同域:并进第一张卡当子网页,分类/小分类沿用第一条
-                    if (!g.children) { g.children = []; mergedRows++; }
-                    g.children.push({name: rec.name, url: rec.url});
-                    mergedKids++;
-                    return;
+                         category: it.category, subcat: it.subcat, _autoDesc: !!it._autoDesc};
+            entries.push({rec: rec, key: bmHostKey(url) || '', seq: seq++});
+        });
+        // 同域名分组:先按「首页 > 路径最短」选出主站,其余作为子页挂上去
+        const byKey = {}, order = [];
+        entries.forEach(function(e) {
+            if (!e.key) return;
+            if (!byKey[e.key]) { byKey[e.key] = []; order.push(e.key); }
+            byKey[e.key].push(e);
+        });
+        const mainOf = {};
+        order.forEach(function(k) {
+            const g = byKey[k];
+            if (g.length < 2) return;
+            let best = g[0];
+            g.forEach(function(e) {
+                const sc = bmUrlScore(e.rec.url), bs = bmUrlScore(best.rec.url);
+                if (sc < bs || (sc === bs && e.seq < best.seq)) best = e;
+            });
+            mainOf[k] = best;
+        });
+        const items = [];
+        let added = 0, exists = 0, mergedRows = 0, mergedKids = 0;
+        entries.forEach(function(e) {
+            const key = e.key;
+            if (bmMergeOn && key && mainOf[key]) {
+                if (e !== mainOf[key]) return;   // 子页在渲染主站时一次性挂上
+                const g = byKey[key], kids = [], kidSeen = {};
+                g.forEach(function(x) {
+                    if (x === e || !x.rec.url || kidSeen[x.rec.url]) return;
+                    kidSeen[x.rec.url] = 1;
+                    kids.push({name: x.rec.name, url: x.rec.url});
+                });
+                if (kids.length) {
+                    e.rec.children = kids;
+                    mergedRows++; mergedKids += kids.length;
                 }
-                if (key) groups[key] = rec;
             }
-            if (hit) exists++; else added++;
+            const rec = e.rec;
+            if (bmKnown[rec.url]) exists++; else added++;
             rec._i = items.length;
             items.push(rec);
-            ops.push({item: rec._i});
+            ops.push({seq: e.seq, item: rec._i});
         });
+        ops.sort(function(a, b) { return a.seq - b.seq; });
         const rows = ops.map(function(op) {
             if (op.skip) return op.skip;
             const rec = items[op.item];
             const hit = bmKnown[rec.url];
             const n = (rec.children || []).length;
             return {name: rec.name, url: rec.url, cat: rec.category, sub: rec.subcat, idx: op.item,
-                    badge: (hit ? '已存在' : '新增') + (n ? ' +' + n + ' 子页' : ''),
+                    badge: (hit ? navTr('ie.badge-exists', '已存在') : navTr('ie.badge-new', '新增'))
+                        + (n ? navTr('ie.badge-new-sub', '+{n} 子页', {n: n}) : ''),
                     cls: hit ? 'text-bg-warning' : 'text-bg-success'};
         });
         return {items: items, rows: rows, added: added, exists: exists, skipped: skipped,
                 dup: dup, mergedRows: mergedRows, mergedKids: mergedKids};
+    }
+    // 后端自动清洗:去噪标题 / 补 ≤20 字简介 / 对齐库内三级分类;接口异常时返回 null 由预览原样兜底
+    function bmCleanItems(raw) {
+        if (!IE_URLS.clean || !Array.isArray(raw) || !raw.length) return Promise.resolve(null);
+        if (typeof fetch !== 'function') return Promise.resolve(null);
+        const subset = raw.slice(0, 5000);
+        const ctrl = (typeof AbortController !== 'undefined') ? new AbortController() : null;
+        const timer = ctrl ? setTimeout(function() { try { ctrl.abort(); } catch (e) {} }, 15000) : 0;
+        return fetch(IE_URLS.clean, {
+            method: 'POST', credentials: 'same-origin',
+            headers: {'Content-Type': 'application/json', 'X-CSRFToken': csrf()},
+            body: JSON.stringify({items: subset}), signal: ctrl ? ctrl.signal : undefined
+        }).then(function(r) {
+            if (timer) clearTimeout(timer);
+            return r.ok ? r.json() : null;
+        }).then(function(d) {
+            if (!d || d.status !== 'ok' || !Array.isArray(d.items)) return null;
+            if (d.items.length !== subset.length) return null;   // 条数对不上就不猜,原样预览
+            const cleaned = d.items.map(function(x) {
+                const c = Object.assign({}, x);
+                if (c.desc_auto) c._autoDesc = true;   // 自动补的短简介不算真简介,抓 meta 时仍可被替换
+                return c;
+            });
+            return {items: cleaned.concat(raw.slice(subset.length)), stats: d.stats || {}};
+        }).catch(function() { if (timer) clearTimeout(timer); return null; });
     }
     // 把当前模式渲染进预览(勾选状态随之重建)
     function bmApply() {
@@ -374,19 +451,25 @@ jQuery(function ($) {
         bmItems = res.items;
         bmExcluded.clear();
         bmMetaHits = bmItems.filter(bmNeedMeta).length;
-        $('#bmSummary').html('共解析 ' + bmRaw.length + ' 条:入库 ' + bmItems.length + ' 个站点(新增 '
-            + res.added + ' · 已存在 ' + res.exists + ')'
-            + (res.dup ? ' · 去掉重复 ' + res.dup : '')
-            + (res.mergedKids ? ' · 合并子页 ' + res.mergedKids + ' 条' : '')
-            + (res.skipped ? ' · 跳过 ' + res.skipped : '')
-            + (bmItems.length > BM_BATCH ? ' · 分 ' + Math.ceil(bmItems.length / BM_BATCH) + ' 批导入' : '')
-            + ' (已选 <b id="bmSelCount">' + bmItems.length + '</b>)');
+        var bmSummary = navTr('ie.summary-parsed', '共解析 {n} 条:入库 {total} 个站点(新增 {added} · 已存在 {exists})',
+                {n: bmRaw.length, total: bmItems.length, added: res.added, exists: res.exists});
+        bmSummary += res.dup ? navTr('ie.summary-dup', ' · 去掉重复 {n}', {n: res.dup}) : '';
+        bmSummary += res.mergedKids ? navTr('ie.summary-merged-kids', ' · 合并子页 {n} 条', {n: res.mergedKids}) : '';
+        bmSummary += res.skipped ? navTr('ie.summary-skipped', ' · 跳过 {n}', {n: res.skipped}) : '';
+        bmSummary += bmCleanStats ? navTr('ie.summary-cleaned', ' · 自动清洗:标题 {titles} · 补简介 {descriptions} · 分类对齐 {cats}',
+            {titles: bmCleanStats.titles || 0, descriptions: bmCleanStats.descriptions || 0,
+             cats: (bmCleanStats.categories || 0) + (bmCleanStats.subcats || 0)}) : '';
+        bmSummary += bmCleaning ? navTr('ie.summary-cleaning', ' · 正在自动清洗…') : '';
+        bmSummary += bmItems.length > BM_BATCH ? navTr('ie.summary-batches', ' · 分 {n} 批导入',
+            {n: Math.ceil(bmItems.length / BM_BATCH)}) : '';
+        $('#bmSummary').html(bmSummary + navTr('ie.summary-selected', ' (已选 ')
+            + '<b id="bmSelCount">' + bmItems.length + '</b>)');
         bmRenderRows(res.rows);
-        $('#bmImportConfirm').prop('disabled', bmItems.length === 0);
+        $('#bmImportConfirm').prop('disabled', bmItems.length === 0 || bmCleaning);
         $('#bmMetaWrap').toggleClass('d-none', bmItems.length === 0);
         $('#bmFetchMeta').prop('checked', window.navStorageGet('navBmFetchMeta') === '1');
-        $('#bmMetaCount').text(bmMetaHits ? '本次将抓取 ' + bmMetaHits + ' 条的简介。'
-                                          : '这批站点都已有简介,不用再抓。');
+        $('#bmMetaCount').text(bmMetaHits ? navTr('ie.meta-count-has', '本次将抓取 {n} 条的简介。', {n: bmMetaHits})
+                                          : navTr('ie.meta-count-none', '这批站点都已有简介,不用再抓。'));
         $('#bmProgressWrap').addClass('d-none');
         bmBar(0);
     }
@@ -400,10 +483,14 @@ jQuery(function ($) {
     function navBmOpen(text) {
         bmJsonFile = null;
         bmExcluded.clear();
-        $('#bmModalTitle').html('<i class="fas fa-bookmark me-2 acc-ico"></i>导入浏览器书签 <small class="text-muted fw-normal fs-6">解析收藏夹 HTML,预览后入库</small>');
+        $('#bmModalTitle').html('<i class="fas fa-bookmark me-2 acc-ico"></i>' + navTr('menu.import-browser-bookmar', '导入浏览器书签')
+            + ' <small class="text-muted fw-normal fs-6">' + navTr('bm.title_note', '解析收藏夹 HTML，预览后入库') + '</small>');
         const parsed = bmParse(text);
-        if (!parsed) { showToast('没找到书签结构'); return; }
+        if (!parsed) { showToast(navTr('ie.no-bookmark-structure', '没找到书签结构')); return; }
+        const cleanSeq = ++bmCleanSeq;
         bmRaw = parsed;
+        bmCleanStats = null;
+        bmCleaning = !!(IE_URLS.clean && parsed.length);
         bmKnown = {};
         Object.keys(siteMap || {}).forEach(function(k) { bmKnown[navBmNormalize(k)] = siteMap[k]; });
         // 有同域名分组才问「要不要合并」;选择记在本机,下次沿用
@@ -411,11 +498,24 @@ jQuery(function ($) {
         bmMergeOn = g.groups ? window.navStorageGet('navBmMerge') !== '0' : true;
         $('#bmMergeWrap').toggleClass('d-none', g.groups === 0);
         if (g.groups) {
-            $('#bmMergeText').html('检测到 <b>' + g.groups + '</b> 组同域名书签(涉及 ' + g.kids + ' 条):');
+            $('#bmMergeText').html(navTr('ie.merge-detected', '检测到 <b>{groups}</b> 组同域名书签(涉及 {kids} 条):',
+                {groups: g.groups, kids: g.kids}));
             bmPaintMergeButtons();
         }
         bmApply();
         bootstrap.Modal.getOrCreateInstance(document.getElementById('bookmarkModal')).show();
+        if (bmCleaning) {
+            // 先出预览再异步清洗;清洗期间禁用确认,结果回来重绘(保留用户已取消勾选的过期索引重置)
+            bmCleanItems(parsed).then(function(cleaned) {
+                if (cleanSeq !== bmCleanSeq) return;   // 预览已关闭/换文件/重新打开
+                bmCleaning = false;
+                if (cleaned) {
+                    bmRaw = cleaned.items;
+                    bmCleanStats = cleaned.stats || {};
+                }
+                bmApply();
+            });
+        }
     }
     // 预览行渲染:可导入条目带勾选框(默认全选)+ 简介栏;跳过行不可勾
     function bmRenderRows(rows) {
@@ -431,7 +531,7 @@ jQuery(function ($) {
                     .attr('data-idx', r.idx).appendTo($line);
             }
             // 列宽固定比例/固定像素:各行列边界对齐,不会因名字长短把分类列顶得前后不一
-            $('<span class="text-truncate" style="flex:0 0 22%">').attr('title', r.name || '').text(r.name || '(无名)').appendTo($line);
+            $('<span class="text-truncate" style="flex:0 0 22%">').attr('title', r.name || '').text(r.name || navTr('ie.name-none', '(无名)')).appendTo($line);
             $('<span class="text-truncate text-muted" style="flex:1 1 auto;min-width:0">').text(r.url).appendTo($line);
             $('<span class="text-truncate text-muted" style="flex:0 0 96px">')
                 .text((r.cat || '') + (r.sub ? ' / ' + r.sub : ''))
@@ -441,7 +541,7 @@ jQuery(function ($) {
                 const real = bmRealDesc(rec.description);
                 const $d = $('<span class="text-truncate text-muted bm-desc" style="flex:0 1 24%">')
                     .attr('data-idx', r.idx)
-                    .text(real ? rec.description : '（无简介）')
+                    .text(real ? rec.description : navTr('ie.desc-empty', '（无简介）'))
                     .toggleClass('bm-desc-ok', real);
                 bmDescEls[r.idx] = $d[0];
                 $d.appendTo($line);
@@ -478,6 +578,7 @@ jQuery(function ($) {
     // 预览框被关掉(取消/×/Esc)= 放弃这次导入:抓简介的循环和入库批次都看这两个标记
     $('#bookmarkModal').on('hidden.bs.modal', function() {
         bmMetaAbort = true; bmAbortAll = true;
+        bmCleaning = false; bmCleanSeq++;
         bmAbortMetaXhrs();
     });
     // 分批提交（每批 BM_BATCH 条，payload 与 JSON 导出同构）；单批失败不中断，最后汇总失败批数。
@@ -486,9 +587,9 @@ jQuery(function ($) {
         if (bmMode === 'replace' && !bmWipeOK) {
             if (!window.navConfirm) return;
             window.navConfirm({
-                title: '覆盖导入会先清空站点',
-                body: '当前全部站点(含内置与休眠)会被删除,只保留这次导入的内容;分类顺序与快捷工具不受影响。',
-                confirmLabel: '清空并导入', danger: true
+                title: navTr('ie.replace-confirm-title', '覆盖导入会先清空站点'),
+                body: navTr('ie.replace-confirm-body', '当前全部站点(含内置与休眠)会被删除,只保留这次导入的内容;分类顺序与快捷工具不受影响。'),
+                confirmLabel: navTr('ie.replace-confirm-label', '清空并导入'), danger: true
             }).then(function (ok) {
                 if (!ok) return;
                 bmWipeOK = true;
@@ -513,20 +614,22 @@ jQuery(function ($) {
         let created = 0, updated = 0, failed = 0, done = 0, metaInfo = '';
         function tick() {
             bmBar(50 + done * 50 / total);   // 后半段才是入库
-            $('#bmSummary').text('导入中 ' + done + '/' + total
-                + '(新增 ' + created + ' · 更新 ' + updated + (failed ? ' · 失败 ' + failed + ' 批' : '') + ')');
+            $('#bmSummary').text(navTr('ie.importing', '导入中 {done}/{total} (新增 {created} · 更新 {updated})',
+                {done: done, total: total, created: created, updated: updated})
+                + (failed ? navTr('ie.importing-failed', ' · 失败 {n} 批', {n: failed}) : '') + ')');
         }
         function upload() {
             (function nextBatch(k) {
                 if (bmAbortAll) {   // 用户关掉预览框:剩下的批次不再发
-                    $('#bmSummary').text('已取消导入(已写入的批次保留)');
+                    $('#bmSummary').text(navTr('ie.import-cancelled', '已取消导入(已写入的批次保留)'));
                     $btn.prop('disabled', false);
                     return;
                 }
                 if (k >= batches) {
                     bmBar(100);
-                    showToast('导入完成:新增 ' + created + ',更新 ' + updated
-                        + metaInfo + (failed ? ',失败 ' + failed + ' 批' : ''));
+                    showToast(navTr('ie.import-done-toast', '导入完成:新增 {created},更新 {updated}',
+                        {created: created, updated: updated})
+                        + metaInfo + (failed ? navTr('ie.import-done-failed-batch', ',失败 {n} 批', {n: failed}) : ''));
                     setTimeout(() => location.reload(), 1200);
                     return;
                 }
@@ -566,19 +669,20 @@ jQuery(function ($) {
         // 抓简介是可选项:勾了就先抓(带进度),抓完/到预算/用户取消再入库;
         // 不勾直接入库 —— 大书签集导入保持原来的一次到底。
         if (!$('#bmFetchMeta').prop('checked')) { tick(); upload(); return; }
-        $('#bmSummary').text('准备抓取网站简介...');
+        $('#bmSummary').text(navTr('ie.fetch-preparing', '准备抓取网站简介...'));
         bmFetchMetaAll(bmBatch).then(function(st) {
             if (st.stop === 'abort') {   // 用户中途关掉预览框:一条都不写库
-                $('#bmSummary').text('已取消,未导入任何站点');
+                $('#bmSummary').text(navTr('ie.import-aborted-none', '已取消,未导入任何站点'));
                 $btn.prop('disabled', false);
-                showToast('已取消,未导入任何站点');   // 弹窗已经关了,只能靠 toast 说话
+                showToast(navTr('ie.import-aborted-none', '已取消,未导入任何站点'));   // 弹窗已经关了,只能靠 toast 说话
                 return;
             }
             if (st.stop === 'budget' && st.left > 0) {   // 到预算就收工:说清还剩多少没抓
-                metaInfo = '(简介 ' + st.ok + '/' + st.total + ',还有 ' + st.left + ' 条未抓)';
-                showToast('抓取超时:还剩 ' + st.left + ' 条没抓,先导入已抓到的');
+                metaInfo = navTr('ie.meta-budget-left', '(简介 {ok}/{total},还有 {left} 条未抓)',
+                    {ok: st.ok, total: st.total, left: st.left});
+                showToast(navTr('ie.fetch-timeout', '抓取超时:还剩 {left} 条没抓,先导入已抓到的', {left: st.left}));
             } else {
-                metaInfo = st.total ? '(简介抓到 ' + st.ok + '/' + st.total + ')' : '';
+                metaInfo = st.total ? navTr('ie.meta-fetched', '(简介抓到 {ok}/{total})', {ok: st.ok, total: st.total}) : '';
             }
             tick();
             upload();
@@ -590,8 +694,8 @@ jQuery(function ($) {
         $.ajax({
             url: IE_URLS.reset, type: 'POST', data: '{}', timeout: 20000,
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
-            success: function(data) { showToast(`内置站点已补齐,共 ${data.total} 个`); setTimeout(() => location.reload(), 900); },
-            error: () => showToast('操作失败')
+            success: function(data) { showToast(navTr('ie.reset-done', '内置站点已补齐,共 {total} 个', {total: data.total})); setTimeout(() => location.reload(), 900); },
+            error: () => showToast(navTr('ie.operation-failed', '操作失败'))
         });
     });
 });

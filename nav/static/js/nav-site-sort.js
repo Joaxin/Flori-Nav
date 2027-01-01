@@ -52,12 +52,23 @@
 
         /* 动态文案翻译（2026-12-13）：NavI18n.t() 只认整条静态词条，带数字/分类名的
            句子对不上词条表，所以这里直接给中英两版，语言从同一份 NavI18n 状态读。 */
-        function T(zh, en) {
+        function i18nApply(tpl, vars) {
+            if (!vars || tpl == null) return tpl;
+            return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+                return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+            });
+        }
+        function T(key, vars, zh) {
             try {
-                if (window.NavI18n && window.NavI18n.getLang &&
-                    window.NavI18n.getLang() === 'en') return en;
-            } catch (e) { /* 双语只是锦上添花，取不到就走中文 */ }
-            return zh;
+                if (window.NavI18n) {
+                    var K = window.NavI18n.keyToZh;
+                    if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                        if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                        return i18nApply(K[key], vars);
+                    }
+                }
+            } catch (e) {}
+            return i18nApply(zh, vars);
         }
 
         /* 左侧目录此刻能不能当落点：整块关掉（navShowToc=0）或收成抽屉没展开时，
@@ -188,9 +199,9 @@
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
             btn.classList.toggle('active', !!on);
             var label = btn.querySelector('span');
-            if (label) label.textContent = on ? T('完成', 'Done') : T('整理', 'Tidy');
+            if (label) label.textContent = on ? T('tidy.done', null, '完成') : T('tidy.tidy', null, '整理');
             btn.setAttribute('aria-label',
-                on ? T('退出整理模式', 'Exit tidy mode') : T('整理站点顺序', 'Tidy site order'));
+                on ? T('tidy.exit-tidy-mode', null, '退出整理模式') : T('tidy.tidy-site-order', null, '整理站点顺序'));
         }
 
         /* 批量展开分类期间按钮先禁用，避免连点两次又叠一轮请求；顺手报进度 */
@@ -199,7 +210,7 @@
             if (!btn) return;
             var label = btn.querySelector('span');
             if (busy) {
-                var text = T('载入中', 'Loading');
+                var text = T('tidy.loading', null, '载入中');
                 if (typeof done === 'number' && total) text += ' ' + done + '/' + total;
                 if (label) label.textContent = text;
                 btn.setAttribute('aria-busy', 'true');
@@ -221,7 +232,7 @@
                 var grip = document.createElement('span');
                 grip.className = 'site-sort-grip';
                 grip.setAttribute('aria-hidden', 'true');
-                grip.setAttribute('title', T('拖拽排序', 'Drag to reorder'));
+                grip.setAttribute('title', T('order.drag-sort', null, '拖拽排序'));
                 var icon = document.createElement('i');
                 icon.className = 'fas fa-grip-vertical';
                 grip.appendChild(icon);
@@ -246,14 +257,11 @@
         /* 整理条提示语：目录在不在，说法必须跟着变，否则用户按提示拖过去没有落点 */
         function hintText(groupCount) {
             if (state.single) {
-                return T('只整理当前分类，其他区域已锁定；拖拽卡片换位，松手自动保存（' + groupCount + ' 个分组）',
-                    'Only this category is unlocked; drag to reorder, drop to save (' + groupCount + ' groups)');
+                return T('tidy.single-locked', { n: groupCount }, '只整理当前分类，其他区域已锁定；拖拽卡片换位，松手自动保存（{n} 个分组）');
             }
             return tocUsable()
-                ? T('拖拽卡片换位，松手自动保存；拖到左侧目录条目可直接换分类（共 ' + groupCount + ' 个分组）',
-                    'Drag to reorder, drop to save; drop on a sidebar entry to move category (' + groupCount + ' groups)')
-                : T('拖拽卡片换位，松手自动保存；目录已收起，展开左侧目录或右键卡片「换分类」再换组（共 ' + groupCount + ' 个分组）',
-                    'Drag to reorder, drop to save; the sidebar is hidden — open it or use “Move category” on the card (' + groupCount + ' groups)');
+                ? T('tidy.drag-sidebar', { n: groupCount }, '拖拽卡片换位，松手自动保存；拖到左侧目录条目可直接换分类（共 {n} 个分组）')
+                : T('tidy.drag-sidebar-hidden', { n: groupCount }, '拖拽卡片换位，松手自动保存；目录已收起，展开左侧目录或右键卡片「换分类」再换组（共 {n} 个分组）');
         }
 
         function groupCountOf() {
@@ -311,7 +319,7 @@
             var bar = document.createElement('div');
             bar.className = 'nav-site-sortbar';
             bar.setAttribute('role', 'region');
-            bar.setAttribute('aria-label', T('站点整理模式', 'Tidy site order'));
+            bar.setAttribute('aria-label', T('tidy.aria-label', null, '站点整理模式'));
 
             var label = document.createElement('span');
             label.className = 'nav-site-sortbar-label';
@@ -321,9 +329,8 @@
             label.appendChild(icon);
             label.appendChild(document.createTextNode(
                 names.length === 1
-                    ? T('正在整理「' + names[0] + '」', 'Tidying “' + names[0] + '”')
-                    : T('整理模式 · ' + names.length + ' 个分类',
-                        'Tidy mode · ' + names.length + ' categories')));
+                    ? T('tidy.tidying', { name: names[0] }, '正在整理「{name}」')
+                    : T('tidy.mode-cats', { n: names.length }, '整理模式 · {n} 个分类')));
             bar.appendChild(label);
 
             var hint = document.createElement('span');
@@ -335,7 +342,7 @@
             var tocBtn = document.createElement('button');
             tocBtn.type = 'button';
             tocBtn.className = 'btn btn-sm btn-outline-secondary nav-site-sort-open-toc';
-            tocBtn.textContent = T('展开目录', 'Show sidebar');
+            tocBtn.textContent = T('tidy.show-sidebar', null, '展开目录');
             tocBtn.addEventListener('click', openToc);
             tocBtn.hidden = state.single || tocUsable();
             bar.appendChild(tocBtn);
@@ -348,7 +355,7 @@
             var done = document.createElement('button');
             done.type = 'button';
             done.className = 'btn btn-sm btn-primary nav-site-sort-done';
-            done.textContent = T('完成', 'Done');
+            done.textContent = T('tidy.done', null, '完成');
             done.addEventListener('click', function () { exit(); });
             bar.appendChild(done);
             return bar;
@@ -407,14 +414,11 @@
                 try { done.focus({ preventScroll: true }); } catch (e) { /* 焦点只是锦上添花 */ }
             }
             var enterMsg = state.single
-                ? T('已进入「' + entries[0].name + '」排序：只解锁当前分类，其他区域已锁定',
-                    'Tidy on for “' + entries[0].name + '”: only this category is unlocked')
+                ? T('tidy.enter-single', { name: entries[0].name }, '已进入「{name}」排序：只解锁当前分类，其他区域已锁定')
                 : (tocUsable()
-                    ? T('整理模式：所有分类都能拖，也能拖到左侧目录换分类',
-                        'Tidy mode: every category is draggable, or drop on the sidebar')
-                    : T('整理模式：所有分类都能拖；目录已收起，可用卡片右键菜单换分类',
-                        'Tidy mode: every category is draggable; sidebar hidden — use the card menu to move category'));
-            if (filtersCleared) enterMsg += T('；已清空当前搜索/标签筛选', '; search/tag filters cleared');
+                    ? T('tidy.enter-all', null, '整理模式：所有分类都能拖，也能拖到左侧目录换分类')
+                    : T('tidy.enter-all-hidden', null, '整理模式：所有分类都能拖；目录已收起，可用卡片右键菜单换分类'));
+            if (filtersCleared) enterMsg += T('tidy.filters-cleared', null, '；已清空当前搜索/标签筛选');
             toast(enterMsg);
         }
 
@@ -484,12 +488,10 @@
             if (!ids.length) return;
             if (ids.length > ORDER_MAX) {
                 restoreRow(row, snapshot);
-                toast(T('本组超过 ' + ORDER_MAX + ' 个站点，拖拽排序不可用；请用卡片菜单逐条移动',
-                        'This group has over ' + ORDER_MAX +
-                        ' sites — drag sorting is off; move them one by one from the card menu'));
+                toast(T('tidy.group-too-big', { max: ORDER_MAX }, '本组超过 {max} 个站点，拖拽排序不可用；请用卡片菜单逐条移动'));
                 return;
             }
-            if (!quiet) setStatus(T('保存中…', 'Saving…'));
+            if (!quiet) setStatus(T('tidy.saving', null, '保存中…'));
             $.ajax({
                 url: orderUrl,
                 type: 'POST',
@@ -500,21 +502,20 @@
                 success: function (res) {
                     if (res && res.status === 'ok') {
                         if (!quiet) {
-                            setStatus(T('已保存', 'Saved'));
-                            toast(T('排序已保存', 'Order saved'));
+                            setStatus(T('tidy.saved', null, '已保存'));
+                            toast(T('tidy.order-saved', null, '排序已保存'));
                         }
                     } else {
                         restoreRow(row, snapshot);
                         setStatus('');
-                        toast((res && res.message) || T('排序保存失败，已恢复原顺序',
-                            'Save failed; original order restored'));
+                        toast((res && res.message) || T('tidy.save-failed-restored', null, '排序保存失败，已恢复原顺序'));
                     }
                 },
                 error: function (xhr) {
                     restoreRow(row, snapshot);
                     setStatus('');
                     var msg = xhr.responseJSON && xhr.responseJSON.message;
-                    toast(msg || T('排序保存失败，已恢复原顺序', 'Save failed; original order restored'));
+                    toast(msg || T('tidy.save-failed-restored', null, '排序保存失败，已恢复原顺序'));
                 }
             });
         }
@@ -525,7 +526,7 @@
                 return item.row !== row;
             });
             state.pending.push({ cat: cat, row: row, snapshot: snapshot, subcat: subcat });
-            setStatus(T('保存中…', 'Saving…'));
+            setStatus(T('tidy.saving', null, '保存中…'));
             state.timer = setTimeout(function () {
                 var pending = state.pending;
                 state.pending = [];
@@ -685,8 +686,7 @@
             if (!id) return;
             var catEl = catByName(target.cat);
             if (!catEl) {
-                toast(T('「' + target.cat + '」不在当前页面，刷新后再试',
-                        '“' + target.cat + '” is not on this page — refresh and try again'));
+                toast(T('tidy.cat-not-on-page', { cat: target.cat }, '「{cat}」不在当前页面，刷新后再试'));
                 return;
             }
             var place = function () {
@@ -699,20 +699,18 @@
                 var destRow = directRow(container);
                 if (!destRow) {
                     toast(target.level === 1
-                        ? T('「' + target.label + '」下面只有子分组，请拖到具体的二级分类',
-                            '“' + target.label + '” only holds sub-groups — drop on a more specific one')
-                        : T('目标分组还没渲染，刷新后再拖一次',
-                            'The target group is not rendered yet — refresh and try again'));
+                        ? T('tidy.group-only-subs', { label: target.label }, '「{label}」下面只有子分组，请拖到具体的二级分类')
+                        : T('tidy.group-not-rendered', null, '目标分组还没渲染，刷新后再拖一次'));
                     return;
                 }
                 var destSubcat = subcatOfContainer(container, target.cat);
                 if (destRow === fromRow) {
-                    toast(T('已经在「' + target.label + '」', 'Already in “' + target.label + '”'));
+                    toast(T('tidy.already-in', { label: target.label }, '已经在「{label}」'));
                     return;
                 }
                 var destSnapshot = idsOfRow(destRow);
                 destRow.appendChild(card);
-                setStatus(T('移动中…', 'Moving…'));
+                setStatus(T('tidy.moving', null, '移动中…'));
 
                 var rollback = function () {
                     if (fromRow && card.parentNode !== fromRow) fromRow.appendChild(card);
@@ -730,8 +728,7 @@
                     success: function (res) {
                         if (!res || res.status !== 'ok') {
                             rollback();
-                            toast((res && res.message) || T('换分类失败，已放回原位',
-                                'Move failed; card restored'));
+                            toast((res && res.message) || T('tidy.move-failed-restored', null, '换分类失败，已放回原位'));
                             return;
                         }
                         refreshEntry(target.cat);
@@ -740,13 +737,13 @@
                         // quiet:换分类的提示不能被随后的「排序已保存」盖掉
                         saveGroup(fromCat, fromRow, fromSnapshot, fromSubcat, true);
                         saveGroup(target.cat, destRow, destSnapshot, destSubcat, true);
-                        setStatus(T('已移到「' + target.label + '」', 'Moved to “' + target.label + '”'));
-                        toast(T('已移到「' + target.label + '」', 'Moved to “' + target.label + '”'));
+                        setStatus(T('tidy.moved-to', { label: target.label }, '已移到「{label}」'));
+                        toast(T('tidy.moved-to', { label: target.label }, '已移到「{label}」'));
                     },
                     error: function (xhr) {
                         rollback();
                         var msg = xhr.responseJSON && xhr.responseJSON.message;
-                        toast(msg || T('换分类失败，已放回原位', 'Move failed; card restored'));
+                        toast(msg || T('tidy.move-failed-restored', null, '换分类失败，已放回原位'));
                     }
                 });
             };
@@ -847,19 +844,18 @@
 
         function begin(catName) {
             if (window.NAV_GUEST_MODE) {
-                toast(T('访客模式不能修改主人排序', 'Guest mode cannot change the owner’s order'));
+                toast(T('tidy.guest-blocked', null, '访客模式不能修改主人排序'));
                 return;
             }
             var name = String(catName || '').trim();
             if (!name) return;
             var catEl = catByName(name);
             if (!catEl) {
-                toast(T('分类「' + name + '」不在当前页面，刷新后再试',
-                        'Category “' + name + '” is not on this page — refresh and try again'));
+                toast(T('tidy.cat-not-on-page-name', { name: name }, '分类「{name}」不在当前页面，刷新后再试'));
                 return;
             }
             if (entryOfEl(catEl)) {
-                toast(T('这个分类已经在排序模式', 'This category is already in tidy mode'));
+                toast(T('tidy.already-in-mode', null, '这个分类已经在排序模式'));
                 return;
             }
             if (state.entries.length) exit(true);
@@ -870,11 +866,9 @@
                 if (token !== state.loadToken) return;
                 state.loading = false;
                 var entry = makeEntry(name, catEl);
-                if (!entry) { toast(T('该分类下暂无站点', 'No sites in this category')); return; }
+                if (!entry) { toast(T('sites.no-sites-cat', null, '该分类下暂无站点')); return; }
                 if (entry.tooBig) {
-                    toast(T('「' + name + '」中有分组超过 ' + ORDER_MAX + ' 个站点，拖拽排序不可用；请用卡片菜单逐条移动',
-                            'A group in “' + name + '” has over ' + ORDER_MAX +
-                            ' sites — drag sorting is off; use the card menu instead'));
+                    toast(T('tidy.cat-group-too-big', { name: name, max: ORDER_MAX }, '「{name}」中有分组超过 {max} 个站点，拖拽排序不可用；请用卡片菜单逐条移动'));
                     return;
                 }
                 enter([entry], clearViewFilters());
@@ -883,7 +877,7 @@
 
         function beginAll() {
             if (window.NAV_GUEST_MODE) {
-                toast(T('访客模式不能修改主人排序', 'Guest mode cannot change the owner’s order'));
+                toast(T('tidy.guest-blocked', null, '访客模式不能修改主人排序'));
                 return;
             }
             if (state.entries.length || state.loading) { exit(); return; }
@@ -894,7 +888,7 @@
                 return el.style.display !== 'none' && getComputedStyle(el).display !== 'none';
             });
             if (!els.length) {
-                toast(T('当前页面没有可整理的分类', 'No tidyable categories on this page'));
+                toast(T('tidy.no-categories', null, '当前页面没有可整理的分类'));
                 return;
             }
             state.loading = true;
@@ -931,14 +925,12 @@
                 });
                 if (!entries.length) {
                     toast(oversized
-                        ? T('「' + oversized + '」分组过大，拖拽排序不可用',
-                            'The “' + oversized + '” group is too large for drag sorting')
-                        : T('当前页面没有可整理的站点', 'No tidyable sites on this page'));
+                        ? T('tidy.oversized', { name: oversized }, '「{name}」分组过大，拖拽排序不可用')
+                        : T('tidy.no-sites', null, '当前页面没有可整理的站点'));
                     return;
                 }
                 if (oversized) {
-                    toast(T('「' + oversized + '」分组超过 ' + ORDER_MAX + ' 个站点，已跳过',
-                            '“' + oversized + '” has over ' + ORDER_MAX + ' sites — skipped'));
+                    toast(T('tidy.oversized-skipped', { name: oversized, max: ORDER_MAX }, '「{name}」分组超过 {max} 个站点，已跳过'));
                 }
                 enter(entries, filtersCleared);
             });

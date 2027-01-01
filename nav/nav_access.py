@@ -28,11 +28,12 @@ from .page_cache import render_nav_page
 from django.views.decorators.http import require_POST
 
 from nav.textfmt import tidy_description
+from . import ai_spec
 
 from config.middleware import (
-    NAV_WRITE_TOKEN_COOKIE, NAV_WRITE_TOKEN_HEADER, NAV_WRITE_TOKEN_MAX_AGE,
-    NAV_WRITE_TOKEN_QUERY, _client_ip, _nav_write_token, _token_eq,
-    clear_login_fails, login_rate_limited, record_login_fail,
+    NAV_WRITE_TOKEN_COOKIE, NAV_WRITE_TOKEN_MAX_AGE,
+    _client_ip, _nav_write_token, _request_write_token,
+    _token_eq, clear_login_fails, login_rate_limited, record_login_fail,
 )
 from .views_nav_base import NAV_SEARCH_ENGINES
 
@@ -50,10 +51,7 @@ def nav_is_owner(request):
     token = _nav_write_token()
     if not token:
         return True
-    supplied = (request.headers.get(NAV_WRITE_TOKEN_HEADER)
-                or request.COOKIES.get(NAV_WRITE_TOKEN_COOKIE)
-                or request.GET.get(NAV_WRITE_TOKEN_QUERY)
-                or '').strip()
+    supplied = _request_write_token(request)
     return bool(supplied) and _token_eq(supplied, token)
 
 
@@ -78,7 +76,13 @@ def _guest_site_row(site, index):
     row['click_count'] = 0
     row['usage_score'] = 0
     row['last_click_at'] = None
-    row['pinyin_initial'] = ''
+    try:
+        from .pinyin import name_initial, name_pinyin
+        row['pinyin_initial'] = name_initial(row.get('name') or '')
+        row['pinyin_full'] = name_pinyin(row.get('name') or '')
+    except Exception:
+        row['pinyin_initial'] = ''
+        row['pinyin_full'] = ''
     row['last_check_at'] = None
     row['last_check_ms'] = None
     row['last_check_code'] = None
@@ -247,6 +251,7 @@ def nav_render_guest(request):
             'nav_ai_configured': False,
             'nav_ai_check_failed': False,
             'nav_site_urls': {},
+            'nav_ai_spec': ai_spec.spec_for_client(),
         }
 
     return render_nav_page(

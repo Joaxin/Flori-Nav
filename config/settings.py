@@ -36,8 +36,11 @@ _TEST_RUN = ('test' in sys.argv) or any('pytest' in str(a) for a in sys.argv[:2]
 # 测试运行器:仅 nav 域测试时跳过重复系统检查,多核默认 2 worker(见文件说明)。
 TEST_RUNNER = 'config.test_runner.FastTestRunner'
 if _TEST_RUN:
-    for _env_key in ('NAV_WRITE_TOKEN', 'NAV_MINIFIED_JS'):
+    for _env_key in ('NAV_WRITE_TOKEN', 'NAV_MINIFIED_JS', 'NAV_AI_CACHE'):
         os.environ.pop(_env_key, None)
+    # 进程内 AI 结果缓存会在同进程跨用例复用上一个请求的 mock 结果，
+    # 测试默认关闭；缓存行为由 tests_nav_ai_cache.py 显式打开覆盖。
+    NAV_AI_CACHE = False
 
 
 def _env_bool(name, default=False):
@@ -77,7 +80,8 @@ if not ALLOWED_HOSTS:
     if DEBUG:
         ALLOWED_HOSTS = ['*']
     else:
-        ALLOWED_HOSTS = ['*.vercel.app']
+        # Django ALLOWED_HOSTS 的通配符只认前导点(「.vercel.app」),写「*.vercel.app」不匹配任何域名
+        ALLOWED_HOSTS = ['.vercel.app']
         if os.environ.get('VERCEL_URL'):
             ALLOWED_HOSTS.append(os.environ['VERCEL_URL'])
 
@@ -108,6 +112,8 @@ MIDDLEWARE = [
     'config.middleware.QuizGateMiddleware',
     # 游客快照写入失败时把写接口 500 转成明确 503,不让前端误判成功
     'config.middleware.SnapshotErrorMiddleware',
+    # 主站基线响应头（nosniff / Referrer-Policy / Permissions-Policy）
+    'config.middleware.SecurityHeadersMiddleware',
 ]
 
 ROOT_URLCONF = 'config.urls'

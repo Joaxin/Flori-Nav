@@ -929,8 +929,16 @@ class NavAiTaskModelTests(TestCase):
         self.assertEqual('base', resolve_model(task='site', cfg=cfg))
         self.assertEqual('cls', resolve_model(task='classify', cfg=cfg))
         self.assertEqual('pet', resolve_model(task='pet', cfg=cfg))
-        self.assertEqual('pet', resolve_model(task='whisper', cfg=cfg))
+        # 2026-12-31 路由矩阵:碎碎念/单站推荐/站内搜索走 fast 槽位,未配快模型回落主模型
+        self.assertEqual('base', resolve_model(task='whisper', cfg=cfg))
+        self.assertEqual('base', resolve_model(task='suggest', cfg=cfg))
+        self.assertEqual('base', resolve_model(task='search', cfg=cfg))
         self.assertEqual('explicit', resolve_model(task='classify', override='explicit', cfg=cfg))
+        fast_cfg = dict(cfg, model_fast='fast')
+        self.assertEqual('fast', resolve_model(task='whisper', cfg=fast_cfg))
+        self.assertEqual('fast', resolve_model(task='suggest', cfg=fast_cfg))
+        self.assertEqual('fast', resolve_model(task='search', cfg=fast_cfg))
+        self.assertEqual('pet', resolve_model(task='pet', cfg=fast_cfg))
 
     def test_resolve_model_falls_back_when_override_blank(self):
         from .ai import resolve_model
@@ -942,7 +950,10 @@ class NavAiTaskModelTests(TestCase):
         from .ai import TASK_DEFAULTS
         self.assertLess(TASK_DEFAULTS['classify']['temperature'],
                         TASK_DEFAULTS['pet']['temperature'])      # 分类要稳,桌宠要活
-        self.assertGreaterEqual(TASK_DEFAULTS['classify']['timeout'], 120)
+        # Vercel 函数 60s 硬上限:单次超时都必须留余量,最坏情况(主调用 + 15s 修复轮)也不撞线
+        self.assertTrue(all(v['timeout'] <= 50 for v in TASK_DEFAULTS.values()))
+        self.assertLessEqual(TASK_DEFAULTS['classify']['timeout'] + TASK_DEFAULTS['repair']['timeout'], 60)
+        self.assertLessEqual(TASK_DEFAULTS['site']['timeout'] + TASK_DEFAULTS['repair']['timeout'], 60)
 
     def test_config_api_saves_task_models(self):
         self.client.post(reverse('api_nav_ai_config'),
@@ -1593,14 +1604,14 @@ class SiteAssistRegionLinkUiTests(SimpleTestCase):
                              "var extra = sug.new_category")
         self.assertIn('sfAltHas($form, x.url)', done)
         self.assertNotIn(".f-altrows').empty()", done)
-        self.assertIn("notes.push('入口/备用 ' + addedAlts)", done)
+        self.assertIn("notes.push(T('gm.note_alt', { n: addedAlts }, '入口/备用 {n}'))", done)
         # 迁移新地址提示不能依赖 linktest.js 懒加载后才有的全局,否则智能识别时抛 ReferenceError
         self.assertIn("typeof LT_REASON_LABELS !== 'undefined'", owner_js)
         # 访客端:同一套去重规则
         gdone = slice_between(guest_js, 'var addedAlts = 0;', 'st.textContent = notes.length')
         self.assertIn("ngeHasLink(pane, 'alt', a.url)", gdone)
         self.assertNotIn("notes.push('备用 '", gdone)
-        self.assertIn("notes.push('入口/备用 ' + addedAlts)", gdone)
+        self.assertIn("notes.push(T('gm.note_alt', { n: addedAlts }, '入口/备用 {n}'))", gdone)
 
 class AiEntryVisibilityTests(TestCase):
     """未配置 AI:独立入口保留并标「未配置」，弹窗默认摊开无 API 手动模式；配置后徽章消失、手动模式收起。"""
@@ -1882,7 +1893,8 @@ class SmartSearchAndAssistUiContractTests(SimpleTestCase):
         gm = nav_text('static/js/nav-guest-manage.js')
         self.assertIn('data-row', nav_text('static/js/nav-search.js'))
         self.assertIn('navRefreshSiteStats', nav_text('static/js/stars-filter.js'))
-        self.assertIn('navRefreshSiteStats(wrap)', nav_text('static/js/find-ai.js'))
+        self.assertIn('navRefreshSiteStats(wrap)', nav_text('static/js/stars-filter.js'))
+        self.assertNotIn('navRefreshSiteStats(wrap)', nav_text('static/js/find-ai.js'))
         ns = nav_text('static/js/nav-sites.js')
         self.assertIn('hasPrefIcon', ns)
         self.assertIn('if (!auto || !cur.length)', ns)
@@ -1898,7 +1910,7 @@ class SmartSearchAndAssistUiContractTests(SimpleTestCase):
     def test_compact_header_switch_and_css(self):
         html = nav_text('templates/nav/nav_sites.html')
         self.assertIn('id="setCompactHeader"', html)
-        self.assertIn('紧凑头部', html)
+        self.assertIn('appearance.compact-header', html)
         theme = nav_text('static/js/theme.js')
         self.assertIn('navCompactHeader', theme)
         self.assertIn("classList.toggle('nav-compact-head'", theme)
@@ -1925,13 +1937,18 @@ class SmartSearchAndAssistUiContractTests(SimpleTestCase):
         self.assertIn('Number(this.getAttribute(\'data-usage\'))', sf)
         self.assertIn('b.usage - a.usage', sf)
         self.assertIn('(ib.usage - ia.usage)', sf)
+        # 点击埋点前移到首屏 stars-filter.js:本地即时回写 usage / lastClick 的断言落在新宿主
+        self.assertIn('wrap.dataset.clicks', sf)
+        self.assertIn('wrap.dataset.usage', sf)
+        self.assertIn('wrap.dataset.lastClick', sf)
         find_ai = nav_text('static/js/find-ai.js')
-        self.assertIn('wrap.dataset.usage', find_ai)
-        self.assertIn('wrap.dataset.lastClick', find_ai)
+        self.assertNotIn('wrap.dataset.clicks', find_ai)
+        self.assertNotIn('wrap.dataset.usage', find_ai)
+        self.assertNotIn('wrap.dataset.lastClick', find_ai)
 
     def test_pet_ai_lazy_loaded_not_in_initial_chain(self):
         html = nav_text('templates/nav/nav_sites.html')
-        self.assertIn("['calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet']", html)
+        self.assertIn("['pet-core', 'pet-wxchip', 'pet']", html)
         self.assertIn('window.navLoadPetAi', html)
         self.assertIn('window.navPetAiReady', html)
         self.assertIn("base + 'pet-ai.js' + v", html)

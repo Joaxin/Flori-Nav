@@ -4,7 +4,44 @@
 jQuery(function ($) {
     'use strict';
     const csrf = window.navCsrf, showToast = window.navToast;
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) {}
+        return i18nApply(zh, vars);
+    }
     const SF_URLS = (() => { try { return JSON.parse(document.getElementById('navStarsUrls').textContent) || {}; } catch (e) { return {}; } })();
+    const AI_URLS = (() => { try { return JSON.parse(document.getElementById('navAiUrls').textContent) || {}; } catch (e) { return {}; } })();
+    // 整页缓存命中时卡片上的点击统计可能是渲染那一刻的旧值;首屏先用 #navClickStats
+    // 注入的最新值回写 data-clicks / data-usage / data-last-click,排序、热力、
+    // 搜索索引都以回写后的值为准(索引首次构建在下面的过滤/排序路径里,早于此执行)。
+    (function applyServerClickStats() {
+        let stats = null;
+        try {
+            const el = document.getElementById('navClickStats');
+            if (el) stats = JSON.parse(el.textContent || '{}');
+        } catch (e) { stats = null; }
+        if (!stats) return;
+        document.querySelectorAll('[data-site-item][data-id]').forEach(function(wrap) {
+            const rec = stats[String(wrap.getAttribute('data-id'))];
+            if (!rec) return;
+            if (rec.c != null) wrap.setAttribute('data-clicks', String(rec.c));
+            if (rec.u != null) wrap.setAttribute('data-usage', String(rec.u));
+            if (rec.t != null) wrap.setAttribute('data-last-click', String(rec.t));
+        });
+    })();
     // 一次页面生命周期内记下加载失败的 favicon;星标/最近每次重绘先查这里,
     // 不再对同一个坏地址反复发请求、反复走 onerror。
     const navFavBad = Object.create(null);
@@ -53,7 +90,7 @@ jQuery(function ($) {
             }
             $('<span class="chip-name">').text(en.name).appendTo($a);
             $('<button type="button" class="chip-x">×</button>')
-                .attr('title', kind === 'star' ? '取消星标' : '从列表移除')
+                .attr('title', kind === 'star' ? T('tip.unstar', null, '取消星标') : T('sf.remove-from-list', null, '从列表移除'))
                 .attr('data-kind', kind).attr('data-url', en.url).appendTo($a);
             frag.appendChild($a[0]);
         });
@@ -93,12 +130,56 @@ jQuery(function ($) {
         list.unshift({ url: url, ts: Date.now(), n: ((hit && hit.n) || 0) + 1 });
         navLsSet('navRecent', list.slice(0, 40));
         renderNavRecent();
+        if (window.NavSync) window.NavSync.push();
     }
     // 点卡片记一次"最近使用"(星标/编辑/删除按钮都 stopPropagation,不会误记)
     $('.nav-hub').on('click', '[data-site-item] a.site-card', function() {
         const u = $(this).closest('[data-site-item]').attr('data-url');
         if (u) navTouchRecent(String(u));
     });
+
+    // ===== 点击统计埋点(2026-12-31 前移到首屏脚本;原在延迟加载的 find-ai.js,快点会丢统计) =====
+    // ⚠️ 属性名必须与 _nav_site_card.html 一致，改动需同步 NavClickStatTests。
+    document.addEventListener('click', function(ev) {
+        const a = ev.target.closest('a.site-card');
+        if (!a) return;
+        if (ev.target.closest('.site-star, .site-edit, .site-del')) return;
+        const href = a.getAttribute('href');
+        if (!href || href === '#') return;   // 弹子页选择器的卡片不计
+        const wrap = a.closest('[data-site-item]');
+        if (!wrap) return;
+        const sid = Number(wrap.getAttribute('data-id'));
+        if (!sid) return;                    // HTML 工具卡无 data-id,不计数
+        const prevClicks = Number(wrap.dataset.clicks) || 0;
+        const prevUsage = Number(wrap.dataset.usage) || 0;
+        wrap.dataset.clicks = prevClicks + 1;
+        // 先本地立即更新 Frecency 分（老数据 usage=0 时按 click_count 为基数），后端返回后再校准
+        wrap.dataset.usage = (prevUsage > 0 ? prevUsage : prevClicks) + 1;
+        wrap.dataset.lastClick = String(Math.floor(Date.now() / 1000));
+        if (window.navRefreshSiteStats) window.navRefreshSiteStats(wrap);
+        if (AI_URLS.click) {
+            $.ajax({
+                url: AI_URLS.click, method: 'POST', contentType: 'application/json', timeout: 15000,
+                headers: { 'X-CSRFToken': csrf() },
+                data: JSON.stringify({ id: sid }),
+                success: function(d) {
+                    if (d && d.status === 'ok') {
+                        if (d.usage_score != null) wrap.dataset.usage = String(d.usage_score);
+                        if (d.last_click_at) wrap.dataset.lastClick = String(d.last_click_at);
+                        if (window.navRefreshSiteStats) window.navRefreshSiteStats(wrap);
+                        if (window.navStorageGet('navSortMode') === 'usage' && window.navApplySiteSort) {
+                            window.navApplySiteSort('usage');
+                        }
+                    }
+                },
+                error: function() {}
+            });
+        }
+        if (window.navApplyClickHeat) navApplyClickHeat();   // 点击热力跟着点亮
+        if (window.navStorageGet('navSortMode') === 'usage' && window.navApplySiteSort) {
+            window.navApplySiteSort('usage');
+        }
+    }, true);
     $('.nav-mini-row').on('click', 'a.nav-chip', function() {
         const u = $(this).attr('href');
         if (u) navTouchRecent(u);
@@ -113,6 +194,7 @@ jQuery(function ($) {
             navLsSet('navRecent', navLsGet('navRecent').filter(x => x && x.url !== url));
             renderNavRecent();
         }
+        if (window.NavSync) window.NavSync.push();
     });
     function syncStarButtons() {
         const s = new Set(navLsGet('navStars'));
@@ -121,8 +203,8 @@ jQuery(function ($) {
             $(this).toggleClass('on', on);
             $(this).children('i').attr('class', on ? 'fas fa-star' : 'far fa-star');
             // 悬停提示跟着状态走:没收藏时「加入」,收藏后「取消」
-            $(this).attr('data-tip', on ? '取消收藏' : '加入常用收藏')
-                   .attr('aria-label', on ? '取消收藏' : '加入常用收藏');
+            $(this).attr('data-tip', on ? T('sf.unfavorite', null, '取消收藏') : T('nav.favorite_tool', null, '加入常用收藏'))
+                   .attr('aria-label', on ? T('sf.unfavorite', null, '取消收藏') : T('nav.favorite_tool', null, '加入常用收藏'));
         });
     }
     $('.nav-hub').on('click', '.site-star', function(e) {
@@ -133,7 +215,8 @@ jQuery(function ($) {
         const on = stars.indexOf(url) >= 0;
         navLsSet('navStars', on ? stars.filter(u => u !== url) : stars.concat([url]));
         syncStarButtons(); renderNavStars();
-        showToast(on ? '已取消星标' : '已星标,置顶显示');
+        if (window.NavSync) window.NavSync.push();
+        showToast(on ? T('sf.star-removed', null, '已取消星标') : T('sf.starred-pinned', null, '已星标,置顶显示'));
     });
     // 设置:「最近使用」行显隐(默认可见)
     const recentVisOn = window.navStorageGet('navShowRecent') !== '0';
@@ -141,6 +224,7 @@ jQuery(function ($) {
     $('#setShowRecent').on('change', function() {
         try { localStorage.setItem('navShowRecent', this.checked ? '1' : '0'); } catch (e) {}
         renderNavRecent();
+        if (window.NavSync) window.NavSync.push();
     });
 
     // 键盘:Ctrl/Cmd+K 或 / 聚焦搜索(大框为主入口);搜索框内 ↑↓ 在结果间移动,Enter 打开
@@ -236,7 +320,7 @@ jQuery(function ($) {
         opts = opts || {};
         // 「按常用度/名称/最近添加」是用 appendChild 改的真 DOM 顺序,存下去会把当前视图顺序当手工顺序
         if (navSortModeGet() !== 'default') {
-            if (!opts.silent) showToast('当前按常用度显示，先关掉这个开关再保存顺序');
+            if (!opts.silent) showToast(T('sf.sort-mode-block-save', null, '当前按常用度显示，先关掉这个开关再保存顺序'));
             return;
         }
         const ids = navCollectOrderIds();
@@ -246,14 +330,14 @@ jQuery(function ($) {
             headers: { 'X-CSRFToken': csrf() },
             data: JSON.stringify({ order: ids }),
             success: function() {
-                if (!opts.silent) showToast('顺序已保存');
+                if (!opts.silent) showToast(T('sf.order-saved', null, '顺序已保存'));
             },
             error: function() {
                 if (opts.snapshot && opts.snapshot.length) {
                     navApplyOrderIds(opts.snapshot);
-                    showToast('保存失败，顺序已恢复');
+                    showToast(T('sf.save-failed-order-restored', null, '保存失败，顺序已恢复'));
                 } else {
-                    showToast('保存失败，请重试');
+                    showToast(T('sf.save-failed-please-retry', null, '保存失败，请重试'));
                 }
             }
         });
@@ -338,7 +422,7 @@ jQuery(function ($) {
                 try { sessionStorage.setItem('navScrollTo', targetHref); } catch (err) {}
                 location.reload();
             },
-            error: function() { showToast('换分类失败'); }
+            error: function() { showToast(T('sf.move-cat-failed', null, '换分类失败')); }
         });
     });
     $('.nav-hub').on('dragend', '[data-site-item]', function() {
@@ -375,7 +459,7 @@ jQuery(function ($) {
             data: JSON.stringify({order: order}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() { location.reload(); },
-            error: function() { $catSave.prop('disabled', false); showToast('排序保存失败'); }
+            error: function() { $catSave.prop('disabled', false); showToast(T('gss.order_save_failed', null, '排序保存失败')); }
         });
     });
     $('#catOrderReset').on('click', function() {
@@ -384,7 +468,7 @@ jQuery(function ($) {
             data: JSON.stringify({order: []}),
             beforeSend: xhr => xhr.setRequestHeader('X-CSRFToken', csrf()),
             success: function() { location.reload(); },
-            error: () => showToast('操作失败')
+            error: () => showToast(T('ie.operation-failed', null, '操作失败'))
         });
     });
 
@@ -394,12 +478,69 @@ jQuery(function ($) {
     function navFilterQuery() {
         return String($('#navSearch').val() || '');
     }
-    // 拼音/首字母检索:首字母由服务端随卡片渲染写入 data-initial,本机只控制是否启用与最小长度。
+    // 拼音/首字母检索:服务端随卡片渲染 data-initial（首字母）与 data-pinyin（全拼）。
+    // 2026-12-31:最小长度 3 → 2（微信 wx / 知乎 zh / 淘宝 tb 这类两字站终于能首拼命中）,
+    // 同时支持全拼（zhihu）与 ASCII 误键模糊容错（gthb → github）。
     const PINYIN_SEARCH_KEY = 'navPinyinSearch';
-    const PINYIN_MIN_LEN = 3;
+    const PINYIN_MIN_LEN = 2;
     function navPinyinEnabled() { return window.navStorageGet(PINYIN_SEARCH_KEY) !== '0'; }
     function navPinyinEligible(q) {
         return /^[a-z0-9]+$/.test(q) && q.length >= PINYIN_MIN_LEN;
+    }
+    // 模糊容错:查询是目标串的子序列,且首尾跨度不超过查询长度 + 2（只用于 ≥4 位 ASCII 词）
+    function navFuzzyHit(word, target) {
+        if (!word || !target || word.length < 4 || target.length < word.length) return false;
+        if (!/^[a-z0-9]+$/.test(word)) return false;
+        let wi = 0, start = -1, last = -1;
+        for (let ti = 0; ti < target.length && wi < word.length; ti++) {
+            if (target.charAt(ti) === word.charAt(wi)) {
+                if (start < 0) start = ti;
+                last = ti;
+                wi++;
+            }
+        }
+        return wi === word.length && (last - start + 1) <= word.length + 2;
+    }
+    // 单词相关性打分:标题精确 > 标题前缀 > 标题包含 > 域名/标签 > 全拼/首字母 > 全文 > 模糊,再乘使用热度加成
+    function navScoreItemWord(it, word, usePinyin) {
+        const w = String(word || '').toLowerCase();
+        if (!w) return 0;
+        const name = String(it.name || '').toLowerCase();
+        const hay = String(it.hay || '').toLowerCase();
+        const pinyin = usePinyin ? String(it.pinyin || '').toLowerCase() : '';
+        const initial = usePinyin ? String(it.initial || '').toLowerCase() : '';
+        const host = String(it.host || '').toLowerCase();
+        const tags = (Array.isArray(it.tags) ? it.tags : []).join(' ').toLowerCase();
+        let base = 0;
+        if (name === w) base = 120;
+        else if (name && name.indexOf(w) === 0) base = 100;
+        else if (name && name.indexOf(w) >= 0) base = 80;
+        else if (host && host.indexOf(w) >= 0) base = 62;
+        else if (tags && tags.indexOf(w) >= 0) base = 55;
+        else if (pinyin && pinyin.indexOf(w) === 0) base = 48;
+        else if (pinyin && pinyin.indexOf(w) >= 0) base = 40;
+        else if (initial && initial.indexOf(w) === 0) base = 38;
+        else if (initial && initial.indexOf(w) >= 0) base = 30;
+        else if (hay && hay.indexOf(w) >= 0) base = 22;
+        else if (usePinyin && (navFuzzyHit(w, name) || navFuzzyHit(w, host) || navFuzzyHit(w, pinyin))) base = 14;
+        if (!base) return 0;
+        const usage = Math.max(0, Number(it.usage) || 0);
+        return base * (1 + Math.min(2.5, Math.log1p(usage)));
+    }
+    // 多词 AND:每个词都要命中任一字段,总分为各词得分之和(供搜索建议面板与命令面板共用)
+    function navScoreItem(it, words, opts) {
+        if (!it) return 0;
+        const list = Array.isArray(words) ? words : String(words || '').trim().toLowerCase().split(/\s+/);
+        if (!list.length) return 0;
+        const usePinyin = opts && opts.usePinyin !== undefined ? !!opts.usePinyin : navPinyinEnabled();
+        let total = 0;
+        for (let i = 0; i < list.length; i++) {
+            if (!list[i]) continue;
+            const sc = navScoreItemWord(it, list[i], usePinyin);
+            if (!sc) return 0;
+            total += sc;
+        }
+        return total;
     }
     $('#setPinyinSearch').prop('checked', navPinyinEnabled());
     $('#setPinyinSearch').on('change', function() {
@@ -411,7 +552,15 @@ jQuery(function ($) {
         const useInitial = Boolean(opts && opts.useInitial);
         const hits = new Array(items.length);
         for (let i = 0; i < items.length; i++) {
-            hits[i] = items[i].hay.indexOf(q) >= 0 || (useInitial && items[i].initial && items[i].initial.indexOf(q) >= 0);
+            const it = items[i];
+            const hay = String(it.hay || '');
+            let hit = hay.indexOf(q) >= 0;
+            if (!hit && useInitial) {
+                hit = Boolean((it.initial && it.initial.indexOf(q) >= 0)
+                    || (it.pinyin && it.pinyin.indexOf(q) >= 0)
+                    || navFuzzyHit(q, hay) || navFuzzyHit(q, it.pinyin || '') || navFuzzyHit(q, it.name || ''));
+            }
+            hits[i] = hit;
         }
         return hits;
     }
@@ -432,10 +581,17 @@ jQuery(function ($) {
             const clicks = Number(this.getAttribute('data-clicks')) || 0;
             let usage = Number(this.getAttribute('data-usage')) || 0;
             if (!usage) usage = clicks;   // 老数据无衰减分时回退点击数
+            let host = '';
+            try {
+                host = String(this.getAttribute('data-url') || '').toLowerCase()
+                    .replace(/^https?:\/\//, '').replace(/^www\./, '').replace(/\/.*$/, '');
+            } catch (e) { host = ''; }
             const item = {el: this, hay: String(this.getAttribute('data-search') || '').toLowerCase(),
                         tags: tags.map(t => String(t)),
                         name: name,
                         initial: String(this.getAttribute('data-initial') || '').toLowerCase(),
+                        pinyin: String(this.getAttribute('data-pinyin') || '').toLowerCase(),
+                        host: host,
                         clicks: clicks,
                         usage: usage,
                         lastClick: Number(this.getAttribute('data-last-click')) || 0,
@@ -491,6 +647,8 @@ jQuery(function ($) {
     };
     window.navPinyinSearchEnabled = navPinyinEnabled;
     window.navPinyinInitialEligible = navPinyinEligible;
+    window.navScoreItem = navScoreItem;
+    window.navFuzzyHit = navFuzzyHit;
 
     // ===== 卡片排序:默认顺序 / 常用度 / 名称 / 最近添加(只在各自父分组内重排) =====
     const NAV_SORT_KEY = 'navSortMode';
@@ -542,8 +700,8 @@ jQuery(function ($) {
     if (navSortModeGet() !== 'default') window.navApplySiteSort(navSortModeGet());
     $(document).on('change', '#navSortMode', function() {
         window.navSetSortMode(this.value);
-        if (this.value === 'usage') showToast('已按常用度排序');
-        else if (this.value === 'default') showToast('已恢复默认顺序');
+        if (this.value === 'usage') showToast(T('fai.sort-usage', null, '已按常用度排序'));
+        else if (this.value === 'default') showToast(T('sf.default-order-restored', null, '已恢复默认顺序'));
     });
 
     // ===== 2026-12-22:把「按常用度」的顺序固化进数据库(写 NavSite.order) =====
@@ -555,20 +713,15 @@ jQuery(function ($) {
     function navSyncSortSolidify() {
         if (NAV_SOLIDIFY_ROW) NAV_SOLIDIFY_ROW.classList.toggle('d-none', navSortModeGet() !== 'usage');
     }
-    function navSortT(zh, en) {
-        return (window.NavI18n && window.NavI18n.getLang && window.NavI18n.getLang() === 'en') ? en : zh;
-    }
     if (NAV_SOLIDIFY_BTN) {
         NAV_SOLIDIFY_BTN.addEventListener('click', function() {
             if (NAV_SOLIDIFY_BTN.disabled || !SF_URLS.usageOrder) return;
             if (!window.navConfirm) return;   // 没有确认层就绝不写库
             const ask = window.navConfirm({
-                title: navSortT('把常用度顺序写入默认顺序？', 'Write most-used order as the default?'),
-                body: navSortT(
-                    '每个分组内会按点击次数从高到低重新编号并写入数据库，之后所有设备和访客页都默认按这个顺序显示。\n现有手工顺序会被覆盖，无法撤销；写入后自动切回「默认顺序」。',
-                    'Within each group, sites will be renumbered by click count (high to low) and saved to the database. All devices and the guest page will follow this order by default.\nYour current manual order will be overwritten and cannot be undone. The sort mode switches back to Default order afterwards.'
-                ),
-                confirmLabel: navSortT('写入并覆盖', 'Write & overwrite'),
+                title: T('order.write-most-used-order--2', null, '把常用度顺序写入默认顺序？'),
+                body: T('sf.solidify-body', null,
+                    '每个分组内会按点击次数从高到低重新编号并写入数据库，之后所有设备和访客页都默认按这个顺序显示。\n现有手工顺序会被覆盖，无法撤销；写入后自动切回「默认顺序」。'),
+                confirmLabel: T('order.write-overwrite', null, '写入并覆盖'),
                 danger: true
             });
             ask.then(function(ok) {
@@ -580,17 +733,16 @@ jQuery(function ($) {
                     data: '{}'
                 }).then(function(d) {
                     if (!d || d.status !== 'ok') {
-                        showToast(navSortT('写入失败，请重试', 'Save failed, please retry'));
+                        showToast(T('order.save-failed-please-ret', null, '写入失败，请重试'));
                         NAV_SOLIDIFY_BTN.disabled = false;
                         return;
                     }
                     const n = Number(d.total) || 0;
-                    showToast(navSortT('已按常用度写入默认顺序（' + n + ' 个站点）',
-                                       'Most-used order saved as default (' + n + ' sites)'));
+                    showToast(T('sf.solidify-n', { n: n }, '已按常用度写入默认顺序（{n} 个站点）'));
                     try { localStorage.setItem(NAV_SORT_KEY, 'default'); } catch (err) { /* 隐私模式忽略 */ }
                     setTimeout(function() { window.location.reload(); }, 700);
                 }).catch(function() {
-                    showToast(navSortT('写入失败，请重试', 'Save failed, please retry'));
+                    showToast(T('order.save-failed-please-ret', null, '写入失败，请重试'));
                     NAV_SOLIDIFY_BTN.disabled = false;
                 });
             });
@@ -758,7 +910,7 @@ jQuery(function ($) {
             const btn = document.createElement('button');
             btn.type = 'button';
             btn.className = 'nav-search-fold-tip';
-            btn.textContent = '命中 ' + row.n + ' 项 · 点击展开';
+            btn.textContent = T('sf.search-hit-n', { n: row.n }, '命中 {n} 项 · 点击展开');
             btn.addEventListener('click', function(e) {
                 e.stopPropagation();
                 row.cat.classList.add('search-force-open');
@@ -789,6 +941,14 @@ jQuery(function ($) {
         $('.nav-hub').toggleClass('searching', filtering);
         const SELS = ['[data-site-item]', '.nav-sub', '.nav-sub2', '[data-category]'];
         const idx = navFilterIndex();
+        // 智能集合视图(nav-smart.js)处于激活态时:与搜索/标签条件取 AND,避免懒加载重绘把集合过滤冲掉
+        const smartKeys = (window.NavSmart && typeof window.NavSmart.activeKeys === 'function') ? window.NavSmart.activeKeys() : null;
+        function smartOk(el) {
+            if (!smartKeys || !el) return true;
+            const id = el.getAttribute('data-id');
+            const url = el.getAttribute('data-url') || '';
+            return smartKeys.has(url) || (id && smartKeys.has(String(id)));
+        }
         let visible = 0;
         if (filtering) {
             // 快照按元素本身记录(Map)而非序号:过滤期间删了卡片再清空,按序号还原会错位
@@ -819,9 +979,10 @@ jQuery(function ($) {
             }
             for (let i = 0; i < idx.items.length; i++) {
                 const it = idx.items[i];
-                const want = hits[i] ? '' : 'none';
+                const ok = hits[i] && smartOk(it.el);
+                const want = ok ? '' : 'none';
                 if (it.el.style.display !== want) it.el.style.display = want;   // 只写变化项
-                if (hits[i]) {
+                if (ok) {
                     visible++;
                     if (words.length) navHighlightCard(it.el, wordsRe); else navResetHighlights(it.el);
                 } else {
@@ -833,7 +994,8 @@ jQuery(function ($) {
                     const grp = list[g];
                     let hit = false;
                     for (let k = 0; k < grp.items.length && !hit; k++) {
-                        if (hits[grp.items[k]]) hit = true;
+                        const j = grp.items[k];
+                        if (hits[j] && smartOk(idx.items[j].el)) hit = true;
                     }
                     const want = hit ? '' : 'none';
                     if (grp.el.style.display !== want) grp.el.style.display = want;
@@ -848,6 +1010,24 @@ jQuery(function ($) {
                 navApplyFilter.snap.forEach(function(val, el) { el.style.display = val; });
                 navApplyFilter.snap = null;
                 navClearAllHighlights();
+            }
+            // 无搜索/标签条件但智能集合激活:在还原快照后再按集合键隐藏非命中卡片与空分组
+            if (smartKeys) {
+                idx.items.forEach(function(it) { setItemDisplay(it.el, smartOk(it.el)); });
+                function setItemDisplay(el, show) {
+                    const want = show ? '' : 'none';
+                    if (el.style.display !== want) el.style.display = want;
+                }
+                [idx.subs, idx.cats].forEach(function(list) {
+                    (list || []).forEach(function(grp) {
+                        let hit = false;
+                        for (let k = 0; k < grp.items.length && !hit; k++) {
+                            if (smartOk(idx.items[grp.items[k]].el)) hit = true;
+                        }
+                        const want = hit ? '' : 'none';
+                        if (grp.el.style.display !== want) grp.el.style.display = want;
+                    });
+                });
             }
         }
         const noHit = filtering && visible === 0;
@@ -888,7 +1068,7 @@ jQuery(function ($) {
         data.forEach(function(d) { alive.add(d.tag); });
         navSelectedTags.forEach(function(t) { if (!alive.has(t)) { navSelectedTags.delete(t); pruned = true; } });
         const $m = $('#navTagCloudList').empty();
-        if (!data.length) { $m.append('<span class="small text-muted">还没有标签</span>'); }
+        if (!data.length) { $m.append('<span class="small text-muted">' + T('sf.no-tags', null, '还没有标签') + '</span>'); }
         else {
             data.forEach(function(d) {
                 const on = navSelectedTags.has(d.tag);
@@ -910,7 +1090,7 @@ jQuery(function ($) {
             $(this).toggleClass('on', on).attr('aria-pressed', on ? 'true' : 'false');
         });
         const n = navSelectedTags.size;
-        $('#navTagSelCount').text(n ? ('已选 ' + n + ' 个') : '');
+        $('#navTagSelCount').text(n ? T('sf.selected-n', { n: n }, '已选 {n} 个') : '');
         $('#navTagClearBtn').toggleClass('d-none', !n);
         // 顶栏 🏷 按钮:有选中时亮成 primary,关掉面板也一眼看得出过滤生效中
         $('#navTagFilterBtn').toggleClass('btn-primary', !!n).toggleClass('btn-outline-secondary', !n);
@@ -1226,6 +1406,7 @@ jQuery(function ($) {
         const favSrc = $card.closest('[data-site-item]').find('img.site-fav').attr('src') || '';
         // 富行:图标 + 名称 + 网址小字 + 类型徽章 + 外链箭头。
         // 主站沿用父卡图标；子页/备用按各自 URL 拉 favicon，失败则保留名称首字色块。
+        const TAG_LABEL = { '主站': 'sf.sub-main', '子页': 'sf.sub-page', '备用': 'sf.sub-alt' };
         function subItem(tag, name, url, ico, groupTag) {
             const $a = $('<a class="list-group-item list-group-item-action sub-item-row" target="_blank" rel="noopener noreferrer">')
                 .attr('href', url)
@@ -1254,7 +1435,7 @@ jQuery(function ($) {
             $txt.append($('<div class="sub-item-name text-truncate">').text(name));
             $txt.append($('<div class="sub-item-url text-truncate">').text(url));
             $a.append($ico, $txt,
-                $('<span class="sub-tag">').text(tag),
+                $('<span class="sub-tag">').text(T(TAG_LABEL[tag] || 'sf.sub-main', null, tag)),
                 $('<i class="fas fa-arrow-up-right-from-square sub-open" aria-hidden="true">'));
             return $a;
         }
@@ -1303,9 +1484,9 @@ jQuery(function ($) {
                     return $('<button type="button" class="sub-tab" role="tab">')
                         .attr('data-sub-tab', value).attr('aria-selected', 'false').text(label);
                 };
-                $tabs.append(makeTab('', '全部'));
+                $tabs.append(makeTab('', T('menu.all', null, '全部')));
                 tags.forEach(function(t) { $tabs.append(makeTab(t, t)); });
-                if (showUntagged) $tabs.append(makeTab('__untagged__', '未分组'));
+                if (showUntagged) $tabs.append(makeTab('__untagged__', T('sf.untagged', null, '未分组')));
                 const apply = function(value) {
                     $tabs.find('.sub-tab').removeClass('active').attr('aria-selected', 'false');
                     $tabs.find('.sub-tab').filter(function() {
@@ -1337,18 +1518,8 @@ jQuery(function ($) {
         if (window.navApplyOpenMode) window.navApplyOpenMode($body[0]);
         bootstrap.Modal.getOrCreateInstance($('#subModal')[0]).show();
     }
-    $('.nav-hub').on('click', '.site-card[data-has-sub]', function(e) {
-        if (!$(e.target).closest('.site-tag[data-subpages]').length && !$(e.target).closest('.ng-meta-badge[data-subpages]').length) return; // 卡片主体交给原生 <a> 打开
-        e.preventDefault();
-        openSubModal($(this));
-    });
-    $('.nav-hub').on('keydown', '.site-tag[data-subpages], .ng-meta-badge[data-subpages]', function(e) {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.preventDefault();
-        e.stopPropagation();
-        openSubModal($(this).closest('.site-card'));
-    });
-    // 无标签行排列里的浮动子页按钮(兄弟节点,不在 <a> 内):阻止冒泡,避免触到卡片/长按菜单
+    // 子页/备用入口是 <a> 的兄弟原生按钮 .site-sub-btn(不在 <a> 内):阻止冒泡,
+    // 避免触到卡片/长按菜单;卡片主体仍由原生 <a> 打开。
     $('.nav-hub').on('click', '.site-sub-btn', function(e) {
         e.preventDefault();
         e.stopPropagation();
@@ -1414,7 +1585,7 @@ jQuery(function ($) {
             const a = items[kbdCatIdx].querySelector('a');
             if (a) a.click();
             const catName = (items[kbdCatIdx].textContent || '').trim().split('\\n')[0];
-            if (window.navPetSay) window.navPetSay('⌨️ 第 ' + num + ' 类「' + catName + '」:字母选卡,回车打开', 3200);
+            if (window.navPetSay) window.navPetSay(T('sf.kbd-cat-pick', { num: num, cat: catName }, '⌨️ 第 {num} 类「{cat}」:字母选卡,回车打开'), 3200);
             return;
         }
         // 2) 字母 a-z:在当前大类里选中第 N 张卡(超过 26 张的尾部用数字 8/9/0 键?先只支持前 26)

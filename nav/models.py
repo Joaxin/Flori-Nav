@@ -8,14 +8,14 @@ class NavSite(models.Model):
     children 为子网页/子站点列表:[{name, url}],点击主站时弹窗选择。
     alternates 为备用网址列表:[{name, url}],同一站点的镜像/资源/备份地址。"""
     name = models.CharField(max_length=100, verbose_name=_("网站名称"))
-    url = models.URLField(max_length=300, unique=True, verbose_name=_("网址"))
+    url = models.URLField(max_length=2048, unique=True, verbose_name=_("网址"))
     category = models.CharField(max_length=50, db_index=True, verbose_name=_("分类"))
     subcat = models.CharField(max_length=50, blank=True, db_index=True, verbose_name=_("小分类"))
     description = models.CharField(max_length=200, blank=True, verbose_name=_("简介"))
     # 主人私用备注：仅主人端可见/可编辑，不进访客公开快照，随 JSON 导出。
     note = models.CharField(max_length=200, blank=True, default='', verbose_name=_("备注"))
     site_title = models.CharField(max_length=200, blank=True, verbose_name=_("页面标题"))
-    favicon = models.URLField(max_length=300, blank=True, verbose_name=_("站点图标"))
+    favicon = models.URLField(max_length=2048, blank=True, verbose_name=_("站点图标"))
     icon_text = models.CharField(max_length=8, blank=True, verbose_name=_("自定义图标文字"))
     icon_color = models.CharField(max_length=9, blank=True, verbose_name=_("自定义图标底色"))
     icon_size = models.PositiveSmallIntegerField(default=0, verbose_name=_("自定义图标字号(0=默认)"))
@@ -116,6 +116,12 @@ class NavSite(models.Model):
         return name_initial(self.name)
 
     @property
+    def pinyin_full(self):
+        """卡片搜索用的全拼串（如 知乎 → zhihu）;与首字母共用预生成表。"""
+        from .pinyin import name_pinyin
+        return name_pinyin(self.name)
+
+    @property
     def check_failed(self):
         """上次体检明确判为打不开(从未体检过 = None,不算失败,不显示标记)。"""
         return self.last_check_ok is False
@@ -212,7 +218,7 @@ class NavTombstone(models.Model):
     内置站点由 `_seed_nav_sites()` 自动补齐;如果删掉后不留记录,空库访问 /nav/ 或
     换机导入时它又会复活。导出带上墓碑,导入后维持「这个内置站已被删掉」的状态。
     """
-    url = models.URLField(max_length=300, unique=True, verbose_name=_("已删除内置站 URL"))
+    url = models.URLField(max_length=2048, unique=True, verbose_name=_("已删除内置站 URL"))
     deleted_at = models.DateTimeField(auto_now_add=True, verbose_name=_("删除时间"))
 
     class Meta:
@@ -311,6 +317,11 @@ class NavTool(models.Model):
         from .pinyin import name_initial
         return name_initial(self.name)
 
+    @property
+    def pinyin_full(self):
+        from .pinyin import name_pinyin
+        return name_pinyin(self.name)
+
     def __str__(self):
         return f"{self.category} - {self.name}"
 
@@ -324,10 +335,18 @@ class NavAiConfig(models.Model):
     这类接口挡在门外;云端接口仍然照常填 Key,留空保存时保持原值。
     model_classify / model_pet 是「按任务分配模型」的可选覆盖,空 = 用默认模型。"""
     base_url = models.CharField("接口地址", max_length=300, default='')
-    api_key = models.CharField("API Key", max_length=300, default='', blank=True)
+    # 加密落库后密文长度大于明文，预留到 512；未配置密钥时仍为明文。
+    api_key = models.CharField("API Key", max_length=512, default='', blank=True)
     model = models.CharField("模型名", max_length=100, default='')
     model_classify = models.CharField("分类模型(可选)", max_length=100, default='', blank=True)
     model_pet = models.CharField("桌宠模型(可选)", max_length=100, default='', blank=True)
+    # 2026-12-31 统一模型路由矩阵:主模型 / 分类 / 桌宠 / 快模型 / 可选 Embedding。
+    # 快模型承接碎碎念、录入建议、站内语义重排等短任务;留空一律回落主模型。
+    model_fast = models.CharField("快模型(可选)", max_length=100, default='', blank=True)
+    model_embed = models.CharField("Embedding 模型(可选)", max_length=100, default='', blank=True)
+    # Embedding 可以走独立接口(如硅基流动/本地 Ollama);留空复用上面的主接口地址与 Key。
+    embed_base_url = models.CharField("Embedding 接口地址(可选)", max_length=300, default='', blank=True)
+    embed_api_key = models.CharField("Embedding API Key(可选)", max_length=512, default='', blank=True)
     # 桌宠 AI(移植 dsh-pet):人设/对话记忆。与「AI 找网站」共用同一接口配置。
     pet_persona = models.TextField("桌宠人设", default='', blank=True)
     pet_memory = models.JSONField("桌宠对话记忆", default=list, blank=True)
@@ -358,6 +377,28 @@ class NavAiConfig(models.Model):
         return bool(cfg.base_url and cfg.model)
 
 
+class NavSiteEmbedding(models.Model):
+    """站点的语义向量(2026-12-31 混合检索):与 NavSite 一对一，随站点删除级联。
+
+    vector 存小端 Float32 二进制(SQLite BLOB / Postgres bytea 都可用，不绑 pgvector)。
+    source_hash 记录生成向量时站点文本的 sha1：文本改了哈希对不上就视为过期，
+    下次增量索引会重算，不会拿旧向量硬搜。
+    """
+    site = models.OneToOneField(NavSite, on_delete=models.CASCADE, related_name='embedding')
+    model = models.CharField("向量模型", max_length=100, default='', blank=True)
+    dim = models.PositiveIntegerField("维度", default=0)
+    source_hash = models.CharField("源文本哈希", max_length=40, default='', blank=True)
+    vector = models.BinaryField(default=b'')
+    updated_at = models.DateTimeField("更新时间", auto_now=True)
+
+    class Meta:
+        verbose_name_plural = _("导航站点向量")
+        indexes = [models.Index(fields=['model'], name='navembed_model_idx')]
+
+    def __str__(self):
+        return f"embedding({self.site_id}) · {self.model or '-'} · {self.dim}d"
+
+
 class NavAiEndpoint(models.Model):
     """成功用过的接口档案(2026-12-02 用户要求)。
 
@@ -365,7 +406,7 @@ class NavAiEndpoint(models.Model):
     地址连同 Key、模型留一份,下次从「接口地址 ▾」里直接选,不用重新粘贴。
     Key 只存服务端,GET 接口只回是否已存和末四位,不回明文。"""
     base_url = models.CharField("接口地址", max_length=300, unique=True, default='')
-    api_key = models.CharField("API Key", max_length=300, default='', blank=True)
+    api_key = models.CharField("API Key", max_length=512, default='', blank=True)
     model = models.CharField("最近成功模型", max_length=100, default='', blank=True)
     last_ok_at = models.DateTimeField("最近成功时间", null=True, blank=True, default=None)
     created_at = models.DateTimeField("创建时间", auto_now_add=True)
@@ -379,11 +420,16 @@ class NavAiEndpoint(models.Model):
         return self.base_url or '未命名接口'
 
     def key_hint(self):
-        """只给末四位,够用户认出是哪把 Key,又不至于把 Key 交给浏览器。"""
-        key = self.api_key or ''
-        if not key:
+        """只给末四位,够用户认出是哪把 Key,又不至于把 Key 交给浏览器。
+
+        走安全解密路径读明文;解密失败/密文损坏视为无 Key,绝不把密文片段当 hint。
+        方法内局部 import,避免 models 与 ai_key 循环导入。
+        """
+        from .ai_key import decrypt_or_blank
+        plain = (decrypt_or_blank(self.api_key) or '').strip()
+        if not plain:
             return ''
-        return ('••••' + key[-4:]) if len(key) >= 8 else '•' * len(key)
+        return ('••••' + plain[-4:]) if len(plain) >= 8 else '•' * len(plain)
 
 
 class NavAiCallLog(models.Model):
@@ -420,3 +466,42 @@ class NavRateLimit(models.Model):
 
     class Meta:
         verbose_name_plural = _("导航限流计数")
+
+
+class NavUserState(models.Model):
+    """跨端同步的单例状态（pk=1）：星标 / 最近使用 / 偏好（2026-12-31 同步 API）。
+
+    stars 为 URL 字符串列表；recent 为 [{url, name?, at?}] 按最新在前；prefs 为
+    浅合并的键值偏好。rev 为单调递增版本号，每次成功写入 +1，供客户端做冲突检测。
+    """
+    stars = models.JSONField(default=list, blank=True, verbose_name=_("星标站点"))
+    recent = models.JSONField(default=list, blank=True, verbose_name=_("最近使用"))
+    prefs = models.JSONField(default=dict, blank=True, verbose_name=_("偏好"))
+    rev = models.PositiveIntegerField(default=0, verbose_name=_("版本号"))
+    updated_at = models.DateTimeField(auto_now=True, verbose_name=_("更新时间"))
+
+    class Meta:
+        verbose_name_plural = _("导航用户状态")
+
+    @classmethod
+    def current(cls):
+        obj, _ = cls.objects.get_or_create(pk=1)
+        return obj
+
+
+class NavSmartCollection(models.Model):
+    """智能集合：按规则条件动态匹配站点（2026-12-31 规则视图后端）。
+
+    rules 结构见 nav/smart_rules.py：{'match': 'all'|'any', 'conditions': [...]}。
+    builtin 仅作标记，不自动播种，避免改变既有首页站点数量与断言。
+    """
+    name = models.CharField(max_length=50, verbose_name=_("集合名称"))
+    icon = models.CharField(max_length=50, blank=True, default='', verbose_name=_("图标"))
+    rules = models.JSONField(default=dict, blank=True, verbose_name=_("匹配规则"))
+    order = models.IntegerField(null=True, blank=True, default=None, verbose_name=_("排序"))
+    builtin = models.BooleanField(default=False, verbose_name=_("内置集合"))
+    created_at = models.DateTimeField(auto_now_add=True, verbose_name=_("创建时间"))
+
+    class Meta:
+        verbose_name_plural = _("智能集合")
+        ordering = ['order', 'id']

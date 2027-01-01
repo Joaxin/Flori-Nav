@@ -12,8 +12,23 @@
     var moveCtx = null;   // { single:true, url } 或 { single:false, urls:[] }
     var tagCtx = null;    // { mode:'add'|'remove', urls:[] }
 
-    function T(zh) {
-        return (window.NavI18n && typeof window.NavI18n.t === 'function') ? window.NavI18n.t(zh) : zh;
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
     }
 
     function esc(s) {
@@ -92,61 +107,61 @@
     }
     function needUrls() {
         var urls = currentUrls();
-        if (!urls.length) { toast(T('先勾选要操作的书签')); return null; }
+        if (!urls.length) { toast(T('tip.select-bookmarks-first', null, '先勾选要操作的书签')); return null; }
         return urls;
     }
 
     // ---------- 结果回执:保存失败如实提示,不伪造成功 ----------
-    function report(res, label) {
-        if (!res || res.ok === false) { toast(T('保存失败:本机存储空间不足,改动已回滚')); return; }
+    function report(res, labelKey, labelZh) {
+        if (!res || res.ok === false) { toast(T('tip.save-failed-local-stor', null, '保存失败:本机存储空间不足,改动已回滚')); return; }
         var skip = (res.skipped || []).length;
-        var msg = T('{label}:更新 {n} 条').replace('{label}', T(label)).replace('{n}', String(res.updated || 0));
-        if (skip) msg += T(',跳过 {n} 条').replace('{n}', String(skip));
+        var msg = T('tip.label-updated-n', { label: T(labelKey, null, labelZh), n: res.updated || 0 }, '{label}:更新 {n} 条');
+        if (skip) msg += T('tip.skipped-n', { n: skip }, ',跳过 {n} 条');
         toast(msg);
     }
-    function paintOrder(res) { if (res && res.ok === false) toast(T('保存失败:本机存储空间不足')); }
-    function paintSite(res) { if (res && res.ok === false) toast(T('保存失败:本机存储空间不足')); }
+    function paintOrder(res) { if (res && res.ok === false) toast(T('tip.save-failed-local-stor-2', null, '保存失败:本机存储空间不足')); }
+    function paintSite(res) { if (res && res.ok === false) toast(T('tip.save-failed-local-stor-2', null, '保存失败:本机存储空间不足')); }
 
     // ---------- 批量动作 ----------
     function actPinned(pinned) {
         var urls = needUrls(); if (!urls) return;
         L.bulkSetPinned(urls, pinned).then(function (r) {
-            report(r, pinned ? '已批量星标' : '已批量取消星标');
+            report(r, pinned ? 'tip.starred-in-bulk' : 'tip.unstarred-in-bulk', pinned ? '已批量星标' : '已批量取消星标');
             pruneSelected(urls, r);
         });
     }
     function actArchive(archived) {
         var urls = needUrls(); if (!urls) return;
         L.bulkArchive(urls, archived).then(function (r) {
-            report(r, archived ? '已批量归档' : '已批量唤醒');
+            report(r, archived ? 'tip.archived-in-bulk' : 'tip.woke-in-bulk', archived ? '已批量归档' : '已批量唤醒');
             pruneSelected(urls, r);
         });
     }
     function actDelete() {
         var urls = needUrls(); if (!urls) return;
         function doDel() {
-            L.bulkDelete(urls).then(function (r) { report(r, '已批量删除'); pruneSelected(urls, r); });
+            L.bulkDelete(urls).then(function (r) { report(r, 'tip.deleted-in-bulk', '已批量删除'); pruneSelected(urls, r); });
         }
         if (window.navConfirm) {
             window.navConfirm({
-                title: T('批量删除本机书签'),
-                body: T('只删除这台浏览器里勾选的 {n} 个书签,主人分享的站点不受影响;此操作不可恢复。').replace('{n}', String(urls.length)),
-                danger: true, confirmLabel: T('删除')
+                title: T('tip.delete-local-bookmarks', null, '批量删除本机书签'),
+                body: T('tip.delete-the-n-selected-', { n: urls.length }, '只删除这台浏览器里勾选的 {n} 个书签,主人分享的站点不受影响;此操作不可恢复。'),
+                danger: true, confirmLabel: T('card.delete', null, '删除')
             }).then(function (ok) { if (ok) doDel(); });
         } else { doDel(); }
     }
     function actResetOrder() {
         function doReset() {
             L.resetCatOrder().then(function (r) {
-                if (r && r.ok === false) toast(T('保存失败:本机存储空间不足'));
-                else toast(T('已恢复默认分组顺序与显隐'));
+                if (r && r.ok === false) toast(T('tip.save-failed-local-stor-2', null, '保存失败:本机存储空间不足'));
+                else toast(T('tip.default-group-order-an', null, '已恢复默认分组顺序与显隐'));
             });
         }
         if (window.navConfirm) {
             window.navConfirm({
-                title: T('恢复默认分组顺序'),
-                body: T('本机当前的分组上下顺序与隐藏设置都会还原为默认,书签本身不动。'),
-                confirmLabel: T('恢复默认')
+                title: T('tip.restore-default-group-', null, '恢复默认分组顺序'),
+                body: T('tip.local-group-order-and-', null, '本机当前的分组上下顺序与隐藏设置都会还原为默认,书签本身不动。'),
+                confirmLabel: T('card.restore-defaults', null, '恢复默认')
             }).then(function (ok) { if (ok) doReset(); });
         } else { doReset(); }
     }
@@ -160,8 +175,8 @@
         hiddenModal.tabIndex = -1;
         hiddenModal.innerHTML =
             '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
-            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-eye-slash me-2"></i>' + T('隐藏的分组') + '</h5>' +
-            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('关闭') + '"></button></div>' +
+            '<div class="modal-header"><h5 class="modal-title"><i class="fas fa-eye-slash me-2"></i>' + T('tip.hidden-groups', null, '隐藏的分组') + '</h5>' +
+            '<button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="' + T('card.close', null, '关闭') + '"></button></div>' +
             '<div class="modal-body" id="ngbHiddenBody"></div></div></div>';
         document.body.appendChild(hiddenModal);
         return hiddenModal;
@@ -171,7 +186,7 @@
         var body = document.getElementById('ngbHiddenBody');
         var hidden = (L.groupOrder().hidden) || [];
         if (!hidden.length) {
-            body.innerHTML = '<div class="alert alert-light border py-3 small mb-0">' + T('当前没有隐藏的分组。') + '</div>';
+            body.innerHTML = '<div class="alert alert-light border py-3 small mb-0">' + T('tip.no-hidden-groups', null, '当前没有隐藏的分组。') + '</div>';
         } else {
             var sites = L.list() || [];
             var html = '';
@@ -179,8 +194,8 @@
                 var n = sites.filter(function (s) { return !s.archived && s.category === name; }).length;
                 html += '<div class="ng-batch-row">' +
                     '<span class="ng-batch-name text-truncate" title="' + esc(name) + '">' + esc(name) + '</span>' +
-                    '<span class="ng-batch-count">' + T('{n} 个书签').replace('{n}', String(n)) + '</span>' +
-                    '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ngb-restore="' + esc(name) + '">' + T('恢复显示') + '</button>' +
+                    '<span class="ng-batch-count">' + T('tip.n-bookmarks', { n: n }, '{n} 个书签') + '</span>' +
+                    '<button type="button" class="btn btn-sm btn-outline-secondary py-0 px-2" data-ngb-restore="' + esc(name) + '">' + T('tip.show-again', null, '恢复显示') + '</button>' +
                     '</div>';
             });
             body.innerHTML = html;
@@ -188,8 +203,8 @@
                 b.addEventListener('click', function () {
                     var name = b.getAttribute('data-ngb-restore');
                     L.setCatHidden(name, false).then(function (r) {
-                        if (r && r.ok === false) { toast(T('保存失败:本机存储空间不足')); return; }
-                        toast(T('已恢复显示分组「{name}」').replace('{name}', name));
+                        if (r && r.ok === false) { toast(T('tip.save-failed-local-stor-2', null, '保存失败:本机存储空间不足')); return; }
+                        toast(T('tip.group-name-is-visible-', { name: name }, '已恢复显示分组「{name}」'));
                         openHidden();
                     });
                 });
@@ -217,16 +232,16 @@
             var title = cat.querySelector('.nav-cat-title');
             var act = title && title.querySelector('span.d-flex');
             if (!act || act.querySelector('[data-ngb-cat]')) return;
-            act.appendChild(catBtn('fa-eye-slash', T('隐藏分组'), function () {
+            act.appendChild(catBtn('fa-eye-slash', T('tip.hide-group', null, '隐藏分组'), function () {
                 L.setCatHidden(name, true).then(function (r) {
-                    if (r && r.ok === false) { toast(T('保存失败:本机存储空间不足')); return; }
-                    toast(T('已隐藏分组「{name}」,可从「隐藏分组」入口恢复').replace('{name}', name));
+                    if (r && r.ok === false) { toast(T('tip.save-failed-local-stor-2', null, '保存失败:本机存储空间不足')); return; }
+                    toast(T('tip.group-name-hidden-rest', { name: name }, '已隐藏分组「{name}」,可从「隐藏分组」入口恢复'));
                 });
             }));
-            act.appendChild(catBtn('fa-angle-double-up', T('分组置顶'), function () {
+            act.appendChild(catBtn('fa-angle-double-up', T('tip.move-group-to-top', null, '分组置顶'), function () {
                 L.moveCatTo(name, 'top').then(paintOrder);
             }));
-            act.appendChild(catBtn('fa-angle-double-down', T('分组置底'), function () {
+            act.appendChild(catBtn('fa-angle-double-down', T('tip.move-group-to-bottom', null, '分组置底'), function () {
                 L.moveCatTo(name, 'bottom').then(paintOrder);
             }));
         });
@@ -249,41 +264,41 @@
         bar.setAttribute('data-built', '1');
         bar.innerHTML =
             '<b class="small" id="navBulkCount" data-bulk-count></b>' +
-            '<button class="btn btn-sm btn-primary" data-bulk-act="open" data-ngb-act="open">' + T('打开') + '</button>' +
-            '<button class="btn btn-sm btn-outline-primary" data-ngb-act="pin">' + T('收藏') + '</button>' +
-            '<button class="btn btn-sm btn-outline-danger" data-ngb-act="delete">' + T('删除') + '</button>' +
-            '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="more">' + T('更多') + '<i class="fas fa-chevron-up ms-1" style="font-size:.7em"></i></button>' +
-            '<button class="btn btn-sm btn-outline-secondary" id="navBulkExit" data-bulk-act="exit" data-bulk-exit data-ngb-act="exit">' + T('退出') + '</button>' +
+            '<button class="btn btn-sm btn-primary" data-bulk-act="open" data-ngb-act="open">' + T('tip.open', null, '打开') + '</button>' +
+            '<button class="btn btn-sm btn-outline-primary" data-ngb-act="pin">' + T('tip.star', null, '收藏') + '</button>' +
+            '<button class="btn btn-sm btn-outline-danger" data-ngb-act="delete">' + T('card.delete', null, '删除') + '</button>' +
+            '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="more">' + T('quick.more', null, '更多') + '<i class="fas fa-chevron-up ms-1" style="font-size:.7em"></i></button>' +
+            '<button class="btn btn-sm btn-outline-secondary" id="navBulkExit" data-bulk-act="exit" data-bulk-exit data-ngb-act="exit">' + T('tip.exit', null, '退出') + '</button>' +
             '<div class="ms-more-panel d-none" id="ngbMore">' +
               '<div class="ms-more-row">' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="copy">' + T('复制链接') + '</button>' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="all">' + T('全选当前可见') + '</button>' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="unpin">' + T('取消收藏') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="copy">' + T('tip.copy-link', null, '复制链接') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="all">' + T('tip.select-all-visible', null, '全选当前可见') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="unpin">' + T('tip.unstar', null, '取消收藏') + '</button>' +
               '</div>' +
               '<div class="ms-more-row">' +
-                '<select id="ngbCat" class="form-select form-select-sm" style="width:auto"><option value="">' + T('换分类到…') + '</option>' + cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
-                '<select id="ngbSub" class="form-select form-select-sm" style="width:auto"><option value="">' + T('(清空小分类)') + '</option></select>' +
-                '<button class="btn btn-sm btn-outline-primary" data-ngb-act="move">' + T('换分类') + '</button>' +
+                '<select id="ngbCat" class="form-select form-select-sm" style="width:auto"><option value="">' + T('tip.move-to-category', null, '换分类到…') + '</option>' + cats.map(function (c) { return '<option>' + esc(c) + '</option>'; }).join('') + '</select>' +
+                '<select id="ngbSub" class="form-select form-select-sm" style="width:auto"><option value="">' + T('tip.clear-subcategory', null, '(清空小分类)') + '</option></select>' +
+                '<button class="btn btn-sm btn-outline-primary" data-ngb-act="move">' + T('card.change-category', null, '换分类') + '</button>' +
               '</div>' +
               '<div class="ms-more-row">' +
-                '<input id="ngbTags" class="form-control form-control-sm" style="width:150px" placeholder="' + T('标签,逗号分隔') + '">' +
-                '<button class="btn btn-sm btn-outline-primary" data-ngb-act="addtag">' + T('加标签') + '</button>' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="deltag">' + T('删标签') + '</button>' +
+                '<input id="ngbTags" class="form-control form-control-sm" style="width:150px" placeholder="' + T('gb.tags_ph', null, '标签,逗号分隔') + '">' +
+                '<button class="btn btn-sm btn-outline-primary" data-ngb-act="addtag">' + T('tip.add-tags', null, '加标签') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="deltag">' + T('tip.remove-tags', null, '删标签') + '</button>' +
               '</div>' +
               '<div class="ms-more-row">' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="archive"><i class="fas fa-moon me-1"></i>' + T('休眠') + '</button>' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="wake">↩ ' + T('唤醒') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="archive"><i class="fas fa-moon me-1"></i>' + T('menu.dormant', null, '休眠') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="wake">↩ ' + T('tip.wake', null, '唤醒') + '</button>' +
               '</div>' +
               '<div class="ms-more-row">' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="hidden">' + T('隐藏分组') + '</button>' +
-                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="reset">' + T('恢复默认分组顺序') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="hidden">' + T('tip.hide-group', null, '隐藏分组') + '</button>' +
+                '<button class="btn btn-sm btn-outline-secondary" data-ngb-act="reset">' + T('tip.restore-default-group-', null, '恢复默认分组顺序') + '</button>' +
               '</div>' +
             '</div>';
         var catSel = bar.querySelector('#ngbCat');
         var subSel = bar.querySelector('#ngbSub');
         function syncSubs() {
             var cat = catSel.value;
-            subSel.innerHTML = '<option value="">' + T('(清空小分类)') + '</option>' +
+            subSel.innerHTML = '<option value="">' + T('tip.clear-subcategory', null, '(清空小分类)') + '</option>' +
                 (subMap[cat] || []).map(function (x) { return '<option>' + esc(x) + '</option>'; }).join('');
         }
         catSel.addEventListener('change', syncSubs);
@@ -306,17 +321,17 @@
             if (act === 'hidden') { openHidden(); return; }
             if (act === 'reset') { actResetOrder(); return; }
             if (act === 'copy') {
-                if (!urls.length) { toast(T('先勾选书签')); return; }
+                if (!urls.length) { toast(T('gb.select_bookmarks', null, '先勾选书签')); return; }
                 var text = urls.map(function (u) { var it = L.find(u) || {}; return (it.name ? it.name + ' ' : '') + u; }).join('\n');
                 if (L.bulkCopy) { L.bulkCopy(urls, text); return; }
                 if (navigator.clipboard && navigator.clipboard.writeText) {
                     navigator.clipboard.writeText(text).then(function () {
-                        toast(T('已复制 {n} 条链接').replace('{n}', String(urls.length)));
-                    }, function () { toast(T('复制失败')); });
-                } else { toast(T('当前浏览器不支持剪贴板')); }
+                        toast(T('tip.copied-n-links', { n: urls.length }, '已复制 {n} 条链接'));
+                    }, function () { toast(T('tip.copy-failed', null, '复制失败')); });
+                } else { toast(T('tip.copy-not-supported-in-', null, '当前浏览器不支持剪贴板')); }
                 return;
             }
-            if (!urls.length) { toast(T('先勾选书签')); return; }
+            if (!urls.length) { toast(T('gb.select_bookmarks', null, '先勾选书签')); return; }
             if (act === 'open') {
                 if (L.bulkOpen) { L.bulkOpen(urls); return; }
                 urls.forEach(function (u) { window.open(u, '_blank'); });
@@ -330,17 +345,17 @@
             if (act === 'move') {
                 var cat = catSel.value.trim();
                 var sub = subSel.value.trim();
-                if (!cat) { toast(T('先选目标大类')); return; }
+                if (!cat) { toast(T('tip.pick-a-target-category', null, '先选目标大类')); return; }
                 L.bulkMove(urls, { category: cat, subcat: sub }).then(function () {
-                    toast(T('已移动到 {cat}').replace('{cat}', cat));
+                    toast(T('tip.moved-to-cat', { cat: cat }, '已移动到 {cat}'));
                 });
                 return;
             }
             if (act === 'addtag' || act === 'deltag') {
                 var tags = (bar.querySelector('#ngbTags').value || '').split(/[,，]/).map(function (t) { return t.trim(); }).filter(Boolean);
-                if (!tags.length) { toast(T('先填标签')); return; }
+                if (!tags.length) { toast(T('tip.enter-tags-first', null, '先填标签')); return; }
                 var p = act === 'addtag' ? L.bulkAddTags(urls, tags) : L.bulkRemoveTags(urls, tags);
-                Promise.resolve(p).then(function () { toast(act === 'addtag' ? T('已加标签') : T('已删标签')); });
+                Promise.resolve(p).then(function () { toast(act === 'addtag' ? T('tip.tags-added-in-bulk', null, '已加标签') : T('tip.tags-removed-in-bulk', null, '已删标签')); });
                 return;
             }
         });
@@ -349,7 +364,7 @@
     function refreshBar(bar) {
         var n = currentUrls().length;
         var c = bar.querySelector('[data-bulk-count]');
-        if (c) c.textContent = T('已选 {n} 项').replace('{n}', String(n));
+        if (c) c.textContent = T('tip.n-selected', { n: n }, '已选 {n} 项');
         bar.querySelectorAll('[data-ngb-act]').forEach(function (b) {
             var act = b.getAttribute('data-ngb-act');
             if (['pin', 'unpin', 'archive', 'wake', 'move', 'addtag', 'deltag', 'delete', 'copy'].indexOf(act) >= 0) b.disabled = n === 0;

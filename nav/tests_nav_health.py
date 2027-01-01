@@ -254,12 +254,13 @@ class NavClickStatTests(TestCase):
         NavSite.objects.create(name='S', url='https://s.com', category='设计资源')
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')
         ai_js = _find_ai_js()
+        sf_js = _stars_js()
         self.assertRegex(html, r'data-site-item data-id="\d+"')       # 卡片包装侧(模板)
-        self.assertIn("closest('[data-site-item]')", ai_js)           # 委托侧(已拆到 find-ai.js)
+        self.assertIn("closest('[data-site-item]')", sf_js)           # 委托侧(2026-12-31 前移到 stars-filter.js)
         # 维护 Tab 的站点排序列表合法使用 data-site-id；卡片/点击委托仍必须是 data-site-item
         self.assertNotIn('[data-site-id]', ai_js)
         # 常用度排序同样要覆盖三种行标记(漏大类直属行的旧坑)
-        self.assertIn(".nav-cat > .row.g-2", ai_js)
+        self.assertIn(".nav-cat > .row.g-2", sf_js)
         # 拆分挂载契约:页面要引 find-ai.js + JSON 配置岛(静态文件里禁模板标签)
         self.assertIn("js/find-ai.js", html)
         self.assertIn('id="navAiUrls"', html)
@@ -421,7 +422,8 @@ class NavLinkBatchQueueTests(TestCase):
     def test_frontend_renders_skipped_as_not_tested(self):
         lt_js = _lt_js()
         self.assertIn('if (r.skipped) { skipped++;', lt_js)
-        self.assertIn("'未测', 'text-bg-warning'", lt_js)
+        # i18n:未测标签走 navTr 复用 menu.untested,黄色徽章样式不变
+        self.assertIn("navTr('menu.untested', '未测'), 'text-bg-warning'", lt_js)
         self.assertIn('预算不足,这轮没跑到', lt_js)
         # 准确率/疑似分级 + 双端本机复测(服务器失败行也复查)
         for frag in ('ltConfidenceBadge', 'ltAccuracyHint', 'environment_suspect',
@@ -431,8 +433,11 @@ class NavLinkBatchQueueTests(TestCase):
         self.assertIn('id="ltAccuracyHint"', self._page())
         # 重复站点块动态文案走 i18nT,英文模式不再中英混杂
         hjs = _health_js()
-        self.assertIn('function i18nT(', hjs)
-        for frag in ('重复检查失败，稍后再试。', 'Merge duplicate sites', "' groups'", 'Keep this'):
+        # i18n:旧双内联 i18nT(zh, en) 已替换为本地 navTr(key, zhDefault, vars);
+        # 英文译文收进 KEYS 词典,JS 源码只保留中文默认与引用 key。
+        self.assertIn('function navTr(', hjs)
+        for frag in ('重复检查失败，稍后再试。', 'care.merge-duplicate-sites',
+                     'care.keep-this', 'hs.dup-groups'):
             self.assertIn(frag, hjs, frag)
 
 
@@ -458,8 +463,8 @@ class NavHealthBasketTests(TestCase):
         lt_js = _lt_js()
         self.assertIn('deadFound.push({url: r.url, error: r.error', lt_js)
         self.assertIn('window.navBasketFromResults(deadFound.splice(0))', lt_js)
-        # 点击统计成功后点亮热力
-        self.assertIn('if (window.navApplyClickHeat) navApplyClickHeat()', _find_ai_js())
+        # 点击统计成功后点亮热力(埋点已前移到 stars-filter.js)
+        self.assertIn('if (window.navApplyClickHeat) navApplyClickHeat()', _stars_js())
         # 大图标布局不铺热力底色,否则外层栅格列会变成大小不一的深色块
         self.assertIn("const iconLayout = $('.nav-hub').hasClass('lyr-icon')", js)
         # 切换布局后重新计算热力,保证大图标底色即时退场
@@ -617,8 +622,8 @@ class NavLinkAiPanelTests(TestCase):
         # 仅补空 / 覆盖 两个选项,默认仅补空
         self.assertIn('id="nailFillModeFill" checked', tpl)
         self.assertIn('id="nailFillModeOverwrite"', tpl)
-        self.assertIn('仅补空字段', tpl)
-        self.assertIn('覆盖已有', tpl)
+        self.assertIn('menu.fill-empty-fields-only', tpl)
+        self.assertIn('menu.overwrite-existing', tpl)
 
     def test_page_renders_new_panel(self):
         html = self.client.get(reverse('nav_sites')).content.decode('utf-8')

@@ -3,6 +3,18 @@
 (function () {
     'use strict';
 
+    function navTr(key, zhDefault, vars) {
+        try {
+            if (window.NavI18n && window.NavI18n.t) {
+                var v = window.NavI18n.t(key, vars);
+                if (v && v !== key) return v;
+            }
+        } catch (e) {}
+        var s = zhDefault || key;
+        if (vars) s = s.replace(/\{(\w+)\}/g, function (m, k) { return vars[k] != null ? vars[k] : m; });
+        return s;
+    }
+
     var KEY = 'navFootprintsV1';
     var KEEP_DAYS = 180;     // 超过半年的日子直接裁掉,IDB 里不会无限长
     var MAX_SITES = 200;     // 单站清单上限,超出按最后访问时间淘汰
@@ -189,10 +201,10 @@
         if (!panel) return;
         var st = stats();
         statsBox.innerHTML =
-            '<span><b>' + st.total + '</b> 次打开</span>' +
-            '<span><b>' + st.active + '</b> 天有记录</span>' +
-            '<span><b>' + st.streak + '</b> 天连续</span>' +
-            '<span><b>' + st.sites + '</b> 个站</span>';
+            '<span>' + navTr('foot.opened-n', '<b>{n}</b> 次打开', { n: st.total }) + '</span>' +
+            '<span>' + navTr('foot.active-days', '<b>{n}</b> 天有记录', { n: st.active }) + '</span>' +
+            '<span>' + navTr('foot.streak-days', '<b>{n}</b> 天连续', { n: st.streak }) + '</span>' +
+            '<span>' + navTr('foot.sites-n', '<b>{n}</b> 个站', { n: st.sites }) + '</span>';
 
         // 12 周 × 7 天,周一为每列第一格;末尾对齐到今天所在的周
         var today = new Date();
@@ -213,7 +225,8 @@
         }
         listBox.innerHTML = cells.map(function (c) {
             var cls = c.future ? 'nav-foot__cell is-future' : 'nav-foot__cell l' + c.level;
-            var tip = c.date + ' · ' + (c.future ? '还没到' : (c.count ? c.count + ' 次' : '没打开'));
+            var tip = c.date + ' · ' + (c.future ? navTr('foot.future', '还没到')
+                : (c.count ? navTr('gm.clicks_n', '{n} 次', { n: c.count }) : navTr('foot.not-opened', '没打开')));
             return '<span class="' + cls + '" title="' + esc(tip) + '" data-date="' + c.date + '"></span>';
         }).join('');
         listBox.setAttribute('data-days', String(cells.length));
@@ -225,11 +238,11 @@
                 var label = '';
                 for (var d = 0; d < 7; d++) {
                     var probe = new Date(start.getFullYear(), start.getMonth(), start.getDate() + w * 7 + d);
-                    if (probe.getDate() === 1) label = (probe.getMonth() + 1) + '月';
+                    if (probe.getDate() === 1) label = navTr('foot.month-label', '{n} 月', { n: probe.getMonth() + 1 });
                 }
                 if (!label && w === 0) {
                     var first = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-                    label = (first.getMonth() + 1) + '月';
+                    label = navTr('foot.month-label', '{n} 月', { n: first.getMonth() + 1 });
                 }
                 labels.push(label);
             }
@@ -238,7 +251,7 @@
 
         var top = topSites(8);
         if (!top.length) {
-            topBox.innerHTML = '<div class="nav-foot__empty">还没有记录:点开任意站点卡片就会开始记。</div>';
+            topBox.innerHTML = '<div class="nav-foot__empty">' + navTr('foot.empty', '还没有记录:点开任意站点卡片就会开始记。') + '</div>';
         } else {
             var max = top[0].n || 1;
             topBox.innerHTML = top.map(function (s) {
@@ -257,23 +270,23 @@
         panel.setAttribute('aria-hidden', 'true');
         panel.innerHTML =
             '<div class="nav-foot__backdrop" data-foot-close></div>' +
-            '<div class="nav-foot__box" role="dialog" aria-modal="true" aria-label="足迹热力图">' +
-            '  <div class="nav-foot__head"><i class="fas fa-fire"></i><b>足迹热力图</b>' +
-            '    <span class="nav-foot__tag">仅本机</span>' +
-            '    <button type="button" class="btn-close ms-auto" aria-label="关闭" data-foot-close></button></div>' +
+            '<div class="nav-foot__box" role="dialog" aria-modal="true" aria-label="' + navTr('card.activity-heatmap', '足迹热力图') + '">' +
+            '  <div class="nav-foot__head"><i class="fas fa-fire"></i><b>' + navTr('card.activity-heatmap', '足迹热力图') + '</b>' +
+            '    <span class="nav-foot__tag">' + navTr('gm.stats_local_only', '仅本机') + '</span>' +
+            '    <button type="button" class="btn-close ms-auto" aria-label="' + navTr('card.close', '关闭') + '" data-foot-close></button></div>' +
             '  <div class="nav-foot__stats" id="navFootStats"></div>' +
             '  <div class="nav-foot__heatwrap">' +
-            '    <div class="nav-foot__wd" aria-hidden="true"><span>一</span><span></span><span>三</span><span></span><span>五</span><span></span><span>日</span></div>' +
+            '    <div class="nav-foot__wd" aria-hidden="true"><span>' + navTr('foot.wd-mon', '一') + '</span><span></span><span>' + navTr('foot.wd-wed', '三') + '</span><span></span><span>' + navTr('foot.wd-fri', '五') + '</span><span></span><span>' + navTr('foot.wd-sun', '日') + '</span></div>' +
             '    <div class="nav-foot__heatcol">' +
             '      <div class="nav-foot__months" id="navFootMonths" aria-hidden="true"></div>' +
-            '      <div class="nav-foot__heat" id="navFootHeat" aria-label="最近 12 周每日打开次数"></div>' +
+            '      <div class="nav-foot__heat" id="navFootHeat" aria-label="' + navTr('foot.heat-aria', '最近 12 周每日打开次数') + '"></div>' +
             '    </div>' +
             '  </div>' +
-            '  <div class="nav-foot__legend"><span>少</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>多</span></div>' +
-            '  <div class="nav-foot__sub">最常打开的站</div>' +
+            '  <div class="nav-foot__legend"><span>' + navTr('foot.legend-low', '少') + '</span><i class="l0"></i><i class="l1"></i><i class="l2"></i><i class="l3"></i><i class="l4"></i><span>' + navTr('foot.legend-high', '多') + '</span></div>' +
+            '  <div class="nav-foot__sub">' + navTr('foot.top-sites', '最常打开的站') + '</div>' +
             '  <div class="nav-foot__top" id="navFootTop"></div>' +
-            '  <div class="nav-foot__foot"><span>记录只存在这台浏览器,换设备/清缓存即归零。</span>' +
-            '    <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-auto" id="navFootClear">清空本机足迹</button></div>' +
+            '  <div class="nav-foot__foot"><span>' + navTr('foot.local-note', '记录只存在这台浏览器,换设备/清缓存即归零。') + '</span>' +
+            '    <button type="button" class="btn btn-sm btn-link text-danger p-0 ms-auto" id="navFootClear">' + navTr('foot.clear', '清空本机足迹') + '</button></div>' +
             '</div>';
         document.body.appendChild(panel);
         statsBox = panel.querySelector('#navFootStats');
@@ -313,11 +326,12 @@
             storeSet(data);
             loading = Promise.resolve(data);
             render();
-            if (window.navToast) window.navToast('本机足迹已清空');
+            if (window.navToast) window.navToast(navTr('foot.cleared-toast', '本机足迹已清空'));
         };
         if (window.navConfirm) {
-            window.navConfirm({title: '清空本机足迹', body: '只删这台浏览器里的打开记录,不影响站点与书签。',
-                               confirmLabel: '清空', danger: true}).then(function (ok) { if (ok) done(); });
+            window.navConfirm({title: navTr('foot.clear', '清空本机足迹'),
+                               body: navTr('foot.clear-confirm-body', '只删这台浏览器里的打开记录,不影响站点与书签。'),
+                               confirmLabel: navTr('menu.clear', '清空'), danger: true}).then(function (ok) { if (ok) done(); });
         } else {
             done();
         }

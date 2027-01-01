@@ -208,7 +208,13 @@ class LoginRateLimitAndProxyTests(TestCase):
             os.environ.pop('VERCEL', None)
             self.assertEqual('10.0.0.1', _client_ip(req))
         with mock.patch.dict(os.environ, {'VERCEL': '1'}, clear=False):
-            self.assertEqual('1.2.3.4', _client_ip(req))
+            # 取最右一跳(最近反代写入,客户端伪造不了),不再取可伪造的最左端
+            self.assertEqual('5.6.7.8', _client_ip(req))
+        req_platform = mock.Mock(headers={'X-Forwarded-For': '1.2.3.4, 5.6.7.8',
+                                          'X-Vercel-Forwarded-For': '9.8.7.6'},
+                                 META={'REMOTE_ADDR': '10.0.0.1'})
+        with mock.patch.dict(os.environ, {'VERCEL': '1'}, clear=False):
+            self.assertEqual('9.8.7.6', _client_ip(req_platform))
 
 
 class ExportTombstoneAndSubcategoryTests(TestCase):

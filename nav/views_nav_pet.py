@@ -10,13 +10,27 @@ from django.views.decorators.http import require_POST, require_http_methods
 from . import ai as ai_pipeline
 from . import pet_sources  # noqa: E402  零密钥兜底语料源(2026-11-10),只依赖 requests
 from . import pet_weather  # noqa: E402  天气主源(2026-11-18):中国气象局 + Open-Meteo 兜底
+from . import pet_tools  # noqa: E402  受控 Tool Calling(2026-12-31)
 from .ai import AiNotConfigured, AiRateLimited, AiUpstreamError  # noqa: E402
+from .ai_key import encrypt_persisted_key  # noqa: E402
 from .models import NavSite, NavAiConfig
-from django.db.models import Q
-from django.http import JsonResponse
+from django.db.models import Case, F, FloatField, Q, When
+from django.db.models.functions import Cast
+from django.http import JsonResponse, StreamingHttpResponse
+import json
 import math
 import re
+import time
 import requests
+
+
+def _pet_rank(qs):
+    """和全站常用度同口径:usage_score>0 用衰减分,老数据(0)回退 click_count。"""
+    return qs.annotate(
+        _usage_rank=Case(
+            When(usage_score__gt=0, then=Cast('usage_score', FloatField())),
+            default=Cast('click_count', FloatField()))
+    ).order_by('-_usage_rank', '-click_count', 'name')
 
 
 _PET_GEO_TIMEOUT = 8
@@ -136,6 +150,9 @@ def _pet_ai_status():
             'base_url': cfg.base_url, 'model': cfg.model,
             'api_key_set': bool(cfg.api_key),
             'model_classify': cfg.model_classify, 'model_pet': cfg.model_pet,
+            'model_fast': cfg.model_fast, 'model_embed': cfg.model_embed,
+            'embed_base_url': cfg.embed_base_url,
+            'embed_api_key_set': bool(cfg.embed_api_key),
             'last_check_at': cfg.last_check_at.isoformat() if cfg.last_check_at else '',
             'last_check_ok': cfg.last_check_ok, 'last_check_ms': cfg.last_check_ms,
             'last_check_model': cfg.last_check_model,
@@ -158,13 +175,21 @@ def api_nav_pet_ai_config(request):
     if 'base_url' in data:
         cfg.base_url = str(data.get('base_url') or '').strip().rstrip('/')[:300]
     if str(data.get('api_key') or '').strip():
-        cfg.api_key = str(data.get('api_key')).strip()[:300]
+        cfg.api_key = encrypt_persisted_key(str(data.get('api_key')).strip())
     if 'model' in data:
         cfg.model = str(data.get('model') or '').strip()[:100]
     if 'model_classify' in data:
         cfg.model_classify = str(data.get('model_classify') or '').strip()[:100]
     if 'model_pet' in data:
         cfg.model_pet = str(data.get('model_pet') or '').strip()[:100]
+    if 'model_fast' in data:
+        cfg.model_fast = str(data.get('model_fast') or '').strip()[:100]
+    if 'model_embed' in data:
+        cfg.model_embed = str(data.get('model_embed') or '').strip()[:100]
+    if 'embed_base_url' in data:
+        cfg.embed_base_url = str(data.get('embed_base_url') or '').strip().rstrip('/')[:300]
+    if str(data.get('embed_api_key') or '').strip():
+        cfg.embed_api_key = encrypt_persisted_key(str(data.get('embed_api_key')).strip())
     if 'persona' in data:
         cfg.pet_persona = str(data.get('persona') or '').strip()[:2000]
     if 'memory_rounds' in data:
@@ -179,10 +204,64 @@ def api_nav_pet_ai_config(request):
     return JsonResponse(_pet_ai_status())
 
 
+PET_TOOL_MAX_ROUNDS = 3   # 最多 3 轮工具调用，第 4 轮强制无工具收口，避免死循环
+
+
+def _pet_chat_with_tools(messages):
+    """跑桌宠工具循环，返回 (final_meta, actions)。
+
+    - 只读工具在服务端立即执行，结果以 role=tool 回传模型继续作答；
+    - create_bookmark / toggle_theme 只产出 action 卡片（status=pending），
+      不在服务端落任何写操作，等用户前端点确认；
+    - 兼容旧测试/旧上游返回：meta 没有 tool_calls 时直接当最终回答。"""
+    tools = pet_tools.tool_specs()
+    actions = []
+    meta = {}
+    for round_i in range(PET_TOOL_MAX_ROUNDS + 1):
+        kwargs = {'task': 'pet'}
+        if round_i < PET_TOOL_MAX_ROUNDS:
+            kwargs['tools'] = tools
+            kwargs['tool_choice'] = 'auto'
+        meta = ai_pipeline.chat_with_meta(messages, **kwargs)
+        calls = meta.get('tool_calls') or []
+        if not calls:
+            return meta, actions
+        messages.append({'role': 'assistant', 'content': meta.get('content') or '',
+                         'tool_calls': calls})
+        for call in calls:
+            fn = call.get('function') if isinstance(call, dict) else {}
+            fn = fn if isinstance(fn, dict) else {}
+            name = fn.get('name') or ''
+            result, action = pet_tools.execute_tool(name, fn.get('arguments'))
+            if action:
+                actions.append(action)
+            messages.append({'role': 'tool', 'tool_call_id': call.get('id') or '',
+                             'name': name,
+                             'content': json.dumps(result, ensure_ascii=False)[:6000]})
+    return meta, actions
+
+
+def _pet_chat_finalize(cfg, text, meta, actions):
+    """统一整理最终回答：拆表情包、截断、写记忆。返回 response payload。"""
+    reply, meme = ai_pipeline.split_pet_meme(meta.get('content') or '')
+    reply = reply[:2000]
+    reasoning = (meta.get('reasoning') or '')[:2000]
+    if reply:
+        cfg.pet_memory = ai_pipeline.pet_memory_append(
+            cfg.pet_memory, text, reply, rounds=cfg.pet_memory_rounds)
+        cfg.save(update_fields=['pet_memory', 'updated_at'])
+    return {'status': 'ok', 'reply': reply, 'meme': meme,
+            'reasoning': reasoning, 'model': meta.get('model') or '',
+            'elapsed_ms': meta.get('elapsed_ms'), 'actions': actions}
+
+
 @require_POST
 @owner_only
 def api_nav_pet_chat(request):
-    """桌宠对话:人设 + 时间上下文 + 最近 N 轮记忆 → 回复(可带 [图:名称] 配图)。"""
+    """桌宠对话:人设 + 时间上下文 + 最近 N 轮记忆 → 回复(可带 [图:名称] 配图 + 受控工具)。
+
+    Tool Calling 接入后：只读工具（找站/闲置站/整理建议/测死链）直接跑，
+    写操作（加书签/切主题）只回待确认 actions 卡片，前端点确认才生效。"""
     data, err = _json_body(request)
     if err:
         return err
@@ -191,8 +270,9 @@ def api_nav_pet_chat(request):
         return JsonResponse({'status': 'error', 'message': '想跟我说点什么?'}, status=400)
     cfg = NavAiConfig.get_solo()
     try:
-        meta = ai_pipeline.chat_with_meta(
-            ai_pipeline.build_pet_messages(text, memory=cfg.pet_memory), task='pet')
+        messages = ai_pipeline.build_pet_messages(
+            text, memory=cfg.pet_memory, with_tools=True)
+        meta, actions = _pet_chat_with_tools(messages)
     except AiUpstreamError as exc:
         return _pet_upstream_error_response(exc)
     except AiNotConfigured as exc:
@@ -203,16 +283,106 @@ def api_nav_pet_chat(request):
                                  'message': str(exc)}, status=400)
         return JsonResponse({'status': 'ok', 'reply': reply, 'meme': None,
                              'source': source, 'degraded': True})
-    reply, meme = ai_pipeline.split_pet_meme(meta['content'])
-    reply = reply[:2000]
-    reasoning = (meta.get('reasoning') or '')[:2000]
-    cfg.pet_memory = ai_pipeline.pet_memory_append(
-        cfg.pet_memory, text, reply, rounds=cfg.pet_memory_rounds)
-    cfg.save(update_fields=['pet_memory', 'updated_at'])
-    return JsonResponse({'status': 'ok', 'reply': reply, 'meme': meme,
-                         'reasoning': reasoning,
-                         'model': meta.get('model') or '',
-                         'elapsed_ms': meta.get('elapsed_ms')})
+    payload = _pet_chat_finalize(cfg, text, meta, actions)
+    if not payload.get('reply'):
+        payload['reply'] = '我刚刚查了一圈，但没能整理出回复，换个说法再问我一次？'
+    return JsonResponse(payload)
+
+
+def _sse_line(payload):
+    return 'data: ' + json.dumps(payload, ensure_ascii=False) + '\n\n'
+
+
+def _pet_stream_events(messages, text, cfg):
+    """SSE 事件生成器：逐 token 推 delta/reasoning；工具轮结束后继续下一轮流式回答。
+
+    事件协议（每条都是 `data: {json}\n\n`，前端按 type 分发）：
+      reasoning / delta / tool / done / error。"""
+    tools = pet_tools.tool_specs()
+    actions = []
+    started = time.monotonic()
+    for round_i in range(PET_TOOL_MAX_ROUNDS + 1):
+        if round_i > 0:
+            yield _sse_line({'type': 'round', 'index': round_i})
+        kwargs = {'task': 'pet'}
+        if round_i < PET_TOOL_MAX_ROUNDS:
+            kwargs['tools'] = tools
+            kwargs['tool_choice'] = 'auto'
+        meta = {}
+        for ev in ai_pipeline.stream_chat(messages, **kwargs):
+            etype = ev.get('type')
+            if etype == 'delta':
+                yield _sse_line({'type': 'delta', 'text': ev.get('text') or ''})
+            elif etype == 'reasoning':
+                yield _sse_line({'type': 'reasoning', 'text': ev.get('text') or ''})
+            elif etype == 'done':
+                meta = ev
+        calls = meta.get('tool_calls') or []
+        if not calls:
+            payload = _pet_chat_finalize(cfg, text, meta, actions)
+            if not payload.get('reply'):
+                payload['reply'] = '我刚刚查了一圈，但没能整理出回复，换个说法再问我一次？'
+            yield _sse_line({'type': 'done', **payload})
+            return
+        messages.append({'role': 'assistant', 'content': meta.get('content') or '',
+                         'tool_calls': calls})
+        for call in calls:
+            fn = call.get('function') if isinstance(call, dict) else {}
+            fn = fn if isinstance(fn, dict) else {}
+            name = fn.get('name') or ''
+            yield _sse_line({'type': 'tool', 'name': name, 'state': 'running'})
+            result, action = pet_tools.execute_tool(name, fn.get('arguments'))
+            if action:
+                actions.append(action)
+            yield _sse_line({'type': 'tool', 'name': name, 'state': 'done',
+                             'ok': bool(result.get('ok')),
+                             'summary': (result.get('error') or result.get('message') or '')[:120]})
+            messages.append({'role': 'tool', 'tool_call_id': call.get('id') or '',
+                             'name': name,
+                             'content': json.dumps(result, ensure_ascii=False)[:6000]})
+
+
+@require_POST
+@owner_only
+def api_nav_pet_chat_stream(request):
+    """桌宠流式聊天（SSE）。未配置/接口坏了前端会回退普通 POST /pet-ai/chat/。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    text = str(data.get('text') or '').strip()
+    if not text:
+        return JsonResponse({'status': 'error', 'message': '想跟我说点什么?'}, status=400)
+    if not NavAiConfig.is_configured():
+        return JsonResponse({'status': 'error', 'configured': False,
+                             'message': '还没配置 AI 接口，先到设置里补上'}, status=400)
+    cfg = NavAiConfig.get_solo()
+    messages = ai_pipeline.build_pet_messages(text, memory=cfg.pet_memory, with_tools=True)
+
+    def gen():
+        try:
+            yield from _pet_stream_events(messages, text, cfg)
+        except (AiUpstreamError, AiNotConfigured) as exc:
+            yield _sse_line({'type': 'error', 'status': 'error',
+                             'message': f'AI 接口暂时不可用：{exc}'})
+        except Exception as exc:   # 流已开始后任何异常都转成 error 事件，不能让连接裸断
+            yield _sse_line({'type': 'error', 'status': 'error',
+                             'message': f'流式回答中断：{type(exc).__name__}'})
+
+    resp = StreamingHttpResponse(gen(), content_type='text/event-stream; charset=utf-8')
+    resp['Cache-Control'] = 'no-cache'
+    resp['X-Accel-Buffering'] = 'no'
+    return resp
+
+
+@require_POST
+@owner_only
+def api_nav_pet_tool_apply(request):
+    """桌宠确认卡片落地：目前只有 create_bookmark（加书签草稿），用户点确认才写库。"""
+    data, err = _json_body(request)
+    if err:
+        return err
+    payload, status = pet_tools.apply_pet_action(data)
+    return JsonResponse(payload, status=status)
 
 
 @require_POST
@@ -243,7 +413,7 @@ def api_nav_pet_quick(request):
     if action == 'stats':
         total = sites.count()
         cats = sites.values('category').distinct().count()
-        top = list(sites.order_by('-click_count', 'name')[:3])
+        top = list(_pet_rank(sites)[:3])
         reply = f'导航里目前收了 {total} 个站点，共 {cats} 个大类。'
         if top and top[0].click_count:
             reply += '\n点得最多的是：' + '、'.join(s.name for s in top if s.click_count) + '。'
@@ -253,10 +423,10 @@ def api_nav_pet_quick(request):
         q = str(data.get('query') or '').strip()[:50]
         if not q:
             return JsonResponse({'status': 'error', 'message': '要搜什么？给我个关键词'}, status=400)
-        qs = list(sites.filter(
+        qs = list(_pet_rank(sites.filter(
             Q(name__icontains=q) | Q(url__icontains=q) | Q(description__icontains=q) |
             Q(category__icontains=q) | Q(subcat__icontains=q)
-        ).order_by('-click_count', 'name')[:6])
+        ))[:6])
         if not qs:
             return JsonResponse({'status': 'ok', 'reply': f'没找到和「{q}」相关的站点，要不要换个词？',
                                  'links': []})

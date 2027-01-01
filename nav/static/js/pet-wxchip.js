@@ -2,6 +2,24 @@
    天气气泡 / 天气卡片 / 预警巡检 / 导航推荐 / 每日英语留在 pet-weather.js，用到时才按需拉取。 */
 (function () {
     'use strict';
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
     const PET_AI_URLS = (() => { try { return JSON.parse(document.getElementById('navPetAiUrls').textContent) || {}; } catch (e) { return {}; } })();
 
     // 天气实况走本服务端代理（气象局优先、Open-Meteo 兜底、缓存 10 分钟），前端不直连上游。
@@ -57,7 +75,7 @@
                 const rawTemp = petGeoNum(wx.temp);
                 if (!isFinite(rawTemp) || rawTemp < -60 || rawTemp > 60) throw new Error('bad temp');
                 const text = wx.text || PET_WX_TEXT[wx.code] || '未知天象';
-                const place = placeLabel || wx.place || city || '当前位置';
+                const place = placeLabel || wx.place || city || T('petwx.current_location', {}, '当前位置');
                 const temp = Math.round(rawTemp);
                 const feels = (typeof wx.feels === 'number') ? Math.round(wx.feels) : NaN;
                 const windKmh = (typeof wx.windKmh === 'number') ? Math.round(wx.windKmh) : NaN;
@@ -153,7 +171,7 @@
         return petFetchJson(PET_AI_URLS.ipGeo, 8000).then(function (res) {
             const p = res && res.place;
             if (!res || res.status !== 'ok' || !petGeoValid(p)) throw new Error('ip geo invalid');
-            const name = String(p.name || p.region || '').trim() || '本地';
+            const name = String(p.name || p.region || '').trim() || T('petwx.local', {}, '本地');
             petGeoSave(name, p.lat, p.lon, 'ip');
             return {lat: p.lat, lon: p.lon, name: name, region: p.region || '', source: p.source || 'ip'};
         });
@@ -225,7 +243,7 @@
             btn.type = 'button';
             btn.id = 'navWxChip';
             btn.className = 'nav-wx-chip is-hidden';
-            btn.setAttribute('aria-label', '查看天气卡片');
+            btn.setAttribute('aria-label', T('petwx.chip_aria', {}, '查看天气卡片'));
             btn.addEventListener('click', function() {
                 if (window.NavPetWeather && window.NavPetWeather.petWeatherCardOpen) { window.NavPetWeather.petWeatherCardOpen(); return; }
                 if (typeof window.navLoadPetWeather === 'function') window.navLoadPetWeather(function() {
@@ -247,7 +265,7 @@
         const placeShort = placeFull.split(/[·→]/)[0].slice(0, 6);
         const alarms = petWxChipAlarmList(snap, key);
         const alarmLead = alarms.length
-            ? (String((alarms[0].type || '') + (alarms[0].level || '')) || '气象') + '预警' : '';
+            ? (String((alarms[0].type || '') + (alarms[0].level || '')) || T('petwx.alarm_default', {}, '气象')) + T('petwx.alarm_suffix', {}, '预警') : '';
         const stale = (Date.now() - (snap.t || 0)) >= PET_WX_FRESH_MS;
         const sig = [kind, temp, placeShort, alarms.length ? alarmLead : ''].join('|');
         if (btn.dataset.sig !== sig) {   // 内容没变不重写 innerHTML,留住按钮焦点
@@ -258,8 +276,8 @@
             btn.dataset.sig = sig;
         }
         const tip = placeFull + ' · ' + (snap.text || '') + ' ' + temp + '°'
-            + (alarms.length ? ' · ' + alarmLead + (alarms.length > 1 ? '等 ' + alarms.length + ' 条' : '') : '')
-            + (stale ? ' · 非实时(缓存)' : '') + ' · 点击查看天气卡片';
+            + (alarms.length ? ' · ' + alarmLead + (alarms.length > 1 ? T('petwx.alarm_more', { n: alarms.length }, '等 {n} 条') : '') : '')
+            + (stale ? T('petwx.stale', {}, ' · 非实时(缓存)') : '') + T('petwx.chip_tip_action', {}, ' · 点击查看天气卡片');
         btn.title = tip;
         btn.setAttribute('aria-label', tip);
         btn.classList.toggle('is-stale', stale);
@@ -299,6 +317,19 @@
             clearTimeout(petWxChipFitT);
             petWxChipFitT = setTimeout(petWxChipFit, 120);
         });
+        // 搜索行/主区宽度变化(打开目录抽屉、切换页面宽度档、横竖屏旋转)也重新量可用空间，
+        // 不再只依赖 1099.98px 一条断点决定显隐
+        if (window.ResizeObserver) {
+            var fitRoT = 0;
+            var fitRo = new ResizeObserver(function() {
+                clearTimeout(fitRoT);
+                fitRoT = setTimeout(petWxChipFit, 60);
+            });
+            var wrapEl = form.closest('.nav-search-wrap');
+            var mainEl = form.closest('.nav-main');
+            if (wrapEl) fitRo.observe(wrapEl);
+            if (mainEl) fitRo.observe(mainEl);
+        }
         document.addEventListener('visibilitychange', function() {
             if (!document.hidden) petWxChipCheck();
         });
@@ -322,8 +353,8 @@
         window.navCmdPal.registerCommand({
             id: 'pet-weather',
             icon: 'fa-cloud-sun',
-            title: '查看天气',
-            hint: '桌宠',
+            title: T('petwx.cmd_title', {}, '查看天气'),
+            hint: T('petwx.cmd_hint', {}, '桌宠'),
             when: function () { return window.navPetWanted ? window.navPetWanted() : window.navStorageGet('navPetOn') !== '0'; },
             run: function () {   // 天气模块按需加载：脚本到位后再开卡片
                 window.navLoadPetWeather(function() {

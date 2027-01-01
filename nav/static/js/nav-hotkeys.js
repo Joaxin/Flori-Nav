@@ -21,18 +21,18 @@
 
     // 设置页里的顺序与文案(顺序即展示顺序)
     var ITEMS = [
-        { id: 'command', name: '命令面板', desc: '任意位置唤起：直接搜站点或跑常用命令' },
-        { id: 'focusSearch', name: '聚焦搜索框', desc: '光标不在输入框时，一按跳到顶部搜索框' },
-        { id: 'searchTriple', name: '搜索框一键三开', desc: '在搜索框里按：前三个引擎各开一页横向比较' },
-        { id: 'openRecent', name: '最近使用直达', desc: '打开「最近使用」里第 N 个站；Firefox 也认 Ctrl+1…9' },
-        { id: 'catJump', name: '数字跳分类', desc: '跳到目录第 N 个大类，接着可按字母选卡' },
-        { id: 'cardPick', name: '字母选卡', desc: '选中当前大类第 N 张卡，回车打开' }
+        { id: 'command', name: 'shortcuts.command-palette', desc: 'shortcuts.open-from-anywhere-to-', nameZh: '命令面板', descZh: '任意位置唤起：直接搜站点或跑常用命令' },
+        { id: 'focusSearch', name: 'shortcuts.focus-search-box', desc: 'shortcuts.when-not-typing-in-a-f', nameZh: '聚焦搜索框', descZh: '光标不在输入框时，一按跳到顶部搜索框' },
+        { id: 'searchTriple', name: 'shortcuts.open-top-3-engines', desc: 'shortcuts.inside-the-search-box-', nameZh: '搜索框一键三开', descZh: '在搜索框里按：前三个引擎各开一页横向比较' },
+        { id: 'openRecent', name: 'shortcuts.recent-sites-1-9', desc: 'shortcuts.open-the-nth-site-in-r', nameZh: '最近使用直达', descZh: '打开「最近使用」里第 N 个站；Firefox 也认 Ctrl+1…9' },
+        { id: 'catJump', name: 'shortcuts.jump-to-category-1-9', desc: 'shortcuts.jump-to-the-nth-catego', nameZh: '数字跳分类', descZh: '跳到目录第 N 个大类，接着可按字母选卡' },
+        { id: 'cardPick', name: 'shortcuts.pick-a-card-by-letter', desc: 'shortcuts.highlight-the-nth-card', nameZh: '字母选卡', descZh: '选中当前大类第 N 张卡，回车打开' }
     ];
     // 只读速查:不提供开关的通用按键
     var FIXED = [
-        { keys: ['↑', '↓'], name: '上下移动', desc: '搜索结果、右键菜单、命令面板里选择条目' },
-        { keys: ['Enter'], name: '打开选中项', desc: '打开选中的站点、命令或搜索结果' },
-        { keys: ['Esc'], name: '关闭 / 退出', desc: '关闭面板、清空搜索、退出专注或整理模式、取消多选' }
+        { keys: ['↑', '↓'], name: 'shortcuts.move-up-down', desc: 'shortcuts.move-through-search-re', nameZh: '上下移动', descZh: '搜索结果、右键菜单、命令面板里选择条目' },
+        { keys: ['Enter'], name: 'shortcuts.open-selection', desc: 'shortcuts.open-the-highlighted-s', nameZh: '打开选中项', descZh: '打开选中的站点、命令或搜索结果' },
+        { keys: ['Esc'], name: 'shortcuts.close-exit', desc: 'shortcuts.close-panels-clear-sea', nameZh: '关闭 / 退出', descZh: '关闭面板、清空搜索、退出专注或整理模式、取消多选' }
     ];
 
     /* ---------- 读写状态 ---------- */
@@ -164,7 +164,24 @@
     }
 
     /* ---------- 设置 → 快捷键 页签 ---------- */
-    function T(zh) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(zh) : zh; }
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) {}
+        return i18nApply(zh, vars);
+    }
     function toast(msg) { if (typeof window.navToast === 'function') window.navToast(msg); }
 
     function fillKeys(el, list) {
@@ -186,15 +203,15 @@
     var listeningId = null;   // 正在等用户按新键的项
 
     function errText(res) {
-        if (res && res.err === 'bare') return T('单键只能配符号键；字母和数字请加上 Ctrl / Alt / Shift');
+        if (res && res.err === 'bare') return T('shortcuts.a-bare-key-must-be-a-s', null, '单键只能配符号键；字母和数字请加上 Ctrl / Alt / Shift');
         if (res && res.err === 'conflict') {
             var name = res.other || '';
             for (var i = 0; i < ITEMS.length; i++) {
-                if (ITEMS[i].id === res.other) { name = T(ITEMS[i].name); break; }
+                if (ITEMS[i].id === res.other) { name = T(ITEMS[i].name, null, ITEMS[i].nameZh); break; }
             }
-            return T('和「{name}」冲突，换一个吧').replace('{name}', name);
+            return T('shortcuts.conflicts-with-name-tr', { name: name }, '和「{name}」冲突，换一个吧');
         }
-        return T('这个按键不能用');
+        return T('shortcuts.that-key-cannot-be-use', null, '这个按键不能用');
     }
 
     function onRebindKey(e) {
@@ -215,7 +232,7 @@
         stopListening();
         renderList();
         if (res && res.ok) {
-            toast(T('已改键：{key}').replace('{key}', label(id)));
+            toast(T('shortcuts.shortcut-changed-key', { key: label(id) }, '已改键：{key}'));
         } else {
             toast(errText(res));
         }
@@ -246,10 +263,10 @@
         info.className = 'nav-hk-info';
         var nm = document.createElement('div');
         nm.className = 'nav-hk-name';
-        nm.textContent = T(it.name);
+        nm.textContent = T(it.name, null, it.nameZh);
         var ds = document.createElement('div');
         ds.className = 'nav-hk-desc';
-        ds.textContent = T(it.desc);
+        ds.textContent = T(it.desc, null, it.descZh);
         info.appendChild(nm);
         info.appendChild(ds);
 
@@ -261,9 +278,9 @@
             btn.type = 'button';
             btn.className = 'nav-hk-key nav-hk-key--btn' + (listeningId === it.id ? ' is-listening' : '');
             btn.setAttribute('data-hk-rebind', it.id);
-            btn.title = listeningId === it.id ? T('按 Esc 取消') : T('点击改键');
+            btn.title = listeningId === it.id ? T('shortcuts.press-esc-to-cancel', null, '按 Esc 取消') : T('shortcuts.click-to-rebind', null, '点击改键');
             if (listeningId === it.id) {
-                btn.textContent = T('按下新快捷键…');
+                btn.textContent = T('shortcuts.press-new-shortcut', null, '按下新快捷键…');
             } else {
                 fillKeys(btn, keys(it.id));
             }
@@ -284,7 +301,7 @@
         cb.id = 'hkSwitch-' + it.id;
         cb.setAttribute('data-hk-toggle', it.id);
         cb.checked = !state.off[it.id];     // 单项自己的开关;总开关关掉时仍保留勾选状态
-        cb.setAttribute('aria-label', T(it.name));
+        cb.setAttribute('aria-label', T(it.name, null, it.nameZh));
         cb.addEventListener('change', function () {
             setEnabled(it.id, cb.checked);
             row.classList.toggle('is-off', !enabled(it.id));
@@ -304,10 +321,10 @@
         info.className = 'nav-hk-info';
         var nm = document.createElement('div');
         nm.className = 'nav-hk-name';
-        nm.textContent = T(fx.name);
+        nm.textContent = T(fx.name, null, fx.nameZh);
         var ds = document.createElement('div');
         ds.className = 'nav-hk-desc';
-        ds.textContent = T(fx.desc);
+        ds.textContent = T(fx.desc, null, fx.descZh);
         info.appendChild(nm);
         info.appendChild(ds);
         var ctrl = document.createElement('div');
@@ -351,7 +368,7 @@
                 reset();
                 if (master) master.checked = true;
                 renderList();
-                toast(T('已恢复默认快捷键'));
+                toast(T('shortcuts.shortcuts-reset-to-def', null, '已恢复默认快捷键'));
             });
         }
         renderList();

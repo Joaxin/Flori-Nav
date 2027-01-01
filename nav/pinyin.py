@@ -1,4 +1,4 @@
-"""中文名称拼音首字母辅助：渲染卡片时写入 data-initial。
+"""中文名称拼音辅助：渲染卡片时写入 data-initial（首字母）与 data-pinyin（全拼）。
 CJK 基本区查预生成文本表（避免 pypinyin import 拖慢首屏），表缺失或生僻字回退 pypinyin。
 """
 
@@ -8,6 +8,19 @@ from pathlib import Path
 _CJK_START = 0x4E00
 _CJK_END = 0x9FFF
 _TABLE = None
+_FULL_TABLE = None
+
+
+def _load_full_table():
+    global _FULL_TABLE
+    if _FULL_TABLE is None:
+        try:
+            text = Path(__file__).with_name('pinyin_full.txt').read_text(encoding='utf-8').strip()
+            tokens = text.split(' ')
+        except OSError:
+            tokens = []
+        _FULL_TABLE = tokens if len(tokens) == (_CJK_END - _CJK_START + 1) else []
+    return _FULL_TABLE
 
 
 def _load_table():
@@ -68,4 +81,39 @@ def name_initial(name: str) -> str:
             out.append(ch)
         elif '\u4e00' <= ch <= '\u9fff':
             out.append(_initial_for_char(ch))
+    return ''.join(out)
+
+
+@lru_cache(maxsize=4096)
+def _full_for_char(ch: str) -> str:
+    """返回单个汉字的小写全拼（无声调）;无法解析时返回空串。"""
+    code = ord(ch)
+    if _CJK_START <= code <= _CJK_END:
+        table = _load_full_table()
+        if table:
+            token = table[code - _CJK_START]
+            return '' if token == '.' else token
+    lazy = _lazy_pinyin()
+    if lazy is None:
+        return ''
+    try:
+        from pypinyin import Style
+        py = lazy(ch, style=Style.NORMAL, errors='ignore')
+    except Exception:
+        return ''
+    if not py or not py[0]:
+        return ''
+    token = str(py[0]).lower()
+    return ''.join(c for c in token if c.isascii() and c.isalnum())
+
+
+@lru_cache(maxsize=10000)
+def name_pinyin(name: str) -> str:
+    """把站点名称转成可检索的全拼串:拉丁/数字保留,汉字取全拼,其余符号忽略。"""
+    out = []
+    for ch in str(name or '').lower():
+        if ch.isascii() and ch.isalnum():
+            out.append(ch)
+        elif '\u4e00' <= ch <= '\u9fff':
+            out.append(_full_for_char(ch))
     return ''.join(out)

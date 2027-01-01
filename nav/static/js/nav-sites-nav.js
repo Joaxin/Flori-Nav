@@ -3,7 +3,24 @@
 jQuery(function ($) {
     'use strict';
     const B = window.NavSitesBridge || {};
-    const T = function (zh) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(zh) : zh; };
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) {}
+        return i18nApply(zh, vars);
+    }
     const navResizeHooks = B.resizeHooks || [];
     const navCatNavRefreshHooks = B.catNavRefreshHooks || [];
     function tocCloseDrawer() { if (B.tocCloseDrawer) return B.tocCloseDrawer(); }
@@ -14,7 +31,6 @@ jQuery(function ($) {
         if (!MENU) return;
         const KEY = 'navQuickSecCollapsed';
         const DEFAULT_COLLAPSED = [];
-        const T = function (zh) { return (window.NavI18n && NavI18n.t) ? NavI18n.t(zh) : zh; };
         function readSet() {
             try {
                 const raw = window.navStorageGet(KEY);
@@ -30,7 +46,7 @@ jQuery(function ($) {
             b.type = 'button';
             b.className = cls;
             b.innerHTML = '<span></span><i class="fas fa-chevron-down"></i>';
-            b.firstChild.textContent = T(text);
+            b.firstChild.textContent = text;
             return b;
         }
         function bindFold(host, head, key) {
@@ -134,7 +150,7 @@ jQuery(function ($) {
             const chips = queryChips();
             // 2026-11-23:分类条只服务窄屏。桌面上它和吸顶 #navGroupTabs 会并排出现,
             // 分类标题上方因此叠了两条一模一样的分类名;单分类时两套都没有导航价值。
-            const narrow = window.matchMedia('(max-width: 991.98px)').matches;
+            const narrow = window.matchMedia('(max-width: 1023.98px)').matches;
             const visible = chips.filter(function(el) { return el.getClientRects().length > 0; });
             if (!narrow || visible.length < 2) { $strip.addClass('d-none'); return; }
             $strip.removeClass('d-none');
@@ -229,7 +245,7 @@ jQuery(function ($) {
         navSpyDependentSync.push(syncFromSpy);
         // 2026-11-23:只在桌面且可见分组 ≥2 时露出;窄屏由分类条负责,避免两套分类名叠加
         function refresh() {
-            const wide = window.matchMedia('(min-width: 992px)').matches;
+            const wide = window.matchMedia('(min-width: 1024px)').matches;
             const visible = $allTabs.filter(function() { return this.getClientRects().length > 0; });
             if (!wide || visible.length < 2) { $tabs.addClass('d-none'); return; }
             $tabs.removeClass('d-none');
@@ -371,7 +387,7 @@ jQuery(function ($) {
             }
             navScrollToAnchor(target);
             // 窄屏抽屉开着时,点胶囊定位后复用既有关闭钩子收起;桌面推开式不动
-            if (window.innerWidth < 992 && $('.nav-hub').hasClass('toc-open')) tocCloseDrawer();
+            if (window.innerWidth < 1024 && $('.nav-hub').hasClass('toc-open')) tocCloseDrawer();
         });
         syncFromSpy();
         navSpyDependentSync.push(syncFromSpy);
@@ -622,8 +638,8 @@ jQuery(function ($) {
             const hub = document.querySelector('.nav-hub');
             const main = document.querySelector('.nav-main');
             let closingPush = false;
-            // ≥992 是推开式抽屉，点目录不收起，免得打断连续浏览（与 nav-sites.js 里的收起条件一致）。
-            if (window.innerWidth < 992 && typeof bridge.tocCloseDrawer === 'function') {
+            // ≥1024 是推开式抽屉，点目录不收起，免得打断连续浏览（与 nav-sites.js 里的收起条件一致）。
+            if (window.innerWidth < 1024 && typeof bridge.tocCloseDrawer === 'function') {
                 closingPush = !!(hub && main && hub.classList.contains('toc-drawer') && hub.classList.contains('toc-open'));
                 bridge.tocCloseDrawer();
             }
@@ -755,9 +771,9 @@ jQuery(function ($) {
             try {
             const n = selCount();
             const $label = $bar.find('b.small');
-            setTextIfChanged($label, T('已选 {n} 项').replace('{n}', String(n)));
+            setTextIfChanged($label, T('tip.n-selected', { n: n }, '已选 {n} 项'));
             const $all = $bar.find('#navMsGoAll');
-            setTextIfChanged($all, T('全选当前可见') + T('（{n} 项）').replace('{n}', String(visibleCount())));
+            setTextIfChanged($all, T('tip.select-all-visible', null, '全选当前可见') + T('tip.n', { n: visibleCount() }, '（{n} 项）'));
             const disabled = n === 0;
             ACTION_BTNS.forEach(function (sel) {
                 const $b = $bar.find(sel);
@@ -781,9 +797,9 @@ jQuery(function ($) {
             e.preventDefault();
             e.stopPropagation();
             window.navConfirm({
-                title: '一次选中 ' + n + ' 个站点？',
-                body: '当前可见结果共 ' + n + ' 个站点,全选后可批量打开 / 收藏 / 分类 / 删除。',
-                confirmLabel: '全选',
+                title: T('tip.select-n-sites-at-once', { n: n }, '一次选中 {n} 个站点？'),
+                body: T('nav.bulk-select-body', { n: n }, '当前可见结果共 {n} 个站点,全选后可批量打开 / 收藏 / 分类 / 删除。'),
+                confirmLabel: T('tip.select-all', null, '全选'),
                 onOk: function () { programmaticAll = true; $all.click(); }
             });
         }, true);
@@ -798,7 +814,7 @@ jQuery(function ($) {
             const on = document.body.classList.contains('bulk-mode');
             btn.classList.toggle('active', on);
             btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-            btn.setAttribute('aria-label', on ? '退出多选模式' : '批量选择');
+            btn.setAttribute('aria-label', on ? T('tip.exit-multi-select', null, '退出多选模式') : T('tip.multi-select-2', null, '批量选择'));
         }
         if (window.MutationObserver) {
             new MutationObserver(syncToggle).observe(document.body,
@@ -815,14 +831,14 @@ jQuery(function ($) {
             // 访客内联工具条:按钮文案与多选状态保持一致(靠右布局归 CSS)
             toggleLabel: function (btn, active) {
                 if (!btn) return;
-                btn.textContent = active ? '退出多选' : '多选';
+                btn.textContent = active ? T('tip.exit-multi-select-2', null, '退出多选') : T('menu.select', null, '多选');
                 btn.classList.toggle('active', !!active);
             },
             confirmBulkSelect: function (n) {
                 return window.navConfirm({
-                    title: '一次选中 ' + n + ' 个站点？',
-                    body: '全选后可批量打开 / 收藏 / 分类 / 删除。',
-                    confirmLabel: '全选'
+                    title: T('tip.select-n-sites-at-once', { n: n }, '一次选中 {n} 个站点？'),
+                    body: T('nav.bulk-select-body-short', null, '全选后可批量打开 / 收藏 / 分类 / 删除。'),
+                    confirmLabel: T('tip.select-all', null, '全选')
                 });
             }
         });

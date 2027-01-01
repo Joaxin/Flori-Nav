@@ -2,6 +2,7 @@
 合并自原 tests_nav_shell / i18n。
 """
 
+import re
 import pathlib
 
 from django.conf import settings
@@ -628,15 +629,16 @@ class NavUiModeTests(TestCase):
         html = cached_owner_page_html()
         # 快捷下拉
         self.assertIn('id="navQuickSettingsMenu"', html)
-        # 2026-11-24:明暗三档(自动/浅/深)压成一档「跟随系统」——深色需求交给「极光」皮肤
-        # (aurora 是唯一常驻深色;ink 是宣纸米白,study 只在 dark 下才转深)。
-        # 老值 dark/light 迁移到对应皮肤再记 auto(迁移脚本必须早于首帧 apply)。
-        self.assertIn('id="setColorModeAuto"', html)
-        self.assertIn('跟随系统明暗', html)
-        self.assertNotIn('data-nav-color-mode="light"', html)
-        self.assertNotIn('data-nav-color-mode="dark"', html)
-        self.assertIn("localStorage.setItem('navTheme', 'aurora')", html)
-        self.assertIn("return v === 'manual' ? 'manual' : 'auto'", html)
+        # 2026-12-30:恢复独立三档「自动 / 浅色 / 深色」(data-nav-color-mode);
+        # 极光等常驻深色皮肤只用深色——三按钮置灰并给提示,不再把 dark 偷渡成 aurora 皮肤。
+        self.assertNotIn('id="setColorModeAuto"', html)
+        self.assertIn('data-nav-color-mode="auto"', html)
+        self.assertIn('data-nav-color-mode="light"', html)
+        self.assertIn('data-nav-color-mode="dark"', html)
+        self.assertIn('id="navColorModeHint"', html)
+        self.assertIn('极光皮肤仅提供深色，明暗切换已锁定', html)
+        self.assertNotIn("localStorage.setItem('navTheme', 'aurora')", html)
+        self.assertIn("return v === 'manual' ? 'light' : 'auto'", html)
         self.assertIn('id="navQuickLayoutGroup"', html)
         self.assertIn('id="navQuickUiModeGroup"', html)
         # 全部设置入口 -> 抽屉
@@ -652,15 +654,15 @@ class NavUiModeTests(TestCase):
         self.assertNotIn('id="setTabWall"', html)  # 壁纸并入「外观」页签(2026-11-18)
         # 2026-11-18 重组契约:壁纸/卡片布局/图标本地化 各归其 tab
         view_seg = html.split('id="setTabView"', 1)[1].split('id="setTabContent"', 1)[0]
-        self.assertIn('nav-set-h">壁纸', view_seg)
-        self.assertIn('nav-set-h">主题皮肤', view_seg)
+        self.assertRegex(view_seg, r'nav-set-h"[^>]*>壁纸')
+        self.assertRegex(view_seg, r'nav-set-h"[^>]*>主题皮肤')
         self.assertNotIn('id="navLayoutGroup"', view_seg)          # 卡片布局迁去「布局」
         content_seg = html.split('id="setTabContent"', 1)[1].split('id="setTabSort"', 1)[0]
         self.assertIn('id="navLayoutGroup"', content_seg)
-        self.assertNotIn('nav-set-h">壁纸', content_seg)          # 壁纸不再在布局页
+        self.assertNotRegex(content_seg, r'nav-set-h"[^>]*>壁纸')          # 壁纸不再在布局页
         sort_seg = html.split('id="setTabSort"', 1)[1]
         self.assertIn('id="navFavLocalBtn"', sort_seg)             # 图标本地化归「维护」
-        self.assertIn('nav-set-h">图标资产', sort_seg)
+        self.assertRegex(sort_seg, r'nav-set-h"[^>]*>图标资产')
         self.assertIn('id="navWallMaskR"', html)
         self.assertIn('id="catOrderList"', html)
         # 抽屉靠 .offcanvas-body 自己滚,原来内层的 58vh 双滚动已去掉
@@ -746,9 +748,13 @@ class NavHotkeySettingsTests(TestCase):
         self.assertEqual(16, html.count('class="nav-set-h"'))
 
     def test_i18n_entries(self):
+        from .tests_nav_i18n_cleanup import _key_entries
         i18n = static_text('js/nav-i18n.js')
-        for frag in ("'快捷键': 'Shortcuts'", "'启用键盘快捷键'", "'恢复默认快捷键'", "'已改键：{key}'"):
-            self.assertIn(frag, i18n, frag)
+        zh_pairs = {zh: en for _k, zh, en in _key_entries(i18n)}
+        self.assertEqual(zh_pairs.get('快捷键'), 'Shortcuts')
+        for zh in ('启用键盘快捷键', '恢复默认快捷键', '已改键：{key}'):
+            self.assertIn(zh, zh_pairs, '词条缺少中文默认: ' + zh)
+            self.assertTrue(zh_pairs[zh].strip(), '词条缺少英文译文: ' + zh)
 
 
 class NavLayoutDepSettingsTests(TestCase):
@@ -933,7 +939,7 @@ class NavMaintenanceTests(TestCase):
         html = cached_owner_page_html()
         css = static_text('css/nav-sites.css')
         self.assertIn('id="navHealthTabBtn"', html)
-        self.assertIn('<i class="fas fa-stethoscope me-1"></i>保养', html)
+        self.assertIn('<i class="fas fa-stethoscope me-1"></i><span data-i18n="tip.maintenance">', html)
         self.assertNotIn('🩺 健康总览', html)
         for frag in ('data-created=', 'data-cat='):
             self.assertIn(frag, html, frag)
@@ -1109,54 +1115,8 @@ class NavStaticVersionTests(SimpleTestCase):
                     missing.append('%s -> %s' % (os.path.relpath(path, os.path.dirname(os.path.dirname(__file__))), ref))
         self.assertEqual([], missing, '这些静态引用漏了 ?v=,浏览器会一直吃旧缓存:\n' + '\n'.join(missing))
 
-    def test_static_version_is_used_on_the_three_entry_scripts(self):
-        """最容易忘的四个入口显式点名:漏了它们,整页交互全用旧代码。"""
-        # 注意:断言字符串里有 `{%` / `%}`,不能用 `%` 或 `.format()` 拼接(会把 `%}` 当格式符)
-        with open(os.path.join(self.TEMPLATES, 'nav_sites.html'), encoding='utf-8') as fh:
-            text = fh.read()
-        for ref in ('css/nav-sites.css', 'js/nav-sites.js', 'js/stars-filter.js'):
-            self.assertIn("{% static '" + ref + "' %}?v={{ static_version }}", text, ref)
-        # pet.js 2026-12-05 起改为按需注入:名字列表顺序即加载顺序,URL 由 base + v 拼,
-        # 版本串仍然带着(否则换版后旧桌宠代码会被浏览器缓存住)。
-        self.assertIn("['calendar-converter', 'china-cities', 'pet-core', 'pet-wxchip', 'pet']", text)
-        self.assertIn("names[i] + '.js' + v", text)
-        self.assertIn("?v={{ static_version }}", text)
-
-    def test_vercel_sets_immutable_cache_on_static(self):
-        """静态资源靠 `?v=` 换号,所以可以长缓存:复访直接读本地,不再发 61 个请求。
-        换了文件名却不换 v 的场景不存在(static_version 取 nav/static 最新 mtime)。"""
-        import json
-        with open(os.path.join(settings.BASE_DIR, 'vercel.json'), encoding='utf-8') as fh:
-            cfg = json.load(fh)
-        rules = {h['source']: h['headers'] for h in cfg.get('headers', [])}
-        self.assertIn('/static/(.*)', rules)
-        cache = [h for h in rules['/static/(.*)'] if h['key'] == 'Cache-Control']
-        self.assertTrue(cache, '静态资源缺 Cache-Control')
-        self.assertIn('immutable', cache[0]['value'])
-        self.assertIn('max-age=31536000', cache[0]['value'])
-
-    def test_vercel_builds_tailwind_before_collectstatic(self):
-        """产物是提交进仓库的,但改了模板忘了重编译时,新加的原子类在页面上就没有样式。
-
-        2026-12-05: 把编译放进 Vercel 构建阶段兜住这件事。顺序不能反 ——
-        先 build:css 再 collectstatic,collectstatic 才会收进新产物。
-        """
-        import json
-        with open(os.path.join(settings.BASE_DIR, 'vercel.json'), encoding='utf-8') as fh:
-            cfg = json.load(fh)
-        self.assertEqual('bash scripts/vercel_build.sh', cfg.get('buildCommand'))
-
-        path = os.path.join(settings.BASE_DIR, 'scripts', 'vercel_build.sh')
-        self.assertTrue(os.path.exists(path), '构建脚本不存在')
-        with open(path, encoding='utf-8') as fh:
-            script = fh.read()
-        self.assertIn('run build:css', script)
-        self.assertIn('install --frozen-lockfile', script)
-        self.assertLess(
-            script.index('run build:css'),
-            script.index('collectstatic'),
-            'build:css 必须排在 collectstatic 之前',
-        )
+    # 入口脚本版本参数、vercel.json 缓存语义、构建脚本阶段顺序等行为契约,
+    # 已迁移到 nav/tests_nav_static_behavior.py(按渲染结果 / 配置结构 / 命令阶段校验)。
 
 
 class NavSettingsLayoutCssTests(SimpleTestCase):
@@ -1236,7 +1196,7 @@ class NavI18nTests(TestCase):
         self.assertIn('id="navLangGroup"', html)
         self.assertIn('data-nav-lang="zh"', html)
         self.assertIn('data-nav-lang="en"', html)
-        self.assertIn('class="nav-set-h">语言', html)
+        self.assertRegex(html, r'class="nav-set-h"[^>]*>语言')
 
     def test_query_param_previews_english(self):
         html = self.client.get(reverse('nav_sites') + '?lang=en').content.decode('utf-8')
@@ -1264,8 +1224,11 @@ class NavI18nTests(TestCase):
             self.assertIn(key, text, 'nav-i18n.js 缺少核心词条: ' + key)
 
     def test_language_script_is_included(self):
+        """中文页面不下载 78KB 词典；仅 en 页面下发 nav-i18n.js（2026-12-31 首屏瘦身）。"""
         html = cached_owner_page_html()
-        self.assertIn('js/nav-i18n.js', html)
+        self.assertNotIn('js/nav-i18n.js', html)
+        en_html = self.client.get(reverse('nav_sites') + '?lang=en').content.decode('utf-8')
+        self.assertIn('js/nav-i18n.js', en_html)
 
     def test_guest_bulk_dynamic_copy_uses_dictionary(self):
         """访客批量条(本机导入区 + 动态弹层)不许再硬编码中文:词条在表里,按钮走 T()。"""
@@ -1295,8 +1258,8 @@ class WallPaletteButtonFeedbackTests(SimpleTestCase):
     def test_manual_extract_force_feedback(self):
         js = _theme_js()
         body = slice_between(js, 'function navExtractAndStore(force) {', '// 遮罩浓度/模糊度/壁纸预览同步')
-        self.assertIn("if (force && typeof window.navToast === 'function') window.navToast('还没有壁纸，先设置壁纸再取色');", body)
-        self.assertIn("if (force && typeof window.navToast === 'function') window.navToast('这张壁纸取不到颜色，换一张试试');", body)
+        self.assertIn("window.navToast(T('theme.no-wallpaper', null, '还没有壁纸，先设置壁纸再取色'))", body)
+        self.assertIn("window.navToast(T('theme.wall-no-color', null, '这张壁纸取不到颜色，换一张试试'))", body)
         self.assertIn('navRenderWallSwatches([]);', body)
 
 
@@ -1411,9 +1374,9 @@ class DeepAuditRegressionTests(SimpleTestCase):
         self.assertIn('function fetchTimeout(url, opts, ms)', static_text('js/nav-webdav.js'))
         self.assertIn('}, 60000)', static_text('js/nav-webdav.js'))
         find_ai = static_text('js/find-ai.js')
-        for token in ('ms || 15000', "modal.classList.contains('show')", '200000'):
+        for token in ('ms || 15000', "modal.classList.contains('show')", '50000'):
             self.assertIn(token, find_ai)
-        self.assertIn('120000', static_text('js/ai-classify.js'))
+        self.assertIn('50000', static_text('js/ai-classify.js'))
         linktest = static_text('js/linktest.js')
         for token in ('ltCurXhr.abort()', '(budgetSec + 20) * 1000'):
             self.assertIn(token, linktest)
@@ -1436,7 +1399,8 @@ class DeepAuditRegressionTests(SimpleTestCase):
         self.assertIn("e.shiftKey && window.navHotkeys && window.navHotkeys.match('searchTriple', e)",
                       static_text('js/nav-search.js'))
         nav_nav = static_text('js/nav-sites-nav.js')
-        for token in ("T('已选 {n} 项').replace('{n}', String(n))", "T('（{n} 项）').replace"):
+        for token in ("T('tip.n-selected', { n: n }, '已选 {n} 项')",
+                      "T('tip.n', { n: visibleCount() }, '（{n} 项）')"):
             self.assertIn(token, nav_nav)
         batch_src = static_text('js/batch.js')
         self.assertIn(".nav-hub [data-site-item][data-id]'", batch_src)

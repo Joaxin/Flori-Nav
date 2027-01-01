@@ -5,8 +5,23 @@
     'use strict';
 
     // 动态文案统一走词条表:切英文后卡片菜单/提示不再是中文(2026-11-26)
-    function T(zh) {
-        return (window.NavI18n && typeof window.NavI18n.t === 'function') ? window.NavI18n.t(zh) : zh;
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
     }
 
     // 主客共用同一套卡片菜单(2026-11-21):容器/定位翻边/键盘 ↑↓·Esc/长按防误触全复用。
@@ -52,11 +67,6 @@
         if (window.navToast) window.navToast(msg, action);
         else if (window.showToast) window.showToast(msg, action);
         else toast(msg);
-    }
-
-    function langEn() {
-        try { return !!(window.NavI18n && NavI18n.getLang && NavI18n.getLang() === 'en'); }
-        catch (e) { return false; }
     }
 
     function hide(returnFocus) {
@@ -123,19 +133,19 @@
     function actionItems(col) {
         var ctx = actionCtx(col);
         var out = [
-            item('open', 'fa-up-right-from-square', T('打开链接')),
-            item('edit', 'fa-pen', T('编辑')),
-            item('star', 'fa-star', T('星标')),
-            item('copy', 'fa-link', T('复制链接')),
-            item('move', 'fa-folder-open', T('移动到分类')),
-            item('hide', 'fa-eye-slash', T('隐藏该站')),
+            item('open', 'fa-up-right-from-square', T('tip.open-link', null, '打开链接')),
+            item('edit', 'fa-pen', T('card.edit', null, '编辑')),
+            item('star', 'fa-star', T('menu.starred', null, '星标')),
+            item('copy', 'fa-link', T('tip.copy-link', null, '复制链接')),
+            item('move', 'fa-folder-open', T('card.move-to-category', null, '移动到分类')),
+            item('hide', 'fa-eye-slash', T('tip.hide-this-site', null, '隐藏该站')),
             '<hr>'
         ];
         out.push(
-            item('pin-top', 'fa-arrow-up-long', T('置顶')),
-            item('pin-bottom', 'fa-arrow-down-long', T('置底')),
-            item('up', 'fa-chevron-up', T('上移')),
-            item('down', 'fa-chevron-down', T('下移'))
+            item('pin-top', 'fa-arrow-up-long', T('card.pin', null, '置顶')),
+            item('pin-bottom', 'fa-arrow-down-long', T('tip.pin-to-bottom', null, '置底')),
+            item('up', 'fa-chevron-up', T('card.move-up', null, '上移')),
+            item('down', 'fa-chevron-down', T('card.move-down', null, '下移'))
         );
         for (var i = 0; i < registeredActions.length; i++) {
             var a = registeredActions[i];
@@ -144,10 +154,10 @@
             }
             var label = typeof a.label === 'function' ? a.label(ctx) : a.label;
             if (label == null || label === '') continue;
-            out.push(item('ext:' + a.id, 'fa-' + a.icon, esc(T(String(label)))));
+            out.push(item('ext:' + a.id, 'fa-' + a.icon, esc(label)));
         }
         out.push('<hr>');
-        out.push(item('del', 'fa-trash', T('删除'), 'text-danger'));
+        out.push(item('del', 'fa-trash', T('card.delete', null, '删除'), 'text-danger'));
         return out.join('');
     }
 
@@ -169,10 +179,10 @@
 
     function actionItemsFor(col) {
         if (isLocalCard(col) && col.classList.contains('site-archived')) {
-            return item('open', 'fa-up-right-from-square', T('打开链接')) +
-                item('restore', 'fa-rotate-left', T('恢复')) +
+            return item('open', 'fa-up-right-from-square', T('tip.open-link', null, '打开链接')) +
+                item('restore', 'fa-rotate-left', T('card.restore', null, '恢复')) +
                 '<hr>' +
-                item('del', 'fa-trash', T('彻底删除'), 'text-danger');
+                item('del', 'fa-trash', T('card.delete-permanent', null, '彻底删除'), 'text-danger');
         }
         return actionItems(col);
     }
@@ -207,7 +217,7 @@
         if (!text) return;
         if (navigator.clipboard && navigator.clipboard.writeText) {
             navigator.clipboard.writeText(text).then(function () {
-                toast(T('已复制链接'));
+                toast(T('tip.link-copied', null, '已复制链接'));
             }).catch(function () { legacyCopy(text); });
             return;
         }
@@ -226,7 +236,7 @@
             ok = document.execCommand('copy');
         } catch (e) { ok = false; }
         document.body.removeChild(ta);
-        toast(ok ? T('已复制链接') : T('复制失败,请手动复制'));
+        toast(ok ? T('tip.link-copied', null, '已复制链接') : T('tip.copy-failed-copy-manua', null, '复制失败,请手动复制'));
     }
 
     function moveNode(col, act) {
@@ -275,14 +285,14 @@
     function ownerHide(col) {
         if (!col) return;
         var id = Number(col.getAttribute('data-id'));
-        if (!id) { toast(T('这个站点没有可隐藏的 id')); return; }
+        if (!id) { toast(T('tip.this-site-has-no-id-av', null, '这个站点没有可隐藏的 id')); return; }
         var name = String(col.getAttribute('data-name') || '');
         var url = String(col.getAttribute('data-url') || cardUrl(col) || '');
         var cat = String(col.getAttribute('data-cat') || '');
         var clicks = Number(col.getAttribute('data-clicks') || 0) || 0;
         api('/api/nav/archive/', { id: id, on: true }).then(function (res) {
             if (!res || res.status !== 'ok') {
-                toast((res && res.message) || T('隐藏失败'));
+                toast((res && res.message) || T('tip.hide-failed', null, '隐藏失败'));
                 return;
             }
             bumpOwnerCatCount(cat, -1);
@@ -295,15 +305,13 @@
             }
             try { window.navApplyFilter && window.navApplyFilter(); } catch (e) {}
             syncArchiveList('add', { id: id, name: name, url: url, cat: cat, clicks: clicks });
-            var hiddenMsg = langEn()
-                ? ('Hidden “' + name + '” (restore: Health basket → Maintenance → Dormant)')
-                : ('已隐藏「' + name + '」（体检篮 → 保养 → 休眠中 找回）');
-            var restoredMsg = langEn() ? ('Restored “' + name + '”') : ('已恢复「' + name + '」');
+            var hiddenMsg = T('tip.hidden-name', { name: name }, '已隐藏「{name}」（体检篮 → 保养 → 休眠中 找回）');
+            var restoredMsg = T('hs.restored-name', { name: name }, '已恢复「{name}」');
             toastAction(hiddenMsg, {
-                label: T('撤销'), ms: 8000, fn: function () {
+                label: T('tidy.undo', null, '撤销'), ms: 8000, fn: function () {
                     api('/api/nav/archive/', { id: id, on: false }).then(function (r2) {
                         if (!r2 || r2.status !== 'ok') {
-                            toast((r2 && r2.message) || T('恢复失败'));
+                            toast((r2 && r2.message) || T('tip.restore-failed', null, '恢复失败'));
                             return;
                         }
                         var ok = false;
@@ -318,10 +326,10 @@
                         syncArchiveList('remove', { id: id });
                         try { window.navApplyFilter && window.navApplyFilter(); } catch (e) {}
                         toast(restoredMsg);
-                    }).catch(function () { toast(T('恢复失败')); });
+                    }).catch(function () { toast(T('tip.restore-failed', null, '恢复失败')); });
                 }
             });
-        }).catch(function () { toast(T('隐藏失败')); });
+        }).catch(function () { toast(T('tip.hide-failed', null, '隐藏失败')); });
     }
 
     /* 访客态动作:全部只碰本机;快照覆盖表写 IDB/localStorage,星标写 localStorage。
@@ -492,11 +500,11 @@
 
     function renderCategories(col) {
         var cats = categoriesFor(col);
-        if (!cats.length) { toast(T('没有可用的分类')); return; }
+        if (!cats.length) { toast(T('card.no-category', null, '没有可用的分类')); return; }
         var cur = currentCat(col);
         var el = build();
-        var rows = ['<button type="button" role="menuitem" data-act="back"><i class="fas fa-arrow-left"></i>' + T('返回') + '</button>',
-                    '<div class="card-menu-title">' + T('移动到分类') + '</div>'];
+        var rows = ['<button type="button" role="menuitem" data-act="back"><i class="fas fa-arrow-left"></i>' + T('common.back', null, '返回') + '</button>',
+                    '<div class="card-menu-title">' + T('card.move-to-category', null, '移动到分类') + '</div>'];
         cats.forEach(function (name) {
             var same = name === cur;
             rows.push('<button type="button" role="menuitem" data-act="cat" data-cat="' + esc(name) + '" title="' + esc(name) + '">' +
@@ -551,39 +559,39 @@
 
     function ownerMove(col, cat) {
         var id = Number(col.getAttribute('data-id'));
-        if (!id) { toast(T('这个站点没有可移动的 id')); return; }
+        if (!id) { toast(T('tip.no-id-move', null, '这个站点没有可移动的 id')); return; }
         api('/api/nav/move/', { id: id, category: cat, subcat: '' }).then(function (res) {
-            if (!res || res.status !== 'ok') { toast((res && res.message) || T('移动失败')); return; }
+            if (!res || res.status !== 'ok') { toast((res && res.message) || T('tip.move-failed', null, '移动失败')); return; }
             moveCardToCategory(col, cat);
-            toast(T('已移动到 {cat}').replace('{cat}', cat));
-        }).catch(function () { toast(T('移动失败')); });
+            toast(T('tip.moved-to-cat', { cat: cat }, '已移动到 {cat}'));
+        }).catch(function () { toast(T('tip.move-failed', null, '移动失败')); });
     }
 
     function guestMove(col, cat) {
         var key = String(col.getAttribute('data-orig-url') || col.getAttribute('data-url') || '');
         var L = window.navGuestLocal;
-        if (!key || !L) { toast(T('访客本机数据未就绪')); return; }
+        if (!key || !L) { toast(T('tip.guest-local-not-ready', null, '访客本机数据未就绪')); return; }
         if (isLocalCard(col)) {
-            if (typeof L.setSiteCategory !== 'function') { toast(T('访客本机数据未就绪')); return; }
+            if (typeof L.setSiteCategory !== 'function') { toast(T('tip.guest-local-not-ready', null, '访客本机数据未就绪')); return; }
             Promise.resolve(L.setSiteCategory(key, cat, '')).then(function (res) {
-                toast(res && res.ok ? T('已移动到 {cat}').replace('{cat}', cat) : ((res && res.message) || T('移动失败')));
+                toast(res && res.ok ? T('tip.moved-to-cat', { cat: cat }, '已移动到 {cat}') : ((res && res.message) || T('tip.move-failed', null, '移动失败')));
             });
             return;
         }
-        if (typeof L.updateSnapshot !== 'function') { toast(T('访客本机数据未就绪')); return; }
+        if (typeof L.updateSnapshot !== 'function') { toast(T('tip.guest-local-not-ready', null, '访客本机数据未就绪')); return; }
         Promise.resolve(L.updateSnapshot(key, { category: cat, subcat: '' })).then(function (res) {
-            if (!res || !res.ok) { toast((res && res.message) || T('移动失败')); return; }
+            if (!res || !res.ok) { toast((res && res.message) || T('tip.move-failed', null, '移动失败')); return; }
             moveCardToCategory(col, cat);
             if (window.navGuestSnapshot && typeof window.navGuestSnapshot.applyOrder === 'function') {
                 window.navGuestSnapshot.applyOrder();
             }
-            toast(T('已移动到 {cat}').replace('{cat}', cat));
+            toast(T('tip.moved-to-cat', { cat: cat }, '已移动到 {cat}'));
         });
     }
 
     function moveToCategory(col, cat) {
         if (!col || !cat) return;
-        if (cat === currentCat(col)) { toast(T('已经在该分类')); return; }
+        if (cat === currentCat(col)) { toast(T('tip.already-in-category', null, '已经在该分类')); return; }
         if (GUEST) guestMove(col, cat); else ownerMove(col, cat);
     }
 

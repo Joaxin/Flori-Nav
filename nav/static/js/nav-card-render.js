@@ -1,8 +1,8 @@
 /* 站点卡片渲染契约（2026-12-19 统一入口）
    - 服务端首屏：templates/nav/components/_nav_site_card.html 按同一 DOM 契约输出 SSR 卡片。
    - 客户端动态卡（访客本机书签 / 快照覆盖重建 / 子页按钮同步）全部走这里，不再各拼一套。
-   契约：.site-card-box > a.site-card（含 .site-name/.site-text/.site-title/.site-meta/.site-tags/.site-url）
-        + .site-sub-btn[data-subpages] + .site-star + .site-subs/.site-alts。 */
+   契约：.site-card-box > a.site-card（含 .site-name/.site-text/.site-title/.site-meta/.site-url）
+        + .site-tags（兄弟节点）+ .site-sub-btn[data-subpages] + .site-star + .site-subs/.site-alts。 */
 (function () {
     'use strict';
 
@@ -21,16 +21,33 @@
     window.navLetterColor = letterColor;
     window.navLetterIsCjk = letterIsCjk;
 
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
     function isEn() {
         return document.documentElement.getAttribute('data-nav-lang') === 'en';
     }
     function subTitle() {
-        return isEn() ? 'View sub-pages and mirrors (does not open the main site)'
-                      : '查看子页与备用（不打开主站）';
+        return T('cr.sub_title', null, '查看子页与备用（不打开主站）');
     }
     function subLabel(subs, alts) {
-        if (subs) return isEn() ? (subs + ' subs') : ('子页 ' + subs);
-        return isEn() ? (alts + ' alt') : ('备用 ' + alts);
+        if (subs) return T('cr.subs_n', { n: subs }, '子页 {n}');
+        return T('cr.alts_n', { n: alts }, '备用 {n}');
     }
     function countLinks(col, counts) {
         var subs = counts && counts.subs != null ? Number(counts.subs)
@@ -107,42 +124,36 @@
         syncSubActions(col, { subs: (children || []).length, alts: (alternates || []).length });
     }
 
-    // 重建卡片标签行：子页/备用胶囊 + 标签 chip（与 SSR .site-tags 结构一致）。
+    // 重建卡片标签行：只放标签 chip（与 SSR .site-tags 结构一致）。
+    // 标签行是 <a class="site-card"> 的兄弟节点（挂在 .site-card-box 下），不嵌进 <a>；
+    // 子页/备用入口同样是兄弟原生按钮 .site-sub-btn，由 syncSubActions 维护，
+    // <a> 内不放 button / role=button / tabindex 胶囊（非法 HTML）。
     function rebuildTags(col, tags, counts) {
         if (!col) return;
         var old = col.querySelector('.site-tags');
         if (old) old.remove();
         var c = countLinks(col, counts);
         tags = tags || [];
-        if (!tags.length && !c.subs && !c.alts) {
-            syncSubActions(col, c);
-            return;
+        if (tags.length) {
+            var row = document.createElement('div');
+            row.className = 'site-tags';
+            tags.forEach(function (t) {
+                var chip = document.createElement('span');
+                chip.className = 'site-tagchip';
+                chip.setAttribute('data-tag', t);
+                chip.title = T('cr.tag_filter_tip', null, '点击按此标签筛选');
+                chip.textContent = t;
+                row.appendChild(chip);
+            });
+            var box = col.querySelector('.site-card-box');
+            var link = col.querySelector('a.site-card');
+            if (box) {
+                if (link && link.parentNode === box) box.insertBefore(row, link.nextSibling);
+                else box.appendChild(row);
+            } else {
+                col.appendChild(row);
+            }
         }
-        var row = document.createElement('div');
-        row.className = 'site-tags';
-        function pill(n, kind) {
-            var el = document.createElement('span');
-            el.className = 'badge site-tag site-tag--link';
-            el.setAttribute('data-subpages', '1');
-            el.setAttribute('role', 'button');
-            el.tabIndex = 0;
-            el.title = subTitle();
-            el.textContent = subLabel(kind === 'sub' ? n : 0, kind === 'alt' ? n : 0);
-            row.appendChild(el);
-        }
-        if (c.subs) pill(c.subs, 'sub');
-        if (c.alts) pill(c.alts, 'alt');
-        tags.forEach(function (t) {
-            var chip = document.createElement('span');
-            chip.className = 'site-tagchip';
-            chip.setAttribute('data-tag', t);
-            chip.title = '点击按此标签筛选';
-            chip.textContent = t;
-            row.appendChild(chip);
-        });
-        var urlEl = col.querySelector('a.site-card .site-url');
-        if (urlEl && urlEl.parentNode) urlEl.parentNode.insertBefore(row, urlEl);
-        else col.appendChild(row);
         syncSubActions(col, c);
     }
 
@@ -254,7 +265,7 @@
         star.type = 'button';
         star.className = 'site-star';
         star.setAttribute('data-url', it.url);
-        star.setAttribute('aria-label', '加入常用收藏');
+        star.setAttribute('aria-label', T('nav.favorite_tool', null, '加入常用收藏'));
         var starIcon = document.createElement('i');
         starIcon.className = 'far fa-star';
         star.appendChild(starIcon);
@@ -273,13 +284,13 @@
             return b;
         }
         if (archivedView) {
-            actBtn('ng-edit', '恢复到主列表', 'fas fa-rotate-left', function () { if (ctx.onRestore) ctx.onRestore(); });
-            actBtn('ng-del', '彻底删除', 'fas fa-times', function () { if (ctx.onDelete) ctx.onDelete(); });
+            actBtn('ng-edit', T('cr.restore_main', null, '恢复到主列表'), 'fas fa-rotate-left', function () { if (ctx.onRestore) ctx.onRestore(); });
+            actBtn('ng-del', T('card.delete-permanent', null, '彻底删除'), 'fas fa-times', function () { if (ctx.onDelete) ctx.onDelete(); });
         } else {
             var pinCls = 'ng-pin' + (it.pinned ? ' on' : '');
-            actBtn(pinCls, it.pinned ? '取消置顶' : '置顶', 'fas fa-arrow-up-long', function () { if (ctx.onTogglePin) ctx.onTogglePin(); });
-            actBtn('ng-edit', '编辑', 'fas fa-pen', function () { if (ctx.onEdit) ctx.onEdit(); });
-            actBtn('ng-del', '删除', 'fas fa-times', function () { if (ctx.onDelete) ctx.onDelete(); });
+            actBtn(pinCls, it.pinned ? T('cr.unpin', null, '取消置顶') : T('card.pin', null, '置顶'), 'fas fa-arrow-up-long', function () { if (ctx.onTogglePin) ctx.onTogglePin(); });
+            actBtn('ng-edit', T('card.edit', null, '编辑'), 'fas fa-pen', function () { if (ctx.onEdit) ctx.onEdit(); });
+            actBtn('ng-del', T('card.delete', null, '删除'), 'fas fa-times', function () { if (ctx.onDelete) ctx.onDelete(); });
         }
         box.appendChild(actions);
         col.appendChild(box);

@@ -5,6 +5,25 @@
 
     function each(list, fn) { Array.prototype.forEach.call(list, fn); }
 
+    function i18nApply(tpl, vars) {
+        if (!vars || tpl == null) return tpl;
+        return String(tpl).replace(/\{(\w+)\}/g, function (_, n) {
+            return Object.prototype.hasOwnProperty.call(vars, n) ? vars[n] : _;
+        });
+    }
+    function T(key, vars, zh) {
+        try {
+            if (window.NavI18n) {
+                var K = window.NavI18n.keyToZh;
+                if (K && Object.prototype.hasOwnProperty.call(K, key)) {
+                    if (window.NavI18n.getLang && window.NavI18n.getLang() === 'en') return window.NavI18n.tKw(key, vars);
+                    return i18nApply(K[key], vars);
+                }
+            }
+        } catch (e) { /* 取不到词典就中文回退 */ }
+        return i18nApply(zh, vars);
+    }
+
     /* ---------- 2. 回到顶部 ---------- */
     function bindBackTop() {
         var btn = document.getElementById('navBackTop');
@@ -28,7 +47,7 @@
             var dot = document.createElement('span');
             dot.className = 'site-new-dot';
             dot.textContent = 'NEW';
-            dot.title = (window.NavI18n && window.NavI18n.t) ? window.NavI18n.t('最近 7 天新增') : '最近 7 天新增';
+            dot.title = T('topbar.new-in-the-last-7-days', null, '最近 7 天新增');
             title.appendChild(dot);
         });
     }
